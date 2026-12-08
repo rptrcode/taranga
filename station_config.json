@@ -1,0 +1,582 @@
+{
+  "defaults": {
+    "tolerance_minutes": 20,
+    "covers": [
+      "morning",
+      "afternoon",
+      "evening"
+    ],
+    "includes_next_day": false,
+    "has_repeat_broadcasts": false
+  },
+  "stations": {
+    "AIR_Mysuru": {
+      "display_name": "AIR Mysuru",
+      "city": "Mysuru",
+      "bulletins": {
+        "0600": {
+          "covers": [
+            "morning",
+            "afternoon",
+            "evening"
+          ],
+          "includes_next_day": false,
+          "has_repeat_broadcasts": true,
+          "notes": "Morning bulletin covering today's morning (0600-1159), afternoon (1200-1659), and evening (1700-2300) schedule."
+        },
+        "1230": {
+          "covers": [
+            "afternoon",
+            "evening"
+          ],
+          "includes_next_day": false,
+          "has_repeat_broadcasts": true,
+          "notes": "Midday bulletin repeating today's afternoon (1230-1659) and evening (1700-2300) schedule."
+        },
+        "1800": {
+          "covers": [
+            "evening",
+            "next_day_morning",
+            "next_day_afternoon"
+          ],
+          "includes_next_day": true,
+          "has_repeat_broadcasts": true,
+          "notes": "Evening bulletin covering tonight's evening (1800-2300) followed by tomorrow's morning and afternoon schedule."
+        }
+      },
+      "regular_slots": {
+        "0610": {
+          "kn": "ಗೀತಾರಾಧನ",
+          "en": "Geetharadhana",
+          "static": true
+        },
+        "0630": {
+          "kn": "ಚಿಂತನ",
+          "en": "Chinthana",
+          "static": false
+        },
+        "0640": {
+          "kn": "ಪದ ಸಂಸ್ಕೃತಿ",
+          "en": "Pada Samskruthi",
+          "static": false
+        },
+        "0650": {
+          "kn": "ರೈತರಿಗೆ ಸಲಹೆಗಳು",
+          "en": "Advice for Farmers",
+          "static": true
+        },
+        "0730": {
+          "kn": "ಸೇವಾ ವಾಹಿನಿ",
+          "en": "Seva Vahini",
+          "static": true
+        },
+        "0830": {
+          "kn": "ಆಯುಷ್ವಾಣಿ",
+          "en": "Ayushvani",
+          "static": false
+        },
+        "1000": {
+          "kn": "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ",
+          "en": "Carnatic Classical Music",
+          "static": false
+        },
+        "1100": {
+          "kn": "ನಿಮ್ಮೊಂದಿಗೆ ಮೈಸೂರು ಆಕಾಶವಾಣಿ",
+          "en": "Nimmondige Mysuru Akashvani",
+          "static": false
+        },
+        "1205": {
+          "kn": "ವನಿತಾ ವಿಹಾರ",
+          "en": "Vanitha Vihara",
+          "static": false
+        },
+        "1235": {
+          "kn": "ಭಕ್ತಿ ಗೀತೆಗಳು",
+          "en": "Devotional Songs",
+          "static": true
+        },
+        "1245": {
+          "kn": "ಕಾದಂಬರಿ ವಿಹಾರ",
+          "en": "Kadambari Vihara",
+          "static": false
+        },
+        "1300": {
+          "kn": "ಪ್ರಗತಿ ಪಥ",
+          "en": "Pragathi Patha",
+          "static": false
+        },
+        "1320": {
+          "kn": "ಭಾವಗೀತೆಗಳು",
+          "en": "Bhavageethegalu",
+          "static": false
+        },
+        "1530": {
+          "kn": "ರಾಷ್ಟ್ರೀಯ ಶೈಕ್ಷಣಿಕ ಕಾರ್ಯಕ್ರಮ ಸರಣಿ ಉಮಂಗ್",
+          "en": "National Educational Program Series Umang",
+          "static": false
+        },
+        "1600": {
+          "kn": "ಜನಪದ ಸಂಗೀತ",
+          "en": "Folk Music",
+          "static": false
+        },
+        "1645": {
+          "kn": "ಭಾಷಾ ಭಾರತಿ ವಿಶೇಷ ಹಿಂದಿ ಪಾಠ ಸರಣಿ",
+          "en": "Bhasha Bharati Special Hindi Lesson Series",
+          "static": false
+        },
+        "1700": {
+          "kn": "ನಾರಾಯಣ ಆಸ್ಪತ್ರೆ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ",
+          "en": "Narayana Hospital Sponsored Health Program",
+          "static": false
+        },
+        "1705": {
+          "kn": "ಸಂದೇಶ ಆಧಾರಿತ ಶ್ರೋತೃಗಳ ಮೆಚ್ಚಿನ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Listener Request Film Songs",
+          "static": true
+        },
+        "1805": {
+          "kn": "ದೆಹಲಿ ಕೇಂದ್ರದಿಂದ ಇಂಗ್ಲಿಷ್ ವಾರ್ತೆಗಳು",
+          "en": "English News from Delhi",
+          "static": true
+        },
+        "1830": {
+          "kn": "ಬೆಂಗಳೂರು ಕೇಂದ್ರದಿಂದ ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ",
+          "en": "District News Bulletin from Bengaluru",
+          "static": false
+        },
+        "1850": {
+          "kn": "ಕೃಷಿರಂಗ",
+          "en": "Krishiranga",
+          "static": false
+        },
+        "1945": {
+          "kn": "ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Film Songs",
+          "static": true
+        },
+        "2030": {
+          "kn": "ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Hindi Film Songs",
+          "static": true
+        },
+        "2115": {
+          "kn": "ದೆಹಲಿ ಕೇಂದ್ರದಿಂದ ಸ್ಪಾಟ್‌ಲೈಟ್",
+          "en": "Spotlight from Delhi",
+          "static": true
+        },
+        "2130": {
+          "kn": "ಕ್ರೀಡಾ ಲೋಕ",
+          "en": "Kreeda Loka",
+          "static": false
+        },
+        "2200": {
+          "kn": "ನಾಟಕ",
+          "en": "Radio Drama",
+          "static": false
+        },
+        "2230": {
+          "kn": "ಸವಿ ನೆನಪು",
+          "en": "Savi Nenapu",
+          "static": false
+        }
+      },
+      "weekly_slots": {
+        "Monday": {
+          "0635": {
+            "kn": "ಸಾಧಕರ ಸೋಪಾನ",
+            "en": "Sadhakara Sopana",
+            "static": false
+          },
+          "0715": {
+            "kn": "ಕಾಡು ಕಲಿಸುವ ಪಾಠ",
+            "en": "Kaadu Kalisuva Paatha",
+            "static": false
+          }
+        },
+        "Tuesday": {
+          "0635": {
+            "kn": "ವಚನ ಬಾನುಲಿ",
+            "en": "Vachana Banuli",
+            "static": false
+          },
+          "0715": {
+            "kn": "ತಂತ್ರಜ್ಞಾನ ತರಂಗ ಸಿ-ಡ್ಯಾಕ್ ಜೊತೆ",
+            "en": "Tantrajnana Taranga with C-DAC",
+            "static": false
+          }
+        },
+        "Wednesday": {
+          "0635": {
+            "kn": "ದೈಹಿಕ ದೀಕ್ಷೆ ಅರಿವಿನಿಂದ ಆರೋಗ್ಯದೆಡೆಗೆ",
+            "en": "Daihika Deekshe",
+            "static": false
+          }
+        },
+        "Thursday": {
+          "0635": {
+            "kn": "ಮೈಸೂರಿನ ಮರೆಯಲಾಗದ ಮಹನೀಯರು",
+            "en": "Mysurina Mareyalagada Mahaniyaru",
+            "static": false
+          },
+          "0715": {
+            "kn": "ವನಸ್ಪಂದನ",
+            "en": "Vanaspandana",
+            "static": false
+          },
+          "0900": {
+            "kn": "ಯೋಗವಾಣಿ",
+            "en": "Yogavani",
+            "static": false
+          },
+          "0930": {
+            "kn": "ಗಾಂಧಿ ಸ್ಮೃತಿ",
+            "en": "Gandhi Smruthi",
+            "static": false
+          }
+        },
+        "Friday": {
+          "0635": {
+            "kn": "ಮಾತಿನ ಒಡಲು ಮುತ್ತಿನ ಕಡಲು",
+            "en": "Maatina Odalu Muttina Kadalu",
+            "static": false
+          },
+          "0715": {
+            "kn": "ಜೀವನ ಜೋಪಾನ",
+            "en": "Jeevana Jopaana",
+            "static": false
+          },
+          "0930": {
+            "kn": "ಗಾಂಧಿ ಸ್ಮೃತಿ",
+            "en": "Gandhi Smruthi",
+            "static": false
+          }
+        },
+        "Saturday": {
+          "0635": {
+            "kn": "ಕಸ್ತೂರಿ ಮಾತ್ರೆ",
+            "en": "Kasturi Maatre",
+            "static": false
+          }
+        },
+        "Sunday": {
+          "0635": {
+            "kn": "ಭೂಮಿ ಬದುಕು",
+            "en": "Bhoomi Baduku",
+            "static": false
+          }
+        }
+      }
+    },
+    "AIR_Dharwad": {
+      "display_name": "AIR Dharwad",
+      "city": "Dharwad",
+      "bulletins": {
+        "0650": {
+          "covers": [
+            "morning",
+            "afternoon",
+            "evening"
+          ],
+          "includes_next_day": false,
+          "has_repeat_broadcasts": false,
+          "notes": "Morning bulletin covering today's full schedule (0700-2240)."
+        }
+      },
+      "regular_slots": {
+        "0745": {
+          "kn": "ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Film Songs",
+          "static": true
+        },
+        "0830": {
+          "kn": "ಆಯುಷ್ವಾಣಿ",
+          "en": "Ayushvani",
+          "static": false
+        },
+        "0835": {
+          "kn": "ಶಾಸ್ತ್ರೀಯ ಗಾಯನ",
+          "en": "Classical Vocal",
+          "static": false
+        },
+        "0900": {
+          "kn": "ಮಧುಮೇಹಿ ಪಾದ ನಿರ್ಲಕ್ಷ್ಯ ಬೇಡ",
+          "en": "Madhumehi Paada Nirlakshya Beda",
+          "static": false
+        },
+        "0905": {
+          "kn": "ಸುಗಮ ಸಂಗೀತ",
+          "en": "Sugama Sangeetha",
+          "static": false
+        },
+        "0915": {
+          "kn": "ಅರ್ಪಣ ಭಕ್ತಿ ಗೀತೆಗಳು",
+          "en": "Arpana Devotional Songs",
+          "static": false
+        },
+        "0930": {
+          "kn": "ನಂದನ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Nandana Kannada Film Songs",
+          "static": false
+        },
+        "1030": {
+          "kn": "ಭಾವಗೀತೆಗಳು",
+          "en": "Bhavageethegalu",
+          "static": false
+        },
+        "1045": {
+          "kn": "ಜನಪದ ಸಂಗೀತ",
+          "en": "Folk Music",
+          "static": false
+        },
+        "1100": {
+          "kn": "ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Hindi Film Songs",
+          "static": false
+        },
+        "1130": {
+          "kn": "ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ",
+          "en": "Classical Music",
+          "static": false
+        },
+        "1205": {
+          "kn": "ವನಿತಾ ವಿಹಾರ",
+          "en": "Vanitha Vihara",
+          "static": false
+        },
+        "1235": {
+          "kn": "ಆರೋಗ್ಯ ಸಂಚಿಕೆ",
+          "en": "Arogya Sanchike",
+          "static": false
+        },
+        "1300": {
+          "kn": "ಪ್ರಗತಿ ಪಥ",
+          "en": "Pragathi Patha",
+          "static": false
+        },
+        "1320": {
+          "kn": "ಜನಪದ ಸಂಗೀತ",
+          "en": "Folk Music",
+          "static": false
+        },
+        "1440": {
+          "kn": "ಭಾವಯಾನ",
+          "en": "Bhavayana",
+          "static": false
+        },
+        "1500": {
+          "kn": "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮ",
+          "en": "Mumbai Vividh Bharati Hindi Program",
+          "static": true
+        },
+        "1730": {
+          "kn": "ಟೀ ಟೈಮ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Tea Time Kannada Film Songs",
+          "static": true
+        },
+        "1830": {
+          "kn": "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ",
+          "en": "District News Bulletin",
+          "static": false
+        },
+        "1850": {
+          "kn": "ಕೃಷಿರಂಗ",
+          "en": "Krishiranga",
+          "static": false
+        },
+        "1855": {
+          "kn": "ದೆಹಲಿ ಕೇಂದ್ರದಿಂದ ಸಂಸ್ಕೃತ ವಾರ್ತಾ ಪ್ರಸಾರ",
+          "en": "Sanskrit News from Delhi",
+          "static": true
+        },
+        "2000": {
+          "kn": "ಯುವವಾಣಿ",
+          "en": "Yuvavani",
+          "static": false
+        },
+        "2015": {
+          "kn": "ಸ್ವರಾಂಜಲಿ",
+          "en": "Swaranjali",
+          "static": false
+        },
+        "2030": {
+          "kn": "ಪುಷ್ಪಹಾರ್ ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Pushpahaar Hindi Film Songs",
+          "static": true
+        },
+        "2230": {
+          "kn": "ಹಲೋ ಅಭಿಲಾಷ",
+          "en": "Hello Abhilasha",
+          "static": false
+        }
+      },
+      "weekly_slots": {
+        "Monday": {
+          "0715": {
+            "kn": "ಪಾಡು ಹಾಡಾದಾಗ",
+            "en": "Paadu Haadaadaaga",
+            "static": false
+          },
+          "1945": {
+            "kn": "ಕಥಾ ಕಲರವ",
+            "en": "Katha Kalarava",
+            "static": false
+          },
+          "2130": {
+            "kn": "ನಾಟಕ",
+            "en": "Radio Drama",
+            "static": false
+          }
+        },
+        "Tuesday": {
+          "0715": {
+            "kn": "ವಚನಾಮೃತ ಸಾಪ್ತಾಹಿಕ ಸಂಚಿಕೆ",
+            "en": "Vachanamrutha Weekly",
+            "static": false
+          }
+        },
+        "Thursday": {
+          "0715": {
+            "kn": "ವನಸ್ಪಂದನ",
+            "en": "Vanaspandana",
+            "static": false
+          }
+        },
+        "Friday": {
+          "2130": {
+            "kn": "ಡಿನ್ನರ್ ಟೈಮ್ ಊಟದೊಂದಿಗೆ ಬದುಕಿನ ಮಾತು",
+            "en": "Dinner Time Ootadondige Badukina Maatu",
+            "static": false
+          }
+        },
+        "Saturday": {
+          "0715": {
+            "kn": "ಜೀವನ ಜೋಪಾನ",
+            "en": "Jeevana Jopaana",
+            "static": false
+          }
+        }
+      }
+    },
+    "VB_Kannada": {
+      "display_name": "VB Kannada",
+      "city": "Bengaluru",
+      "bulletins": {
+        "0604": {
+          "covers": [
+            "morning",
+            "afternoon",
+            "evening"
+          ],
+          "includes_next_day": false,
+          "has_repeat_broadcasts": true,
+          "notes": "Morning bulletin covering today's full Vividh Bharati Kannada schedule (0605-2202)."
+        },
+        "1704": {
+          "covers": [
+            "evening",
+            "next_day_morning",
+            "next_day_afternoon",
+            "next_day_evening"
+          ],
+          "includes_next_day": true,
+          "has_repeat_broadcasts": true,
+          "notes": "Evening bulletin covering tonight's evening (1702-2202) followed by tomorrow's full schedule (0605-2202)."
+        }
+      },
+      "regular_slots": {
+        "0605": {
+          "kn": "ನಾದೋಪಾಸನೆ",
+          "en": "Naadopaasane",
+          "static": true
+        },
+        "0715": {
+          "kn": "ಶುಭೋದಯ ಕರ್ನಾಟಕ",
+          "en": "Shubhodaya Karnataka",
+          "static": false
+        },
+        "0845": {
+          "kn": "ವನಸ್ಪಂದನ",
+          "en": "Vanaspandana",
+          "static": false
+        },
+        "0902": {
+          "kn": "ಇಂದಿನ ವಿಶೇಷ",
+          "en": "Indina Vishesha",
+          "static": false
+        },
+        "1002": {
+          "kn": "ಹೊನ್ನ ತೇರು",
+          "en": "Honna Theru",
+          "static": true
+        },
+        "1102": {
+          "kn": "ಭಾವನವನವೀನ",
+          "en": "Bhavanavanaveena",
+          "static": true
+        },
+        "1130": {
+          "kn": "ಕಲಾ ಭಾರತಿ",
+          "en": "Kala Bharati",
+          "static": false
+        },
+        "1205": {
+          "kn": "ಕರೆಗೊಂದು ಹಾಡು",
+          "en": "Karegondu Haadu",
+          "static": false
+        },
+        "1302": {
+          "kn": "ನಮ್ಮ ನಾಡು",
+          "en": "Namma Naadu",
+          "static": false
+        },
+        "1402": {
+          "kn": "ಚಿತ್ರಗೀತೆಗಳು",
+          "en": "Film Songs",
+          "static": true
+        },
+        "1440": {
+          "kn": "ಚಿತ್ರತಾನ",
+          "en": "Chitrataana",
+          "static": false
+        },
+        "1500": {
+          "kn": "ಸಖಿ ಸಹೇಲಿ",
+          "en": "Sakhi Saheli",
+          "static": true
+        },
+        "1600": {
+          "kn": "ಇಂದ್ರಧನುಷ್",
+          "en": "Indradhanush",
+          "static": false
+        },
+        "1702": {
+          "kn": "ಹೊನ್ನ ತೇರು",
+          "en": "Honna Theru",
+          "static": true
+        },
+        "1802": {
+          "kn": "ಹ್ಯಾಪಿ ಜರ್ನಿ ಹಾಡಿನ ಸವಾರಿ",
+          "en": "Happy Journey Haadina Savaari",
+          "static": false
+        },
+        "2002": {
+          "kn": "ಮಧುರ ಆಲಾಪ",
+          "en": "Madhura Aalapa",
+          "static": false
+        },
+        "2100": {
+          "kn": "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮ",
+          "en": "Mumbai Vividh Bharati Hindi Program",
+          "static": true
+        },
+        "2202": {
+          "kn": "ಪ್ರೇಮನಿನಾದ",
+          "en": "Premaninaada",
+          "static": true
+        }
+      },
+      "weekly_slots": {}
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+
+  "streams": [
+    {
+      "name": "AIR_Mysuru",
+      "page_url": "https://www.radioindia.in/air-misuru",
+      "pause_time": ["2315:0550","0735:0830", "1400:1430", "2045:2130" ],
+      "program_schedule": [
+        {
+          "program_name": "Schedule",
+          "program_time" : ["0600:0605", "1230:1235", "1800:1805"]
+        }
+      ]
+    },
+    {
+      "name": "VB_Kannada",
+      "page_url": "https://www.radioindia.in/vb-kannada",
+      "pause_time": ["2315:0550"],
+      "program_schedule": [
+        {
+          "program_name": "Schedule",
+          "program_time" : ["0604:0610", "1704:1710"]
+        }
+      ]
+    },
+    {
+      "name": "AIR_Dharwad",
+      "page_url": "https://www.radioindia.in/akashvani-dharwad",
+      "pause_time": ["2315:0550", "0800:0830", "1400:1430", "2045:2130"],
+      "program_schedule": [
+        {
+          "program_name": "Schedule",
+          "program_time" : ["0650:0655"]
+        }
+      ]
+    },
+    {
+      "name": "AIR_Mangaluru",
+      "page_url": "https://onlineradiofm.in/stations/all-india-air-mangalore",
+      "pause_time": ["2315:0550", "0800:0830", "1400:1415", "2045:2130" ]
+    },
+    {
+      "name": "FM_Rainbow",
+      "page_url": "https://www.radioindia.in/radio-kannada-kaamanbilu",
+      "pause_time": ["2315:0550"]
+    },
+    {
+      "name": "FM_Chitradurga",
+      "page_url": "https://onlineradiofm.in/stations/all-india-air-chitradurga",
+      "pause_time": ["2315:0550", "0800:0830", "1400:1430", "2100:2115" ]
+    },
+    {
+      "name" : "FM_Hassan",
+      "page_url": "https://onlineradiofm.in/stations/all-india-air-hassan",
+      "pause_time": ["2315:0550", "0800:0830", "1400:1430", "2100:2130" ]
+    }
+  ]
+}

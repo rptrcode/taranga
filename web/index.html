@@ -1,0 +1,3339 @@
+<!DOCTYPE html>
+<html lang="kn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Taranga — FM Radio Program Schedule</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --table-head: #f8fafc;
+      --chip-bg: #f1f5f9;
+      --chip-border: #cbd5e1;
+      --chip-text: #334155;
+      --mark-bg: #fef08a;
+      --mark-text: #0f172a;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: #1e3a5f;
+      --table-head: #162032;
+      --chip-bg: #0f172a;
+      --chip-border: #475569;
+      --chip-text: #e2e8f0;
+      --mark-bg: #854d0e;
+      --mark-text: #fef9c3;
+      color-scheme: dark;
+    }
+
+    :root[data-theme="dark"] th {
+      background: var(--table-head);
+    }
+
+    :root[data-theme="dark"] .tag-chip,
+    :root[data-theme="dark"] .tag-suggest-chip {
+      background: var(--chip-bg);
+      border-color: var(--chip-border);
+      color: var(--chip-text);
+    }
+
+    :root[data-theme="dark"] mark {
+      background: var(--mark-bg);
+      color: var(--mark-text);
+    }
+
+    :root[data-font-size="small"] .program-col {
+      font-size: 0.88rem;
+    }
+
+    :root[data-font-size="large"] .program-col {
+      font-size: 1.12rem;
+    }
+
+    body.hide-english .program-en {
+      display: none;
+    }
+
+    header {
+      margin-bottom: 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .settings-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .setting-row:last-child {
+      border-bottom: none;
+    }
+
+    .setting-info {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+
+    .setting-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+    }
+
+    .setting-desc {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .setting-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .settings-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Kannada", "Tunga", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    header {
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .section-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 16px 0 8px;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .pill:hover {
+      border-color: #94a3b8;
+    }
+
+    .pill.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .pill-meta {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    .card {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.9rem;
+    }
+
+    .card-header-left {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      min-width: 0;
+    }
+
+    .card-title {
+      font-weight: 600;
+    }
+
+    .card-meta {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .lang-toggle[hidden] {
+      display: none;
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      line-height: 1.25;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .lang-btn:hover {
+      color: var(--text);
+    }
+
+    .lang-btn.active {
+      background: var(--surface);
+      border-color: var(--accent);
+      color: var(--accent);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    .load-more-bar {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--bg);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .load-more-actions {
+      display: inline-flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      padding: 12px 16px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      background: #f8fafc;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .time-col {
+      min-width: 112px;
+      width: 120px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .time-col .tag-row {
+      white-space: normal;
+      font-weight: 400;
+      margin-top: 6px;
+    }
+
+    .time-col .tag-inline-input {
+      width: 105px;
+    }
+
+    .program-col {
+      font-size: 0.98rem;
+    }
+
+    .program-en {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .program-rom {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-style: italic;
+      margin-top: 3px;
+      line-height: 1.35;
+    }
+
+    .status {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .date-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .date-input {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .date-input:focus {
+      outline: 2px solid var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .date-hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .search-input {
+      flex: 1 1 240px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+
+    .search-input:focus {
+      outline: 2px solid var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .search-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    mark {
+      background: #fef08a;
+      color: inherit;
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+
+    .days-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .days-btn:hover,
+    .days-btn[aria-expanded="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .days-detail-row td {
+      background: #f8fafc;
+      padding: 10px 16px 14px;
+    }
+
+    .days-detail-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .days-detail-item {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+      font-size: 0.9rem;
+    }
+
+    .days-detail-date {
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--accent);
+      font-size: 0.83rem;
+      min-width: 118px;
+    }
+
+    .days-detail-text {
+      color: var(--text);
+    }
+
+    .archive-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .archive-badge.full {
+      background: #dcfce7;
+      color: #166534;
+      border-color: #bbf7d0;
+      cursor: pointer;
+    }
+
+    .archive-badge.partial {
+      background: #fef3c7;
+      color: #92400e;
+      border-color: #fde68a;
+      cursor: pointer;
+    }
+
+    .archive-badge.missing {
+      background: #f1f5f9;
+      color: #64748b;
+      border-color: #e2e8f0;
+    }
+
+    .archive-file-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      color: var(--text);
+    }
+
+    .program-playable {
+      cursor: pointer;
+    }
+
+    .program-playable:hover {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .play-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-right: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.75rem;
+      font-weight: 700;
+      vertical-align: middle;
+    }
+
+    .archive-file-btn {
+      appearance: none;
+      border: none;
+      background: none;
+      padding: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      color: var(--accent);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .archive-file-btn:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      padding-bottom: 120px;
+    }
+
+    .player-bar {
+      position: fixed;
+      background: var(--surface);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .player-bar[hidden] {
+      display: none;
+    }
+
+    .player-bar.mode-bottom {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      top: auto;
+      width: auto;
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    }
+
+    .player-bar.mode-left {
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      right: auto;
+      width: 320px;
+      max-width: calc(100vw - 32px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
+    }
+
+    .player-bar.mode-right {
+      top: 16px;
+      right: 16px;
+      bottom: 16px;
+      left: auto;
+      width: 320px;
+      max-width: calc(100vw - 32px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
+    }
+
+    .player-bar.mode-float {
+      width: 390px;
+      max-width: calc(100vw - 24px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+    }
+
+    .player-inner {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 8px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1;
+    }
+
+    .player-bar.mode-left .player-inner,
+    .player-bar.mode-right .player-inner,
+    .player-bar.mode-float .player-inner {
+      max-width: none;
+      padding: 8px 12px 12px;
+    }
+
+    .player-drag-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 6px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .player-drag-bar:active {
+      cursor: grabbing;
+    }
+
+    .player-drag-handle {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .player-dock-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .player-icon-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      line-height: 1.3;
+      cursor: pointer;
+    }
+
+    .player-icon-btn:hover {
+      border-color: #94a3b8;
+      color: var(--text);
+    }
+
+    .player-icon-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .player-bar.mode-left .player-title,
+    .player-bar.mode-right .player-title,
+    .player-bar.mode-float .player-title {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .player-bar.mode-left .player-queue,
+    .player-bar.mode-right .player-queue {
+      max-height: none;
+      flex: 1;
+    }
+
+    .player-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .player-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .player-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .player-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .player-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      min-width: 72px;
+    }
+
+    .player-seek {
+      flex: 1 1 180px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .player-time {
+      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      min-width: 92px;
+      text-align: right;
+    }
+
+    .player-queue {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      max-height: 160px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .player-queue[hidden] {
+      display: none;
+    }
+
+    .queue-item {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--text);
+    }
+
+    .queue-item:hover {
+      background: var(--bg);
+    }
+
+    .queue-item.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+    }
+
+    .tag-chip-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #64748b;
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 0.82rem;
+      line-height: 1;
+    }
+
+    .tag-chip-btn:hover {
+      color: #dc2626;
+    }
+
+    .tag-add-btn {
+      appearance: none;
+      border: 1px dashed #cbd5e1;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .tag-add-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .tag-inline-form {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tag-inline-input {
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.78rem;
+      font-family: inherit;
+      width: 145px;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .tag-inline-save {
+      appearance: none;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .tag-picker-panel {
+      margin-top: 4px;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 210px;
+      max-width: 280px;
+      z-index: 20;
+    }
+
+    .tag-suggest-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: 110px;
+      overflow-y: auto;
+    }
+
+    .tag-suggest-chip {
+      appearance: none;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+
+    .tag-suggest-chip:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .tag-browser {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tag-browser[hidden] {
+      display: none;
+    }
+
+    .player-tags {
+      margin-top: 4px;
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 14px 12px 190px;
+      }
+
+      h1 {
+        font-size: 1.25rem;
+      }
+
+      .pill-row {
+        gap: 6px;
+      }
+
+      .pill {
+        padding: 8px 12px;
+        font-size: 0.88rem;
+      }
+
+      .date-row {
+        gap: 8px;
+      }
+
+      .date-input {
+        flex: 1 1 135px;
+        min-height: 40px;
+        font-size: 16px;
+      }
+
+      .date-hint {
+        flex: 1 0 100%;
+      }
+
+      .search-row {
+        gap: 8px;
+      }
+
+      .search-input {
+        flex: 1 0 100%;
+        min-height: 40px;
+        font-size: 16px;
+      }
+
+      .search-toggle {
+        font-size: 0.86rem;
+        padding: 4px 2px;
+      }
+
+      /* Turn multi-column schedule table into clean stacked cards on mobile */
+      table, tbody {
+        display: block;
+        width: 100%;
+      }
+
+      thead {
+        display: none;
+      }
+
+      tbody tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 6px 10px;
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      tbody tr:last-child {
+        border-bottom: none;
+      }
+
+      tbody tr.days-detail-row {
+        display: block;
+        padding: 0 12px 12px;
+      }
+
+      tbody tr.days-detail-row[hidden] {
+        display: none;
+      }
+
+      tbody td {
+        display: block;
+        border: none;
+        padding: 0;
+      }
+
+      tbody td.time-col {
+        order: 1;
+        width: auto;
+        min-width: 0;
+        flex: 0 0 auto;
+        font-size: 0.95rem;
+      }
+
+      tbody td.station-col,
+      tbody td.date-col {
+        order: 2;
+        font-size: 0.82rem;
+        align-self: center;
+      }
+
+      tbody td.action-col {
+        order: 3;
+        margin-left: auto;
+      }
+
+      tbody td.program-col {
+        order: 4;
+        flex: 1 0 100%;
+        font-size: 0.96rem;
+        line-height: 1.45;
+      }
+
+      /* Put tags neatly at full width below the program text on mobile */
+      tbody td.time-col .tag-row {
+        margin-top: 4px;
+      }
+
+      .tag-picker-panel {
+        min-width: 0;
+        width: min(260px, calc(100vw - 48px));
+        max-width: calc(100vw - 48px);
+      }
+
+      .tag-inline-input,
+      .time-col .tag-inline-input {
+        width: 100%;
+        flex: 1;
+        min-width: 0;
+        font-size: 16px;
+        padding: 4px 8px;
+      }
+
+      .days-detail-item {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .archive-file-btn {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Responsive bottom-sheet player on mobile */
+      .player-bar.mode-bottom,
+      .player-bar.mode-left,
+      .player-bar.mode-right,
+      .player-bar.mode-float {
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.16);
+      }
+
+      .player-inner {
+        padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+      }
+
+      /* Hide desktop-only dock/popout buttons on narrow mobile screens */
+      #player-dock-bottom,
+      #player-dock-left,
+      #player-dock-right,
+      #player-dock-float,
+      #player-popout {
+        display: none;
+      }
+
+      .player-drag-bar {
+        cursor: default;
+      }
+
+      .player-title {
+        font-size: 0.88rem;
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+
+      .player-controls {
+        gap: 6px;
+      }
+
+      .player-btn {
+        min-height: 36px;
+        padding: 6px 10px;
+      }
+
+      .player-seek {
+        order: 10;
+        flex: 1 0 calc(100% - 96px);
+      }
+
+      .player-time {
+        order: 11;
+        min-width: 82px;
+        font-size: 0.76rem;
+      }
+
+      .player-queue {
+        max-height: 32vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Taranga — FM Radio Program Schedule</h1>
+        <p class="subtitle">24-hour program schedule by station</p>
+      </div>
+      <div class="header-actions">
+        <button id="theme-quick-btn" type="button" class="pill" title="Toggle light/dark theme">☾ Dark</button>
+        <button id="settings-btn" type="button" class="pill" title="Open settings">⚙ Settings</button>
+      </div>
+    </header>
+
+    <div class="section-label">Stations</div>
+    <div id="station-list" class="pill-row"></div>
+
+    <div id="date-section" hidden>
+      <div class="section-label">Date & Time</div>
+      <div class="date-row">
+        <input id="date-picker" class="date-input" type="date" aria-label="Select schedule date" />
+        <select id="time-picker" class="date-input" aria-label="Select schedule time">
+          <option value="">All times</option>
+        </select>
+        <button id="regular-btn" type="button" class="pill" hidden>Regular Programs</button>
+        <button id="tags-btn" type="button" class="pill">Tags</button>
+        <span id="date-hint" class="date-hint"></span>
+      </div>
+      <div class="search-row">
+        <input
+          id="search-input"
+          class="search-input"
+          type="search"
+          placeholder="Search Kannada, English, or Romanized (e.g. chitrageethe, vanitha)..."
+          aria-label="Search schedule"
+        />
+        <label class="search-toggle">
+          <input id="search-all-dates" type="checkbox" />
+          All dates
+        </label>
+        <label class="search-toggle">
+          <input id="search-all-stations" type="checkbox" />
+          All stations
+        </label>
+        <label class="search-toggle">
+          <input id="archived-only" type="checkbox" />
+          Archived only
+        </label>
+        <button id="search-clear" type="button" class="pill" hidden>Clear</button>
+      </div>
+    </div>
+
+    <div id="tag-browser" class="tag-browser" hidden></div>
+    <datalist id="tag-suggestions"></datalist>
+
+    <div class="card">
+      <div id="schedule-header" class="card-header" hidden>
+        <div class="card-header-left">
+          <span id="schedule-title" class="card-title"></span>
+          <span id="schedule-meta" class="card-meta"></span>
+        </div>
+        <div id="lang-toggle" class="lang-toggle" role="group" aria-label="Display language">
+          <button type="button" class="lang-btn" data-lang="kn_en" title="Show Kannada and English">KN + EN</button>
+          <button type="button" class="lang-btn" data-lang="all" title="Show Kannada, English, and Romanized">All</button>
+          <button type="button" class="lang-btn" data-lang="kn" title="Show Kannada only">KN</button>
+          <button type="button" class="lang-btn" data-lang="en" title="Show English only">EN</button>
+          <button type="button" class="lang-btn" data-lang="rom" title="Show Romanized (Kanglish) only">Rom</button>
+        </div>
+      </div>
+      <div id="schedule-body">
+        <div class="status">Loading stations...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="player-bar" class="player-bar mode-bottom" hidden>
+    <div class="player-inner">
+      <div id="player-drag-bar" class="player-drag-bar" title="Drag to detach and move player">
+        <span class="player-drag-handle">⋮⋮ Player</span>
+        <div class="player-dock-group">
+          <button id="player-dock-bottom" type="button" class="player-icon-btn" title="Dock bottom">⬓</button>
+          <button id="player-dock-left" type="button" class="player-icon-btn" title="Dock left">◧</button>
+          <button id="player-dock-right" type="button" class="player-icon-btn" title="Dock right">◨</button>
+          <button id="player-dock-float" type="button" class="player-icon-btn" title="Float / Detach">❐</button>
+          <button id="player-popout" type="button" class="player-icon-btn" title="Open in popup window">↗</button>
+          <button id="player-queue-toggle" type="button" class="player-icon-btn">Queue (0)</button>
+          <button id="player-close" type="button" class="player-icon-btn" aria-label="Close player" title="Close player">✕</button>
+        </div>
+      </div>
+      <div class="player-top">
+        <div class="player-info">
+          <div id="player-title" class="player-title"></div>
+          <div id="player-sub" class="player-sub"></div>
+          <div id="player-tags" class="tag-row player-tags"></div>
+        </div>
+      </div>
+      <div class="player-controls">
+        <button id="player-prev" type="button" class="player-btn" title="Previous track">⏮</button>
+        <button id="player-play" type="button" class="player-btn primary">Play</button>
+        <button id="player-next" type="button" class="player-btn" title="Next track">⏭</button>
+        <input id="player-seek" class="player-seek" type="range" min="0" max="100" value="0" step="1" aria-label="Seek audio" />
+        <span id="player-time" class="player-time">00:00 / 00:00</span>
+      </div>
+      <div id="player-queue" class="player-queue" hidden></div>
+      <audio id="audio-el" preload="metadata"></audio>
+    </div>
+  </div>
+
+  <script>
+    const stationListEl = document.getElementById("station-list");
+    const themeQuickBtnEl = document.getElementById("theme-quick-btn");
+    const settingsBtnEl = document.getElementById("settings-btn");
+    const dateSectionEl = document.getElementById("date-section");
+    const datePickerEl = document.getElementById("date-picker");
+    const timePickerEl = document.getElementById("time-picker");
+    const regularBtnEl = document.getElementById("regular-btn");
+    const tagsBtnEl = document.getElementById("tags-btn");
+    const tagBrowserEl = document.getElementById("tag-browser");
+    const tagSuggestionsEl = document.getElementById("tag-suggestions");
+    const dateHintEl = document.getElementById("date-hint");
+    const searchInputEl = document.getElementById("search-input");
+    const searchAllDatesEl = document.getElementById("search-all-dates");
+    const searchAllStationsEl = document.getElementById("search-all-stations");
+    const archivedOnlyEl = document.getElementById("archived-only");
+    const searchClearEl = document.getElementById("search-clear");
+    const scheduleHeaderEl = document.getElementById("schedule-header");
+    const scheduleTitleEl = document.getElementById("schedule-title");
+    const scheduleMetaEl = document.getElementById("schedule-meta");
+    const scheduleBodyEl = document.getElementById("schedule-body");
+    const langToggleEl = document.getElementById("lang-toggle");
+    const langBtns = langToggleEl ? Array.from(langToggleEl.querySelectorAll(".lang-btn")) : [];
+
+    const stationCache = new Map();
+    const VALID_LANG_MODES = new Set(["kn_en", "all", "kn", "en", "rom"]);
+    const TABLE_PAGE_SIZE = 200;
+    let stations = [];
+    let activeStationId = null;
+    let activeDate = null;
+    let activeTime = "";
+    let viewMode = "date"; // "date" | "time" | "regular" | "tags" | "settings"
+    let searchQuery = "";
+    let searchDebounceTimer = null;
+    let searchAllDates = false;
+    let searchAllStations = false;
+    let archivedOnly = false;
+    let langMode = "kn_en";
+    let hasExplicitLangPref = false;
+
+    try {
+      const savedLang = localStorage.getItem("fm_ui_lang_mode");
+      if (savedLang && VALID_LANG_MODES.has(savedLang)) {
+        langMode = savedLang;
+        hasExplicitLangPref = true;
+      }
+    } catch (_) {}
+
+    function updateLangToggleButtons() {
+      for (const btn of langBtns) {
+        const isActive = btn.dataset.lang === langMode;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
+      }
+    }
+
+    function setLangMode(mode, { persist = true, rerender = true } = {}) {
+      if (!VALID_LANG_MODES.has(mode)) return;
+      langMode = mode;
+      if (persist) {
+        hasExplicitLangPref = true;
+        try {
+          localStorage.setItem("fm_ui_lang_mode", mode);
+        } catch (_) {}
+      }
+      // Keep legacy body.hide-english in sync only when viewing Kannada-only mode.
+      document.body.classList.toggle("hide-english", mode === "kn");
+      updateLangToggleButtons();
+      if (rerender && activeStationId) {
+        renderSchedule(stationCache.get(activeStationId));
+      }
+    }
+
+    for (const btn of langBtns) {
+      btn.addEventListener("click", () => {
+        setLangMode(btn.dataset.lang, { persist: true, rerender: true });
+      });
+    }
+    updateLangToggleButtons();
+
+    const DEFAULT_USER_SETTINGS = {
+      theme: "system",
+      font_size: "medium",
+      default_player_mode: "bottom",
+      auto_seek_enabled: "true",
+      show_english_text: "true",
+      default_archived_only: "false",
+      default_search_all_stations: "false",
+    };
+    let userSettings = { ...DEFAULT_USER_SETTINGS };
+    let settingsSaveStatus = "";
+    const systemDarkMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+    function resolveEffectiveTheme(themePref) {
+      if (themePref === "dark") return "dark";
+      if (themePref === "light") return "light";
+      return systemDarkMedia && systemDarkMedia.matches ? "dark" : "light";
+    }
+
+    function applySettings(settingsObj, { applyDefaults = false } = {}) {
+      userSettings = { ...DEFAULT_USER_SETTINGS, ...(settingsObj || {}) };
+      const effectiveTheme = resolveEffectiveTheme(userSettings.theme);
+      document.documentElement.setAttribute("data-theme", effectiveTheme);
+      document.documentElement.setAttribute("data-font-size", userSettings.font_size || "medium");
+      if (!hasExplicitLangPref && userSettings.show_english_text === "false") {
+        setLangMode("kn", { persist: false, rerender: false });
+      } else {
+        document.body.classList.toggle("hide-english", langMode === "kn");
+      }
+
+      if (themeQuickBtnEl) {
+        themeQuickBtnEl.textContent = effectiveTheme === "dark" ? "☀ Light" : "☾ Dark";
+      }
+      try {
+        localStorage.setItem("fm_ui_theme_cache", userSettings.theme);
+      } catch (_) {}
+
+      if (applyDefaults) {
+        archivedOnly = userSettings.default_archived_only === "true";
+        archivedOnlyEl.checked = archivedOnly;
+        searchAllStations = userSettings.default_search_all_stations === "true";
+        searchAllStationsEl.checked = searchAllStations;
+        if (typeof setPlayerMode === "function") {
+          setPlayerMode(userSettings.default_player_mode || "bottom");
+        }
+      }
+    }
+
+    // Apply cached theme immediately to avoid light/dark flash on load
+    try {
+      const cachedTheme = localStorage.getItem("fm_ui_theme_cache");
+      if (cachedTheme) applySettings({ theme: cachedTheme });
+    } catch (_) {}
+
+    if (systemDarkMedia) {
+      systemDarkMedia.addEventListener("change", () => {
+        if (userSettings.theme === "system") applySettings(userSettings);
+      });
+    }
+
+    async function loadSettings() {
+      try {
+        const res = await fetch("api/settings", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applySettings(data.settings || {}, { applyDefaults: true });
+      } catch (_) {
+        applySettings(userSettings, { applyDefaults: true });
+      }
+    }
+
+    async function saveSettings(partial) {
+      applySettings({ ...userSettings, ...partial });
+      if (partial.default_player_mode && typeof setPlayerMode === "function") {
+        setPlayerMode(partial.default_player_mode);
+      }
+      if ("default_archived_only" in partial) {
+        archivedOnly = partial.default_archived_only === "true";
+        archivedOnlyEl.checked = archivedOnly;
+      }
+      if ("default_search_all_stations" in partial) {
+        searchAllStations = partial.default_search_all_stations === "true";
+        searchAllStationsEl.checked = searchAllStations;
+        if (searchAllStations) await ensureAllStationsLoaded();
+      }
+      try {
+        const res = await fetch("api/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ settings: partial }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applySettings(data.settings || userSettings);
+        settingsSaveStatus = "Saved to database";
+      } catch (err) {
+        settingsSaveStatus = `Save failed (${err.message})`;
+      }
+      if (viewMode === "settings") {
+        renderSchedule(stationCache.get(activeStationId));
+      }
+    }
+
+    async function resetSettings() {
+      try {
+        const res = await fetch("api/settings/reset", { method: "POST" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applySettings(data.settings || DEFAULT_USER_SETTINGS, { applyDefaults: true });
+        settingsSaveStatus = "Reset to defaults";
+      } catch (err) {
+        settingsSaveStatus = `Reset failed (${err.message})`;
+      }
+      if (viewMode === "settings") {
+        renderSchedule(stationCache.get(activeStationId));
+      }
+    }
+
+    function renderSettingsView() {
+      scheduleHeaderEl.hidden = false;
+      scheduleTitleEl.textContent = "Settings";
+      scheduleMetaEl.textContent = settingsSaveStatus || "Saved in SQLite (web/tags.db)";
+
+      const list = document.createElement("div");
+      list.className = "settings-list";
+
+      const addChoiceSetting = (title, desc, key, choices) => {
+        const row = document.createElement("div");
+        row.className = "setting-row";
+        row.innerHTML = `<div class="setting-info"><div class="setting-title"></div><div class="setting-desc"></div></div>`;
+        row.querySelector(".setting-title").textContent = title;
+        row.querySelector(".setting-desc").textContent = desc;
+
+        const ctrl = document.createElement("div");
+        ctrl.className = "setting-control";
+        for (const [val, label] of choices) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pill" + (userSettings[key] === val ? " active" : "");
+          btn.textContent = label;
+          btn.addEventListener("click", () => saveSettings({ [key]: val }));
+          ctrl.appendChild(btn);
+        }
+        row.appendChild(ctrl);
+        list.appendChild(row);
+      };
+
+      const addBoolSetting = (title, desc, key) => {
+        addChoiceSetting(title, desc, key, [
+          ["true", "On"],
+          ["false", "Off"],
+        ]);
+      };
+
+      addChoiceSetting("Theme", "Choose Light, Dark, or follow your OS preference.", "theme", [
+        ["light", "Light"],
+        ["dark", "Dark"],
+        ["system", "System"],
+      ]);
+
+      addChoiceSetting("Program Text Size", "Adjust Kannada & English schedule readability.", "font_size", [
+        ["small", "Small"],
+        ["medium", "Medium"],
+        ["large", "Large"],
+      ]);
+
+      addChoiceSetting("Default Player Layout", "Where the audio player opens on desktop screens.", "default_player_mode", [
+        ["bottom", "Bottom"],
+        ["left", "Left"],
+        ["right", "Right"],
+        ["float", "Float"],
+      ]);
+
+      addBoolSetting(
+        "Auto-seek Audio to Program Start",
+        "Automatically jump inside MP3 files to the scheduled program start time (e.g., 06:10 in a 06:06 file).",
+        "auto_seek_enabled"
+      );
+
+      addBoolSetting(
+        "Show English Translation",
+        "Display English text below Kannada program titles when available.",
+        "show_english_text"
+      );
+
+      addBoolSetting(
+        "Default 'Archived only' Filter",
+        "Show only programs with archived MP3 audio when the page loads.",
+        "default_archived_only"
+      );
+
+      addBoolSetting(
+        "Default 'All stations' Search",
+        "Search across all stations by default when the page loads.",
+        "default_search_all_stations"
+      );
+
+      const footer = document.createElement("div");
+      footer.className = "settings-footer";
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "pill";
+      backBtn.textContent = "← Back to Schedule";
+      backBtn.addEventListener("click", () => {
+        viewMode = "date";
+        updateTagsButtonLabel();
+        renderSchedule(stationCache.get(activeStationId));
+      });
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "pill";
+      resetBtn.textContent = "Reset to Defaults";
+      resetBtn.addEventListener("click", () => resetSettings());
+
+      footer.appendChild(backBtn);
+      footer.appendChild(resetBtn);
+
+      scheduleBodyEl.innerHTML = "";
+      scheduleBodyEl.appendChild(list);
+      scheduleBodyEl.appendChild(footer);
+    }
+
+    themeQuickBtnEl.addEventListener("click", () => {
+      const next = resolveEffectiveTheme(userSettings.theme) === "dark" ? "light" : "dark";
+      saveSettings({ theme: next });
+    });
+
+    settingsBtnEl.addEventListener("click", () => {
+      if (viewMode === "settings") {
+        viewMode = "date";
+      } else {
+        viewMode = "settings";
+        settingsSaveStatus = "";
+      }
+      regularBtnEl.classList.remove("active");
+      updateTagsButtonLabel();
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    function buildSlotSearchText(slot, dateStr = "", stationName = "") {
+      const kn = slot && slot.program && typeof slot.program === "object" ? (slot.program.kn || "") : ((slot && slot.program) || "");
+      const en = slot && slot.program && typeof slot.program === "object" ? (slot.program.en || "") : "";
+      const rom = slot && slot.program && typeof slot.program === "object" ? (slot.program.rom || "") : "";
+      const parts = [
+        kn,
+        en,
+        rom,
+        (slot && slot.time) || "",
+        (slot && slot.time_kn) || "",
+        (slot && slot.period) || "",
+        dateStr,
+        stationName,
+      ];
+      if (slot && Array.isArray(slot.day_entries)) {
+        for (const e of slot.day_entries) {
+          if (e.program_kn) parts.push(e.program_kn);
+          if (e.program_en) parts.push(e.program_en);
+          if (e.program_rom) parts.push(e.program_rom);
+        }
+      }
+      return parts.join(" ").toLowerCase();
+    }
+
+    // Pre-compute lowercase search text once on JSON load so searching across
+    // hundreds of days and multiple stations avoids per-keystroke allocations.
+    function indexStationData(data, stationObj) {
+      if (!data || typeof data !== "object") return data;
+      const stName =
+        (data.station && data.station.name) ||
+        (stationObj && (stationObj.name || stationObj.id)) ||
+        "";
+      if (data.days && typeof data.days === "object") {
+        for (const [d, dayObj] of Object.entries(data.days)) {
+          const slots = (dayObj && dayObj.slots) || [];
+          for (const slot of slots) {
+            slot._searchText = buildSlotSearchText(slot, d, stName);
+          }
+        }
+      }
+      if (Array.isArray(data.regular_programs)) {
+        for (const slot of data.regular_programs) {
+          slot._searchText = buildSlotSearchText(slot, "", stName);
+        }
+      }
+      return data;
+    }
+
+    async function ensureAllStationsLoaded() {
+      const missing = stations.filter((st) => !stationCache.has(st.id));
+      if (missing.length === 0) return;
+      await Promise.all(
+        missing.map(async (st) => {
+          try {
+            const res = await fetch(st.file, { cache: "no-store" });
+            if (res.ok) {
+              stationCache.set(st.id, indexStationData(await res.json(), st));
+            }
+          } catch (_) {}
+        })
+      );
+    }
+
+    let allTags = [];
+    let tagsByProgram = new Map();
+    let activeTagFilter = "";
+    let taggedPrograms = [];
+    let tagsApiAvailable = true;
+
+    function programTagKey(stationId, dateStr, timeStr) {
+      return `${stationId || ""}|${dateStr || ""}|${timeStr || ""}`;
+    }
+
+    function getProgramTags(stationId, dateStr, timeStr) {
+      return tagsByProgram.get(programTagKey(stationId, dateStr, timeStr)) || [];
+    }
+
+    function updateTagsButtonLabel() {
+      tagsBtnEl.textContent = allTags.length > 0 ? `Tags (${allTags.length})` : "Tags";
+      tagsBtnEl.classList.toggle("active", viewMode === "tags");
+      if (settingsBtnEl) {
+        settingsBtnEl.classList.toggle("active", viewMode === "settings");
+      }
+    }
+
+    function updateTagSuggestions() {
+      tagSuggestionsEl.innerHTML = "";
+      for (const item of allTags) {
+        const opt = document.createElement("option");
+        opt.value = item.tag;
+        tagSuggestionsEl.appendChild(opt);
+      }
+    }
+
+    async function loadTagsIndex() {
+      try {
+        const res = await fetch("api/tags", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        tagsApiAvailable = true;
+        allTags = data.tags || [];
+        tagsByProgram = new Map(Object.entries(data.by_program || {}));
+        updateTagsButtonLabel();
+        updateTagSuggestions();
+      } catch (_) {
+        tagsApiAvailable = false;
+      }
+    }
+
+    async function fetchTaggedPrograms(tagFilter) {
+      try {
+        const qs = tagFilter ? `?tag=${encodeURIComponent(tagFilter)}` : "";
+        const res = await fetch(`api/tags/programs${qs}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        taggedPrograms = data.programs || [];
+      } catch (_) {
+        taggedPrograms = [];
+      }
+    }
+
+    async function addProgramTags(ctx, rawInput) {
+      const cleaned = String(rawInput || "").trim();
+      if (!cleaned) return;
+      try {
+        const res = await fetch("api/tags", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            station_id: ctx.station_id,
+            station_name: ctx.station_name,
+            schedule_date: ctx.schedule_date,
+            slot_time: ctx.slot_time,
+            tag: cleaned,
+            program_kn: ctx.program_kn,
+            program_en: ctx.program_en,
+            archive_files: ctx.archive_files || [],
+          }),
+        });
+        if (!res.ok) {
+          alert(`Failed to save tag (HTTP ${res.status}). Make sure you restarted: python3 web/serve.py`);
+          return;
+        }
+        await loadTagsIndex();
+        if (viewMode === "tags") {
+          await fetchTaggedPrograms(activeTagFilter);
+        }
+        renderSchedule(stationCache.get(activeStationId));
+        renderPlayerTags();
+      } catch (err) {
+        alert(`Failed to save tag (${err.message}). Make sure you restarted: python3 web/serve.py`);
+      }
+    }
+
+    async function removeProgramTag(ctx, tag) {
+      try {
+        const res = await fetch("api/tags", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            station_id: ctx.station_id,
+            schedule_date: ctx.schedule_date,
+            slot_time: ctx.slot_time,
+            tag,
+          }),
+        });
+        if (!res.ok) {
+          alert(`Failed to remove tag (HTTP ${res.status}). Make sure you restarted: python3 web/serve.py`);
+          return;
+        }
+        await loadTagsIndex();
+        if (viewMode === "tags") {
+          if (activeTagFilter && !allTags.some((t) => t.tag.toLowerCase() === activeTagFilter.toLowerCase())) {
+            activeTagFilter = "";
+          }
+          await fetchTaggedPrograms(activeTagFilter);
+        }
+        renderSchedule(stationCache.get(activeStationId));
+        renderPlayerTags();
+      } catch (err) {
+        alert(`Failed to remove tag (${err.message}). Make sure you restarted: python3 web/serve.py`);
+      }
+    }
+
+    function renderTagControls(container, ctx) {
+      container.innerHTML = "";
+      if (!ctx || !ctx.station_id || !ctx.schedule_date || !ctx.slot_time) {
+        return;
+      }
+
+      container.onclick = (e) => e.stopPropagation();
+
+      const tags = getProgramTags(ctx.station_id, ctx.schedule_date, ctx.slot_time);
+      for (const tag of tags) {
+        const chip = document.createElement("span");
+        chip.className = "tag-chip";
+
+        const label = document.createElement("span");
+        label.textContent = tag;
+        label.style.cursor = "pointer";
+        label.title = `Browse tag: ${tag}`;
+        label.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openTagsView(tag);
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "tag-chip-btn";
+        delBtn.title = `Remove tag "${tag}"`;
+        delBtn.textContent = "×";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          removeProgramTag(ctx, tag);
+        });
+
+        chip.appendChild(label);
+        chip.appendChild(delBtn);
+        container.appendChild(chip);
+      }
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "tag-add-btn";
+      addBtn.textContent = "+ Tag";
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (typeof window._closeActiveTagPicker === "function") {
+          window._closeActiveTagPicker();
+        }
+        addBtn.hidden = true;
+
+        const panel = document.createElement("div");
+        panel.className = "tag-picker-panel";
+        panel.addEventListener("click", (ev) => ev.stopPropagation());
+
+        const form = document.createElement("form");
+        form.className = "tag-inline-form";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "tag-inline-input";
+        input.placeholder = "New or filter tag...";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "submit";
+        saveBtn.className = "tag-inline-save";
+        saveBtn.textContent = "Add";
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "tag-chip-btn";
+        closeBtn.title = "Close";
+        closeBtn.textContent = "×";
+
+        const suggestList = document.createElement("div");
+        suggestList.className = "tag-suggest-list";
+
+        const attachedLower = new Set(tags.map((t) => t.toLowerCase()));
+
+        const renderSuggestions = (filterText) => {
+          suggestList.innerHTML = "";
+          const q = (filterText || "").trim().toLowerCase();
+          const available = allTags.filter(
+            (item) =>
+              !attachedLower.has(item.tag.toLowerCase()) &&
+              (!q || item.tag.toLowerCase().includes(q))
+          );
+          if (available.length === 0) {
+            suggestList.hidden = true;
+            return;
+          }
+          suggestList.hidden = false;
+          for (const item of available) {
+            const chipBtn = document.createElement("button");
+            chipBtn.type = "button";
+            chipBtn.className = "tag-suggest-chip";
+            chipBtn.textContent = `+ ${item.tag}`;
+            chipBtn.title = `Attach "${item.tag}"`;
+            chipBtn.addEventListener("click", async (ev) => {
+              ev.stopPropagation();
+              closeForm();
+              await addProgramTags(ctx, item.tag);
+            });
+            suggestList.appendChild(chipBtn);
+          }
+        };
+
+        const onDocClick = () => closeForm();
+
+        const closeForm = () => {
+          document.removeEventListener("click", onDocClick);
+          if (window._closeActiveTagPicker === closeForm) {
+            window._closeActiveTagPicker = null;
+          }
+          panel.remove();
+          addBtn.hidden = false;
+        };
+
+        window._closeActiveTagPicker = closeForm;
+        setTimeout(() => document.addEventListener("click", onDocClick), 0);
+
+        closeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          closeForm();
+        });
+
+        input.addEventListener("input", () => renderSuggestions(input.value));
+        input.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            closeForm();
+          }
+        });
+
+        form.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const val = input.value.trim();
+          closeForm();
+          if (val) {
+            await addProgramTags(ctx, val);
+          }
+        });
+
+        form.appendChild(input);
+        form.appendChild(saveBtn);
+        form.appendChild(closeBtn);
+        panel.appendChild(form);
+        panel.appendChild(suggestList);
+        renderSuggestions("");
+        container.appendChild(panel);
+        input.focus();
+      });
+
+      container.appendChild(addBtn);
+    }
+
+    async function renameTag(oldTag) {
+      const next = prompt(`Rename tag "${oldTag}" to:`, oldTag);
+      if (next === null) return;
+      const newTag = next.trim().replace(/\s+/g, " ");
+      if (!newTag || newTag === oldTag) return;
+      try {
+        const res = await fetch("api/tags/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ old_tag: oldTag, new_tag: newTag }),
+        });
+        if (!res.ok) {
+          alert(`Failed to rename tag (HTTP ${res.status}). Make sure you restarted the server.`);
+          return;
+        }
+        if (activeTagFilter.toLowerCase() === oldTag.toLowerCase()) {
+          activeTagFilter = newTag;
+        }
+        await loadTagsIndex();
+        if (viewMode === "tags") {
+          await fetchTaggedPrograms(activeTagFilter);
+        }
+        renderSchedule(stationCache.get(activeStationId));
+        renderPlayerTags();
+      } catch (err) {
+        alert(`Failed to rename tag (${err.message}).`);
+      }
+    }
+
+    function renderTagBrowser() {
+      if (viewMode !== "tags") {
+        tagBrowserEl.hidden = true;
+        return;
+      }
+      tagBrowserEl.hidden = false;
+      tagBrowserEl.innerHTML = "";
+
+      const totalUnique = tagsByProgram.size;
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = "pill" + (activeTagFilter === "" ? " active" : "");
+      allBtn.textContent = `All Tagged (${totalUnique})`;
+      allBtn.addEventListener("click", () => openTagsView(""));
+      tagBrowserEl.appendChild(allBtn);
+
+      for (const item of allTags) {
+        const isActive = activeTagFilter.toLowerCase() === item.tag.toLowerCase();
+        const wrap = document.createElement("span");
+        wrap.className = "pill" + (isActive ? " active" : "");
+        wrap.style.display = "inline-flex";
+        wrap.style.alignItems = "center";
+        wrap.style.gap = "6px";
+
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = `${item.tag} (${item.count})`;
+        labelSpan.addEventListener("click", () => openTagsView(item.tag));
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "tag-chip-btn";
+        editBtn.title = `Rename tag "${item.tag}"`;
+        editBtn.textContent = "✎";
+        editBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          renameTag(item.tag);
+        });
+
+        wrap.appendChild(labelSpan);
+        wrap.appendChild(editBtn);
+        tagBrowserEl.appendChild(wrap);
+      }
+    }
+
+    async function openTagsView(tagFilter = "") {
+      viewMode = "tags";
+      activeTagFilter = tagFilter;
+      activeTime = "";
+      timePickerEl.value = "";
+      regularBtnEl.classList.remove("active");
+      updateTagsButtonLabel();
+      await loadTagsIndex();
+      await fetchTaggedPrograms(activeTagFilter);
+      renderSchedule(stationCache.get(activeStationId));
+    }
+
+    function formatStationSubtext(station) {
+      return [station.frequency, station.city].filter(Boolean).join(" • ");
+    }
+
+    function renderStations() {
+      stationListEl.innerHTML = "";
+      for (const station of stations) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pill" + (station.id === activeStationId ? " active" : "");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = station.name;
+        btn.appendChild(nameSpan);
+
+        const subtext = formatStationSubtext(station);
+        if (subtext) {
+          const metaSpan = document.createElement("span");
+          metaSpan.className = "pill-meta";
+          metaSpan.textContent = subtext;
+          btn.appendChild(metaSpan);
+        }
+
+        btn.addEventListener("click", () => selectStation(station.id));
+        stationListEl.appendChild(btn);
+      }
+    }
+
+    function renderDates(data) {
+      const days = data.days || {};
+      const regular = data.regular_programs || [];
+      const dates = Object.keys(days).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+
+      regularBtnEl.hidden = regular.length === 0;
+      regularBtnEl.classList.toggle("active", viewMode === "regular");
+
+      if (dates.length === 0 && regular.length === 0) {
+        dateSectionEl.hidden = true;
+        activeDate = null;
+        return;
+      }
+
+      if (dates.length > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (!activeDate) {
+          activeDate = days[today] ? today : dates[dates.length - 1];
+        }
+        datePickerEl.hidden = false;
+        datePickerEl.min = activeDate < dates[0] ? activeDate : dates[0];
+        datePickerEl.max = activeDate > dates[dates.length - 1] ? activeDate : dates[dates.length - 1];
+        datePickerEl.value = activeDate;
+        dateHintEl.textContent = dates.length === 1
+          ? `Available: ${dates[0]}`
+          : `Available: ${dates[0]} to ${dates[dates.length - 1]}`;
+      } else {
+        datePickerEl.hidden = true;
+        dateHintEl.textContent = "";
+      }
+
+      dateSectionEl.hidden = false;
+      renderTimes(data);
+    }
+
+    function renderTimes(data) {
+      const days = (data && data.days) || {};
+      const timesSet = new Set();
+      for (const dayObj of Object.values(days)) {
+        for (const slot of (dayObj && dayObj.slots) || []) {
+          if (slot.time && /^\d{2}:\d{2}$/.test(slot.time)) {
+            timesSet.add(slot.time);
+          }
+        }
+      }
+      const sortedTimes = Array.from(timesSet).sort();
+      timePickerEl.innerHTML = '<option value="">All times</option>';
+      for (const t of sortedTimes) {
+        const opt = document.createElement("option");
+        opt.value = t;
+        opt.textContent = `${t.replace(":", "")} (${t})`;
+        timePickerEl.appendChild(opt);
+      }
+      timePickerEl.hidden = sortedTimes.length === 0;
+      timePickerEl.value = sortedTimes.includes(activeTime) ? activeTime : "";
+    }
+
+    datePickerEl.addEventListener("change", () => {
+      viewMode = "date";
+      activeDate = datePickerEl.value;
+      activeTime = "";
+      timePickerEl.value = "";
+      regularBtnEl.classList.remove("active");
+      updateTagsButtonLabel();
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    timePickerEl.addEventListener("change", () => {
+      activeTime = timePickerEl.value;
+      if (activeTime) {
+        viewMode = "time";
+        regularBtnEl.classList.remove("active");
+      } else {
+        viewMode = "date";
+      }
+      updateTagsButtonLabel();
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    regularBtnEl.addEventListener("click", () => {
+      viewMode = "regular";
+      activeTime = "";
+      timePickerEl.value = "";
+      regularBtnEl.classList.add("active");
+      updateTagsButtonLabel();
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    tagsBtnEl.addEventListener("click", () => {
+      openTagsView(activeTagFilter);
+    });
+
+    searchInputEl.addEventListener("input", () => {
+      searchQuery = searchInputEl.value.trim();
+      searchClearEl.hidden = searchQuery.length === 0;
+      if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+      }
+      if (!searchQuery) {
+        renderSchedule(stationCache.get(activeStationId));
+        return;
+      }
+      searchDebounceTimer = setTimeout(() => {
+        searchDebounceTimer = null;
+        renderSchedule(stationCache.get(activeStationId));
+      }, 150);
+    });
+
+    searchAllDatesEl.addEventListener("change", () => {
+      searchAllDates = searchAllDatesEl.checked;
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    searchAllStationsEl.addEventListener("change", async () => {
+      searchAllStations = searchAllStationsEl.checked;
+      if (searchAllStations) {
+        scheduleBodyEl.innerHTML = '<div class="status">Loading all stations...</div>';
+        await ensureAllStationsLoaded();
+      }
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    archivedOnlyEl.addEventListener("change", () => {
+      archivedOnly = archivedOnlyEl.checked;
+      renderSchedule(stationCache.get(activeStationId));
+    });
+
+    searchClearEl.addEventListener("click", () => {
+      if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+      }
+      searchInputEl.value = "";
+      searchQuery = "";
+      searchClearEl.hidden = true;
+      renderSchedule(stationCache.get(activeStationId));
+      searchInputEl.focus();
+    });
+
+    function getSlotKnEn(slot) {
+      if (slot && slot.program && typeof slot.program === "object") {
+        return {
+          kn: (slot.program.kn || "").trim(),
+          en: (slot.program.en || "").trim(),
+          rom: (slot.program.rom || "").trim(),
+        };
+      }
+      return { kn: String((slot && slot.program) || "").trim(), en: "", rom: "" };
+    }
+
+    function getSlotText(slot) {
+      const { kn, en, rom } = getSlotKnEn(slot);
+      if (langMode === "en") return en || kn || rom;
+      if (langMode === "rom") return rom || kn || en;
+      return kn || en || rom;
+    }
+
+    function appendProgramText(container, kn, en, query, rom = "") {
+      const qLower = query ? query.toLowerCase() : "";
+      const shownLines = [];
+
+      const addPrimary = (text) => {
+        const span = document.createElement("span");
+        appendHighlightedText(span, text, query);
+        container.appendChild(span);
+        shownLines.push(text);
+      };
+      const addSecondary = (text, className) => {
+        const div = document.createElement("div");
+        div.className = className;
+        appendHighlightedText(div, text, query);
+        container.appendChild(div);
+        shownLines.push(text);
+      };
+
+      if (langMode === "all") {
+        const primary = kn || en || rom || "";
+        if (primary) addPrimary(primary);
+        if (en && en !== primary) addSecondary(en, "program-en");
+        if (rom && rom !== primary && rom !== en) addSecondary(rom, "program-rom");
+      } else if (langMode === "kn") {
+        const primary = kn || en || rom || "";
+        if (primary) addPrimary(primary);
+      } else if (langMode === "en") {
+        const primary = en || kn || rom || "";
+        if (primary) addPrimary(primary);
+      } else if (langMode === "rom") {
+        const primary = rom || kn || en || "";
+        if (primary) addPrimary(primary);
+      } else {
+        // Default "kn_en" mode: Kannada primary + English subtitle (with fallback to rom).
+        const primary = kn || en || rom || "";
+        if (primary) addPrimary(primary);
+        if (kn && en && en !== kn) addSecondary(en, "program-en");
+      }
+
+      // If the user's search query matched a hidden language (e.g., Kanglish in
+      // KN+EN mode, or English in KN-only mode), reveal that matching line subtly
+      // so it is always clear why the row matched.
+      if (qLower) {
+        const matchedShown = shownLines.some((t) => t.toLowerCase().includes(qLower));
+        if (!matchedShown) {
+          if (en && !shownLines.includes(en) && en.toLowerCase().includes(qLower)) {
+            addSecondary(en, "program-en");
+          } else if (rom && !shownLines.includes(rom) && rom.toLowerCase().includes(qLower)) {
+            addSecondary(rom, "program-rom");
+          } else if (kn && !shownLines.includes(kn) && kn.toLowerCase().includes(qLower)) {
+            addSecondary(kn, "program-en");
+          }
+        }
+      }
+    }
+
+    function slotMatchesQuery(slot, queryLower) {
+      if (archivedOnly && viewMode !== "regular" && !slot.archived) return false;
+      if (!queryLower) return true;
+      const dateStr = slot._date || slot.schedule_date || activeDate || "";
+      const stId = slot._station_id || slot.station_id || activeStationId || "";
+      if (typeof slot._searchText === "string") {
+        if (slot._searchText.includes(queryLower)) return true;
+      } else {
+        const stName = slot._station_name || slot.station_name || "";
+        if (buildSlotSearchText(slot, dateStr, stName).includes(queryLower)) return true;
+      }
+      const slotTags = getProgramTags(stId, dateStr, slot.time || "");
+      if (slotTags.length > 0 && slotTags.join(" ").toLowerCase().includes(queryLower)) {
+        return true;
+      }
+      return false;
+    }
+
+    function appendHighlightedText(container, text, query) {
+      if (!query) {
+        container.textContent = text;
+        return;
+      }
+      const lowerText = text.toLowerCase();
+      const lowerQuery = query.toLowerCase();
+      let start = 0;
+      let idx = lowerText.indexOf(lowerQuery, start);
+      while (idx !== -1) {
+        if (idx > start) {
+          container.appendChild(document.createTextNode(text.slice(start, idx)));
+        }
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(idx, idx + query.length);
+        container.appendChild(mark);
+        start = idx + query.length;
+        idx = lowerText.indexOf(lowerQuery, start);
+      }
+      if (start < text.length) {
+        container.appendChild(document.createTextNode(text.slice(start)));
+      }
+    }
+
+    function renderSchedule(data) {
+      const station = (data && data.station) || {};
+      const subtext = formatStationSubtext(station);
+      const queryLower = searchQuery.toLowerCase();
+      renderTagBrowser();
+
+      if (langToggleEl) {
+        langToggleEl.hidden = viewMode === "settings";
+      }
+
+      if (viewMode === "settings") {
+        renderSettingsView();
+        return;
+      }
+
+      if (viewMode === "tags") {
+        if (!tagsApiAvailable) {
+          scheduleHeaderEl.hidden = true;
+          scheduleBodyEl.innerHTML = '<div class="status">Tags require running the local server (python3 web/serve.py).</div>';
+          return;
+        }
+        const normalized = taggedPrograms.map((p) => ({
+          ...p,
+          _date: p.schedule_date,
+          _station_id: p.station_id,
+          _station_name: p.station_name,
+        }));
+        const filtered = normalized.filter((s) => slotMatchesQuery(s, queryLower));
+        scheduleHeaderEl.hidden = false;
+        scheduleTitleEl.textContent = activeTagFilter ? `Tag: ${activeTagFilter}` : "All Tagged Programs";
+        scheduleMetaEl.textContent = queryLower
+          ? `${filtered.length} of ${normalized.length} matching`
+          : `${normalized.length} program${normalized.length === 1 ? "" : "s"}`;
+        if (filtered.length === 0) {
+          scheduleBodyEl.innerHTML = normalized.length === 0
+            ? '<div class="status">No tagged programs yet. Click "+ Tag" on any program to add topics.</div>'
+            : '<div class="status">No matching tagged programs found.</div>';
+          return;
+        }
+        renderSlotsTable(filtered, false, true, true);
+        return;
+      }
+
+      if (viewMode === "regular") {
+        const allSlots = (data && data.regular_programs) || [];
+        const filtered = allSlots.filter((s) => slotMatchesQuery(s, queryLower));
+        scheduleHeaderEl.hidden = false;
+        scheduleTitleEl.textContent = (station.name || activeStationId) + (subtext ? ` (${subtext})` : "");
+        scheduleMetaEl.textContent = queryLower
+          ? `Regular Programs • ${filtered.length} of ${allSlots.length} matching`
+          : `Regular Programs • ${allSlots.length} recurring slots`;
+        renderSlotsTable(filtered, true, false);
+        return;
+      }
+
+      if (searchAllStations && viewMode !== "tags" && viewMode !== "regular") {
+        const allMatches = [];
+        const filterTime = viewMode === "time" && activeTime ? activeTime : "";
+        const acrossDates = Boolean(searchAllDates || filterTime);
+
+        for (const st of stations) {
+          const stData = stationCache.get(st.id);
+          if (!stData || !stData.days) continue;
+          const datesToScan = acrossDates
+            ? Object.keys(stData.days).sort()
+            : (activeDate && stData.days[activeDate] ? [activeDate] : []);
+          for (const d of datesToScan) {
+            const daySlots = (stData.days[d] && stData.days[d].slots) || [];
+            for (const slot of daySlots) {
+              if (filterTime && slot.time !== filterTime) continue;
+              const enriched = {
+                ...slot,
+                _date: d,
+                _station_id: st.id,
+                _station_name: st.name || st.id,
+              };
+              if (slotMatchesQuery(enriched, queryLower)) {
+                allMatches.push(enriched);
+              }
+            }
+          }
+        }
+
+        allMatches.sort((a, b) => {
+          const dateCmp = (b._date || "").localeCompare(a._date || "");
+          if (dateCmp !== 0) return dateCmp;
+          const timeCmp = (a.time || "").localeCompare(b.time || "");
+          if (timeCmp !== 0) return timeCmp;
+          return (a._station_name || "").localeCompare(b._station_name || "");
+        });
+
+        scheduleHeaderEl.hidden = false;
+        scheduleTitleEl.textContent = "All Stations";
+        const scopeLabel = filterTime
+          ? `Time ${filterTime.replace(":", "")} (${filterTime})`
+          : (acrossDates ? "All dates" : (activeDate || "Selected date"));
+        scheduleMetaEl.textContent = `${scopeLabel} • ${allMatches.length} matching program${allMatches.length === 1 ? "" : "s"}`;
+        renderSlotsTable(allMatches, false, acrossDates, true);
+        return;
+      }
+
+      if (viewMode === "time" && activeTime && data && data.days) {
+        const matches = [];
+        const sortedDates = Object.keys(data.days).sort();
+        for (const d of sortedDates) {
+          const daySlots = data.days[d].slots || [];
+          for (const slot of daySlots) {
+            if (slot.time === activeTime) {
+              const withDate = { ...slot, _date: d };
+              if (slotMatchesQuery(withDate, queryLower)) {
+                matches.push(withDate);
+              }
+            }
+          }
+        }
+        const compactTime = activeTime.replace(":", "");
+        scheduleHeaderEl.hidden = false;
+        scheduleTitleEl.textContent = (station.name || activeStationId) + (subtext ? ` (${subtext})` : "");
+        scheduleMetaEl.textContent = queryLower
+          ? `Time ${compactTime} (${activeTime}) • ${matches.length} matching across days`
+          : `Time ${compactTime} (${activeTime}) • ${matches.length} programs across days`;
+        renderSlotsTable(matches, false, true);
+        return;
+      }
+
+      if (queryLower && searchAllDates && data && data.days) {
+        const allMatches = [];
+        const sortedDates = Object.keys(data.days).sort();
+        for (const d of sortedDates) {
+          const daySlots = data.days[d].slots || [];
+          for (const slot of daySlots) {
+            const withDate = { ...slot, _date: d };
+            if (slotMatchesQuery(withDate, queryLower)) {
+              allMatches.push(withDate);
+            }
+          }
+        }
+        scheduleHeaderEl.hidden = false;
+        scheduleTitleEl.textContent = (station.name || activeStationId) + (subtext ? ` (${subtext})` : "");
+        scheduleMetaEl.textContent = `All dates • ${allMatches.length} matching programs`;
+        renderSlotsTable(allMatches, false, true);
+        return;
+      }
+
+      if (!data || !data.days || !activeDate || !data.days[activeDate]) {
+        scheduleHeaderEl.hidden = true;
+        const label = activeDate ? `No schedule available for ${activeDate}.` : "No schedule available.";
+        scheduleBodyEl.innerHTML = `<div class="status">${label}</div>`;
+        return;
+      }
+
+      const allSlots = data.days[activeDate].slots || [];
+      const filtered = allSlots.filter((s) => slotMatchesQuery(s, queryLower));
+      scheduleHeaderEl.hidden = false;
+      scheduleTitleEl.textContent = (station.name || activeStationId) + (subtext ? ` (${subtext})` : "");
+      scheduleMetaEl.textContent = queryLower
+        ? `${activeDate} • ${filtered.length} of ${allSlots.length} matching`
+        : `${activeDate} • ${allSlots.length} programs`;
+      renderSlotsTable(filtered, false, false);
+    }
+
+    function renderSlotsTable(slots, showDaysCount, showDateCol, showStationCol = false) {
+      if (slots.length === 0) {
+        scheduleBodyEl.innerHTML = '<div class="status">No matching programs found.</div>';
+        return;
+      }
+
+      const activeStationObj = stations.find((s) => s.id === activeStationId) || {};
+      const table = document.createElement("table");
+      table.innerHTML = `
+        <thead>
+          <tr>
+            ${showStationCol ? '<th class="time-col">Station</th>' : ""}
+            ${showDateCol ? '<th class="time-col">Date</th>' : ""}
+            <th class="time-col">Time</th>
+            <th>Program</th>
+            ${showDaysCount ? '<th class="time-col">Days</th>' : '<th class="time-col">Archive</th>'}
+          </tr>
+        </thead>
+      `;
+
+      const tbody = document.createElement("tbody");
+
+      const buildSlotRows = (slot) => {
+        const frag = document.createDocumentFragment();
+        const tr = document.createElement("tr");
+
+        if (showStationCol) {
+          const stTd = document.createElement("td");
+          stTd.className = "card-meta station-col";
+          stTd.style.whiteSpace = "nowrap";
+          appendHighlightedText(stTd, slot._station_name || slot.station_name || slot._station_id || "", searchQuery);
+          tr.appendChild(stTd);
+        }
+
+        if (showDateCol) {
+          const dateTd = document.createElement("td");
+          dateTd.className = "card-meta date-col";
+          dateTd.style.whiteSpace = "nowrap";
+          appendHighlightedText(dateTd, slot._date || "", searchQuery);
+          tr.appendChild(dateTd);
+        }
+
+        const timeTd = document.createElement("td");
+        timeTd.className = "time-col";
+        appendHighlightedText(timeTd, slot.time || "", searchQuery);
+
+        const progTd = document.createElement("td");
+        progTd.className = "program-col";
+        const files = slot.archive_files || [];
+        if (!showDaysCount && files.length > 0) {
+          progTd.classList.add("program-playable");
+          progTd.title = `Click to play (${files.length} MP3 file${files.length > 1 ? "s" : ""})`;
+          const chip = document.createElement("span");
+          chip.className = "play-chip";
+          chip.textContent = "▶";
+          progTd.appendChild(chip);
+          progTd.addEventListener("click", () => playSlotFiles(slot, 0));
+        }
+        const { kn, en, rom } = getSlotKnEn(slot);
+        appendProgramText(progTd, kn, en, searchQuery, rom);
+
+        if (!showDaysCount) {
+          const tagRow = document.createElement("div");
+          tagRow.className = "tag-row";
+          const slotCtx = {
+            station_id: slot._station_id || slot.station_id || activeStationId || "",
+            station_name: slot._station_name || slot.station_name || activeStationObj.name || activeStationId || "",
+            schedule_date: slot._date || slot.schedule_date || activeDate || "",
+            slot_time: slot.time || "",
+            program_kn: kn,
+            program_en: en,
+            archive_files: files,
+          };
+          renderTagControls(tagRow, slotCtx);
+          if (tagRow.childElementCount > 0) {
+            timeTd.appendChild(tagRow);
+          }
+        }
+
+        tr.appendChild(timeTd);
+        tr.appendChild(progTd);
+        let detailTr = null;
+        if (showDaysCount) {
+          const daysTd = document.createElement("td");
+          daysTd.className = "action-col";
+          daysTd.style.whiteSpace = "nowrap";
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "days-btn";
+          btn.setAttribute("aria-expanded", "false");
+          const count = slot.days_count || (slot.day_entries ? slot.day_entries.length : 0);
+          btn.textContent = `${count} days ▾`;
+
+          detailTr = document.createElement("tr");
+          detailTr.className = "days-detail-row";
+          detailTr.hidden = true;
+
+          const detailTd = document.createElement("td");
+          detailTd.colSpan = showDateCol ? 4 : 3;
+
+          const entries = slot.day_entries && slot.day_entries.length > 0
+            ? slot.day_entries
+            : (slot.dates || []).map((d) => ({ date: d, program_kn: "" }));
+
+          if (entries.length > 0) {
+            const list = document.createElement("ul");
+            list.className = "days-detail-list";
+            for (const entry of entries) {
+              const li = document.createElement("li");
+              li.className = "days-detail-item";
+
+              const dateSpan = document.createElement("span");
+              dateSpan.className = "days-detail-date";
+              const parsed = new Date(`${entry.date}T00:00:00`);
+              const weekday = Number.isNaN(parsed.getTime())
+                ? ""
+                : parsed.toLocaleDateString("en-US", { weekday: "short" }) + ", ";
+              dateSpan.textContent = `${weekday}${entry.date}`;
+
+              const textSpan = document.createElement("span");
+              textSpan.className = "days-detail-text";
+              const entryKn = (entry.program_kn || "").trim();
+              const entryEn = (entry.program_en || "").trim();
+              const entryRom = (entry.program_rom || "").trim();
+              if (entryKn || entryEn || entryRom) {
+                appendProgramText(textSpan, entryKn, entryEn, searchQuery, entryRom);
+              } else {
+                appendProgramText(textSpan, kn, en, searchQuery, rom);
+              }
+
+              li.appendChild(dateSpan);
+              li.appendChild(textSpan);
+              list.appendChild(li);
+            }
+            detailTd.appendChild(list);
+          } else {
+            detailTd.textContent = "No per-day details available.";
+          }
+
+          detailTr.appendChild(detailTd);
+          btn.addEventListener("click", () => {
+            const expanded = btn.getAttribute("aria-expanded") === "true";
+            btn.setAttribute("aria-expanded", String(!expanded));
+            btn.textContent = `${count} days ${expanded ? "▾" : "▴"}`;
+            detailTr.hidden = expanded;
+          });
+
+          daysTd.appendChild(btn);
+          tr.appendChild(daysTd);
+        } else {
+          const archTd = document.createElement("td");
+          archTd.className = "action-col";
+          archTd.style.whiteSpace = "nowrap";
+          const files = slot.archive_files || [];
+          const cov = slot.archive_coverage || (slot.archived ? "full" : "missing");
+
+          if (files.length > 0) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `archive-badge ${cov === "partial" ? "partial" : "full"}`;
+            btn.setAttribute("aria-expanded", "false");
+            const label = cov === "partial" ? "Partial" : "Archived";
+            btn.textContent = `${label} (${files.length}) ▾`;
+
+            detailTr = document.createElement("tr");
+            detailTr.className = "days-detail-row";
+            detailTr.hidden = true;
+
+            const detailTd = document.createElement("td");
+            detailTd.colSpan = 3 + (showDateCol ? 1 : 0) + (showStationCol ? 1 : 0);
+
+            const list = document.createElement("ul");
+            list.className = "days-detail-list";
+            for (let fIdx = 0; fIdx < files.length; fIdx++) {
+              const f = files[fIdx];
+              const li = document.createElement("li");
+              li.className = "days-detail-item";
+
+              const rangeSpan = document.createElement("span");
+              rangeSpan.className = "days-detail-date";
+              rangeSpan.textContent = `${f.start || ""}–${f.end || ""}`;
+
+              const fileBtn = document.createElement("button");
+              fileBtn.type = "button";
+              fileBtn.className = "archive-file-btn";
+              fileBtn.textContent = `▶ ${f.path || f.file || ""}`;
+              fileBtn.addEventListener("click", () => playSlotFiles(slot, fIdx));
+
+              li.appendChild(rangeSpan);
+              li.appendChild(fileBtn);
+              list.appendChild(li);
+            }
+            detailTd.appendChild(list);
+            detailTr.appendChild(detailTd);
+
+            btn.addEventListener("click", () => {
+              const expanded = btn.getAttribute("aria-expanded") === "true";
+              btn.setAttribute("aria-expanded", String(!expanded));
+              btn.textContent = `${label} (${files.length}) ${expanded ? "▾" : "▴"}`;
+              detailTr.hidden = expanded;
+            });
+
+            archTd.appendChild(btn);
+          } else {
+            const span = document.createElement("span");
+            span.className = "archive-badge missing";
+            span.textContent = "Missing";
+            archTd.appendChild(span);
+          }
+          tr.appendChild(archTd);
+        }
+        frag.appendChild(tr);
+        if (detailTr) {
+          frag.appendChild(detailTr);
+        }
+        return frag;
+      };
+
+      // Render in batches of TABLE_PAGE_SIZE so broad multi-station / all-dates
+      // queries across thousands of rows stay instant and never lock the browser.
+      let renderedCount = 0;
+      let loadMoreBar = null;
+
+      const appendBatch = (batchSize) => {
+        const end = Math.min(slots.length, renderedCount + batchSize);
+        const batchFrag = document.createDocumentFragment();
+        for (let i = renderedCount; i < end; i++) {
+          batchFrag.appendChild(buildSlotRows(slots[i]));
+        }
+        tbody.appendChild(batchFrag);
+        renderedCount = end;
+
+        if (loadMoreBar) {
+          if (renderedCount >= slots.length) {
+            loadMoreBar.remove();
+            loadMoreBar = null;
+          } else {
+            const remaining = slots.length - renderedCount;
+            const nextStep = Math.min(TABLE_PAGE_SIZE, remaining);
+            loadMoreBar.querySelector(".load-more-info").textContent =
+              `Showing ${renderedCount} of ${slots.length} programs`;
+            loadMoreBar.querySelector(".load-more-next").textContent =
+              `Show ${nextStep} more`;
+          }
+        }
+      };
+
+      appendBatch(TABLE_PAGE_SIZE);
+
+      table.appendChild(tbody);
+      scheduleBodyEl.innerHTML = "";
+      scheduleBodyEl.appendChild(table);
+
+      if (renderedCount < slots.length) {
+        loadMoreBar = document.createElement("div");
+        loadMoreBar.className = "load-more-bar";
+        const info = document.createElement("span");
+        info.className = "load-more-info";
+        info.textContent = `Showing ${renderedCount} of ${slots.length} programs`;
+
+        const actions = document.createElement("div");
+        actions.className = "load-more-actions";
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "pill load-more-next";
+        nextBtn.textContent = `Show ${Math.min(TABLE_PAGE_SIZE, slots.length - renderedCount)} more`;
+        nextBtn.addEventListener("click", () => appendBatch(TABLE_PAGE_SIZE));
+
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "pill";
+        allBtn.textContent = `Show all (${slots.length})`;
+        allBtn.addEventListener("click", () => appendBatch(slots.length - renderedCount));
+
+        actions.appendChild(nextBtn);
+        actions.appendChild(allBtn);
+        loadMoreBar.appendChild(info);
+        loadMoreBar.appendChild(actions);
+        scheduleBodyEl.appendChild(loadMoreBar);
+      }
+    }
+
+    async function selectStation(stationId) {
+      activeStationId = stationId;
+      activeTime = "";
+      viewMode = "date";
+      updateTagsButtonLabel();
+      renderStations();
+
+      const station = stations.find((s) => s.id === stationId);
+      if (!station) return;
+
+      if (!stationCache.has(stationId)) {
+        scheduleHeaderEl.hidden = true;
+        scheduleBodyEl.innerHTML = '<div class="status">Loading schedule...</div>';
+        try {
+          const res = await fetch(station.file, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = indexStationData(await res.json(), station);
+          stationCache.set(stationId, data);
+        } catch (err) {
+          scheduleBodyEl.innerHTML = `<div class="status">Failed to load schedule (${err.message}).</div>`;
+          return;
+        }
+      }
+
+      const data = stationCache.get(stationId);
+      renderDates(data);
+      renderSchedule(data);
+    }
+
+    async function init() {
+      try {
+        const res = await fetch("data/stations.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        stations = payload.stations || [];
+
+        if (stations.length === 0) {
+          scheduleBodyEl.innerHTML = '<div class="status">No stations found in stations.json.</div>';
+          return;
+        }
+
+        renderStations();
+        await Promise.all([loadTagsIndex(), loadSettings()]);
+        if (searchAllStations) {
+          await ensureAllStationsLoaded();
+        }
+        await selectStation(stations[0].id);
+      } catch (err) {
+        scheduleBodyEl.innerHTML = `<div class="status">Failed to load station list (${err.message}).</div>`;
+      }
+    }
+
+    const playerBarEl = document.getElementById("player-bar");
+    const playerTitleEl = document.getElementById("player-title");
+    const playerSubEl = document.getElementById("player-sub");
+    const playerTagsEl = document.getElementById("player-tags");
+    const playerQueueToggleEl = document.getElementById("player-queue-toggle");
+    const playerCloseEl = document.getElementById("player-close");
+    const playerPrevEl = document.getElementById("player-prev");
+    const playerPlayEl = document.getElementById("player-play");
+    const playerNextEl = document.getElementById("player-next");
+    const playerSeekEl = document.getElementById("player-seek");
+    const playerTimeEl = document.getElementById("player-time");
+    const playerQueueEl = document.getElementById("player-queue");
+    const audioEl = document.getElementById("audio-el");
+
+    let playerQueue = [];
+    let playerIndex = 0;
+    let playerProgramLabel = "";
+    let playerSlotTime = "";
+    let playerSlotContext = null;
+    let pendingSeekSec = 0;
+    let isSeeking = false;
+
+    function renderPlayerTags() {
+      if (!playerSlotContext) {
+        playerTagsEl.innerHTML = "";
+        return;
+      }
+      renderTagControls(playerTagsEl, playerSlotContext);
+    }
+
+    function parseClockToSeconds(str) {
+      if (!str) return null;
+      const s = String(str).trim();
+      const colon = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (colon) {
+        const h = Number(colon[1]);
+        const m = Number(colon[2]);
+        const sec = colon[3] ? Number(colon[3]) : 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && sec >= 0 && sec <= 59) {
+          return h * 3600 + m * 60 + sec;
+        }
+      }
+      const compact = s.match(/^(\d{2})(\d{2})(\d{2})?(?:[_.-]|$)/);
+      if (compact) {
+        const h = Number(compact[1]);
+        const m = Number(compact[2]);
+        const sec = compact[3] ? Number(compact[3]) : 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && sec >= 0 && sec <= 59) {
+          return h * 3600 + m * 60 + sec;
+        }
+      }
+      return null;
+    }
+
+    function computeTrackSeekSeconds(slotTime, track) {
+      if (userSettings.auto_seek_enabled === "false") return 0;
+      const slotSec = parseClockToSeconds(slotTime);
+      if (slotSec === null || !track) return 0;
+
+      const fileName = (track.file || (track.path || "").split("/").pop() || "");
+      const trackStartSec = parseClockToSeconds(track.start) ?? parseClockToSeconds(fileName);
+      if (trackStartSec === null) return 0;
+
+      let offset = slotSec - trackStartSec;
+      // Handle midnight rollover (e.g. file starts 23:55, program starts 00:05)
+      if (offset < -12 * 3600) {
+        offset += 24 * 3600;
+      }
+      if (offset <= 0) return 0;
+
+      if (Number.isFinite(track.duration_sec) && track.duration_sec > 0 && offset >= track.duration_sec) {
+        return 0;
+      }
+      return offset;
+    }
+
+    function applyPendingSeek() {
+      if (pendingSeekSec <= 0) return;
+      const dur = Number.isFinite(audioEl.duration) ? audioEl.duration : 0;
+      const target = dur > 0 ? Math.min(pendingSeekSec, Math.max(0, dur - 1)) : pendingSeekSec;
+      try {
+        audioEl.currentTime = target;
+        pendingSeekSec = 0;
+      } catch (_) {}
+    }
+
+    function fmtAudioTime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "00:00";
+      const total = Math.floor(sec);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      if (h > 0) {
+        return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      }
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function renderPlayerQueue() {
+      playerQueueToggleEl.textContent = `Queue (${playerQueue.length})`;
+      playerQueueEl.innerHTML = "";
+      playerQueue.forEach((track, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "queue-item" + (idx === playerIndex ? " active" : "");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = `${idx + 1}. ${track.file || track.path || ""}`;
+
+        const rangeSpan = document.createElement("span");
+        rangeSpan.textContent = `${track.start || ""}–${track.end || ""}`;
+
+        btn.appendChild(nameSpan);
+        btn.appendChild(rangeSpan);
+        btn.addEventListener("click", () => loadAndPlayTrack(idx));
+        playerQueueEl.appendChild(btn);
+      });
+    }
+
+    function loadAndPlayTrack(index) {
+      if (index < 0 || index >= playerQueue.length) return;
+      playerIndex = index;
+      const track = playerQueue[playerIndex];
+      const relPath = track.path || track.file || "";
+      const seekSec = computeTrackSeekSeconds(playerSlotTime, track);
+      pendingSeekSec = seekSec;
+
+      audioEl.src = `/archive/${encodeURI(relPath)}`;
+      audioEl.load();
+      audioEl.play().catch(() => {});
+
+      playerTitleEl.textContent = playerProgramLabel;
+      const seekNote = seekSec > 0 ? ` • starting at ${fmtAudioTime(seekSec)} (${playerSlotTime})` : "";
+      playerSubEl.textContent = `Track ${playerIndex + 1} of ${playerQueue.length}: ${track.file || relPath} (${track.start || ""}–${track.end || ""})${seekNote}`;
+      playerPrevEl.disabled = playerIndex === 0;
+      playerNextEl.disabled = playerIndex >= playerQueue.length - 1;
+      playerBarEl.hidden = false;
+      renderPlayerQueue();
+    }
+
+    function playSlotFiles(slot, startIndex = 0) {
+      const files = slot.archive_files || [];
+      if (files.length === 0) return;
+      playerQueue = files.slice();
+      playerSlotTime = slot.time || "";
+      const dateStr = slot._date || slot.schedule_date || activeDate || "";
+      const activeStationObj = stations.find((s) => s.id === activeStationId) || {};
+      const { kn, en } = getSlotKnEn(slot);
+      playerSlotContext = {
+        station_id: slot._station_id || slot.station_id || activeStationId || "",
+        station_name: slot._station_name || slot.station_name || activeStationObj.name || activeStationId || "",
+        schedule_date: dateStr,
+        slot_time: slot.time || "",
+        program_kn: kn,
+        program_en: en,
+        archive_files: files,
+      };
+      playerProgramLabel = `${slot.time || ""} • ${getSlotText(slot)}`.trim();
+      if (dateStr) {
+        playerProgramLabel = `[${dateStr}] ${playerProgramLabel}`;
+      }
+      loadAndPlayTrack(startIndex);
+      renderPlayerTags();
+    }
+
+    playerPlayEl.addEventListener("click", () => {
+      if (audioEl.paused) {
+        audioEl.play().catch(() => {});
+      } else {
+        audioEl.pause();
+      }
+    });
+
+    playerPrevEl.addEventListener("click", () => {
+      if (playerIndex > 0) loadAndPlayTrack(playerIndex - 1);
+    });
+
+    playerNextEl.addEventListener("click", () => {
+      if (playerIndex < playerQueue.length - 1) loadAndPlayTrack(playerIndex + 1);
+    });
+
+    playerQueueToggleEl.addEventListener("click", () => {
+      playerQueueEl.hidden = !playerQueueEl.hidden;
+    });
+
+    playerCloseEl.addEventListener("click", () => {
+      pendingSeekSec = 0;
+      playerSlotContext = null;
+      renderPlayerTags();
+      audioEl.pause();
+      audioEl.removeAttribute("src");
+      audioEl.load();
+      playerBarEl.hidden = true;
+    });
+
+    audioEl.addEventListener("play", () => {
+      playerPlayEl.textContent = "Pause";
+    });
+
+    audioEl.addEventListener("pause", () => {
+      playerPlayEl.textContent = "Play";
+    });
+
+    audioEl.addEventListener("error", () => {
+      if (!audioEl.getAttribute("src")) return;
+      playerPlayEl.textContent = "Play";
+      playerSubEl.textContent = "Failed to load MP3 (start server with: python3 web/serve.py)";
+    });
+
+    audioEl.addEventListener("ended", () => {
+      if (playerIndex < playerQueue.length - 1) {
+        loadAndPlayTrack(playerIndex + 1);
+      } else {
+        playerPlayEl.textContent = "Play";
+      }
+    });
+
+    audioEl.addEventListener("loadedmetadata", () => {
+      applyPendingSeek();
+      const dur = Number.isFinite(audioEl.duration) ? audioEl.duration : 0;
+      playerSeekEl.max = String(Math.floor(dur));
+      playerSeekEl.value = String(Math.floor(audioEl.currentTime));
+      playerTimeEl.textContent = `${fmtAudioTime(audioEl.currentTime)} / ${fmtAudioTime(dur)}`;
+    });
+
+    audioEl.addEventListener("canplay", () => {
+      applyPendingSeek();
+    });
+
+    audioEl.addEventListener("timeupdate", () => {
+      if (isSeeking) return;
+      const dur = Number.isFinite(audioEl.duration) ? audioEl.duration : 0;
+      playerSeekEl.max = String(Math.floor(dur));
+      playerSeekEl.value = String(Math.floor(audioEl.currentTime));
+      playerTimeEl.textContent = `${fmtAudioTime(audioEl.currentTime)} / ${fmtAudioTime(dur)}`;
+    });
+
+    playerSeekEl.addEventListener("input", () => {
+      isSeeking = true;
+      const dur = Number.isFinite(audioEl.duration) ? audioEl.duration : 0;
+      playerTimeEl.textContent = `${fmtAudioTime(Number(playerSeekEl.value))} / ${fmtAudioTime(dur)}`;
+    });
+
+    playerSeekEl.addEventListener("change", () => {
+      audioEl.currentTime = Number(playerSeekEl.value);
+      isSeeking = false;
+    });
+
+    // --- Detachable / Movable / Pop-out Player Controls ---
+    const playerDragBarEl = document.getElementById("player-drag-bar");
+    const playerDockBtns = {
+      bottom: document.getElementById("player-dock-bottom"),
+      left: document.getElementById("player-dock-left"),
+      right: document.getElementById("player-dock-right"),
+      float: document.getElementById("player-dock-float"),
+    };
+    const playerPopoutEl = document.getElementById("player-popout");
+    const PLAYER_MODE_KEY = "fm_player_mode";
+    const PLAYER_POS_KEY = "fm_player_pos";
+    let playerMode = "bottom";
+
+    function clampFloatPosition(x, y) {
+      const rect = playerBarEl.getBoundingClientRect();
+      const w = rect.width || 390;
+      const h = rect.height || 180;
+      const maxX = Math.max(8, window.innerWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
+      return {
+        x: Math.min(Math.max(8, x), maxX),
+        y: Math.min(Math.max(8, y), maxY),
+      };
+    }
+
+    function applyFloatPosition(x, y, persist = false) {
+      const clamped = clampFloatPosition(x, y);
+      playerBarEl.style.left = `${clamped.x}px`;
+      playerBarEl.style.top = `${clamped.y}px`;
+      playerBarEl.style.right = "auto";
+      playerBarEl.style.bottom = "auto";
+      if (persist) {
+        try {
+          localStorage.setItem(PLAYER_POS_KEY, JSON.stringify(clamped));
+        } catch (_) {}
+      }
+    }
+
+    function setPlayerMode(mode, floatCoords = null) {
+      const valid = ["bottom", "left", "right", "float"].includes(mode) ? mode : "bottom";
+      playerMode = valid;
+      playerBarEl.classList.remove("mode-bottom", "mode-left", "mode-right", "mode-float");
+      playerBarEl.classList.add(`mode-${valid}`);
+
+      if (valid === "float") {
+        let coords = floatCoords;
+        if (!coords) {
+          try {
+            coords = JSON.parse(localStorage.getItem(PLAYER_POS_KEY) || "null");
+          } catch (_) {
+            coords = null;
+          }
+        }
+        const defaultX = Math.max(16, window.innerWidth - 410);
+        const defaultY = Math.max(16, window.innerHeight - 230);
+        applyFloatPosition(
+          coords && Number.isFinite(coords.x) ? coords.x : defaultX,
+          coords && Number.isFinite(coords.y) ? coords.y : defaultY,
+          Boolean(floatCoords)
+        );
+      } else {
+        playerBarEl.style.left = "";
+        playerBarEl.style.top = "";
+        playerBarEl.style.right = "";
+        playerBarEl.style.bottom = "";
+      }
+
+      for (const [key, btn] of Object.entries(playerDockBtns)) {
+        if (btn) btn.classList.toggle("active", key === valid);
+      }
+      try {
+        localStorage.setItem(PLAYER_MODE_KEY, valid);
+      } catch (_) {}
+    }
+
+    for (const [mode, btn] of Object.entries(playerDockBtns)) {
+      if (btn) {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setPlayerMode(mode);
+        });
+      }
+    }
+
+    // Dragging the player header moves it freely (auto-detaching into float mode if docked)
+    let dragState = null;
+    playerDragBarEl.addEventListener("pointerdown", (e) => {
+      if (window.innerWidth <= 640 || e.target.closest("button")) return;
+      const rect = playerBarEl.getBoundingClientRect();
+      if (playerMode !== "float") {
+        setPlayerMode("float", { x: rect.left, y: rect.top });
+      }
+      const curRect = playerBarEl.getBoundingClientRect();
+      dragState = {
+        pointerId: e.pointerId,
+        offsetX: e.clientX - curRect.left,
+        offsetY: e.clientY - curRect.top,
+      };
+      playerDragBarEl.setPointerCapture(e.pointerId);
+    });
+
+    playerDragBarEl.addEventListener("pointermove", (e) => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      applyFloatPosition(e.clientX - dragState.offsetX, e.clientY - dragState.offsetY, false);
+    });
+
+    const finishDrag = (e) => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      const rect = playerBarEl.getBoundingClientRect();
+      applyFloatPosition(rect.left, rect.top, true);
+      dragState = null;
+    };
+    playerDragBarEl.addEventListener("pointerup", finishDrag);
+    playerDragBarEl.addEventListener("pointercancel", finishDrag);
+
+    window.addEventListener("resize", () => {
+      if (playerMode === "float" && !playerBarEl.hidden) {
+        const rect = playerBarEl.getBoundingClientRect();
+        applyFloatPosition(rect.left, rect.top, false);
+      }
+    });
+
+    function popOutPlayer() {
+      if (playerQueue.length === 0) return;
+      const currentPos = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
+      const wasPlaying = !audioEl.paused;
+      audioEl.pause();
+
+      const popup = window.open("", "fm_schedule_player_popup", "width=460,height=360,resizable=yes,scrollbars=yes");
+      if (!popup) {
+        alert("Popup blocked by browser. Allow popups for this site or use Float mode (❐).");
+        return;
+      }
+
+      const payload = {
+        title: playerProgramLabel,
+        slotTime: playerSlotTime,
+        index: playerIndex,
+        startTimeSec: currentPos,
+        autoplay: wasPlaying,
+        queue: playerQueue.map((t) => ({
+          file: t.file || "",
+          path: t.path || t.file || "",
+          start: t.start || "",
+          end: t.end || "",
+          url: `${window.location.origin}/archive/${encodeURI(t.path || t.file || "")}`,
+        })),
+      };
+      const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+
+      popup.document.open();
+      popup.document.write(`<!DOCTYPE html>
+<html lang="kn">
+<head>
+  <meta charset="UTF-8" />
+  <title>FM Player</title>
+  <style>
+    body { margin: 0; padding: 14px; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Kannada", sans-serif; background: #f8fafc; color: #0f172a; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+    .title { font-weight: 700; font-size: 0.95rem; margin-bottom: 4px; }
+    .sub { font-size: 0.8rem; color: #64748b; margin-bottom: 10px; }
+    .controls { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+    button { border: 1px solid #e2e8f0; background: #f8fafc; color: #0f172a; padding: 5px 10px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    button.primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    input[type=range] { flex: 1; accent-color: #1d4ed8; }
+    .time { font-size: 0.78rem; color: #64748b; font-variant-numeric: tabular-nums; min-width: 82px; text-align: right; }
+    .queue { border-top: 1px solid #e2e8f0; padding-top: 8px; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    .qitem { text-align: left; font-weight: 400; font-size: 0.8rem; display: flex; justify-content: space-between; }
+    .qitem.active { background: #eff6ff; border-color: #1d4ed8; color: #1d4ed8; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="title" class="title"></div>
+    <div id="sub" class="sub"></div>
+    <div class="controls">
+      <button id="prev" type="button">⏮</button>
+      <button id="play" type="button" class="primary">Play</button>
+      <button id="next" type="button">⏭</button>
+      <input id="seek" type="range" min="0" max="100" value="0" />
+      <span id="time" class="time">00:00 / 00:00</span>
+    </div>
+    <div id="queue" class="queue"></div>
+    <audio id="audio" preload="metadata"></audio>
+  </div>
+  <script>
+    const data = ${safeJson};
+    const audio = document.getElementById("audio");
+    const titleEl = document.getElementById("title");
+    const subEl = document.getElementById("sub");
+    const playEl = document.getElementById("play");
+    const prevEl = document.getElementById("prev");
+    const nextEl = document.getElementById("next");
+    const seekEl = document.getElementById("seek");
+    const timeEl = document.getElementById("time");
+    const queueEl = document.getElementById("queue");
+    let idx = data.index || 0;
+    let initialSeek = data.startTimeSec || 0;
+
+    function fmt(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "00:00";
+      const t = Math.floor(sec), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+      return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") : String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+
+    function renderQueue() {
+      queueEl.innerHTML = "";
+      data.queue.forEach((tr, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "qitem" + (i === idx ? " active" : "");
+        b.innerHTML = "<span>" + (i + 1) + ". " + tr.file + "</span><span>" + tr.start + "–" + tr.end + "</span>";
+        b.onclick = () => load(i, 0, true);
+        queueEl.appendChild(b);
+      });
+    }
+
+    function load(i, seekSec, auto) {
+      idx = i;
+      const tr = data.queue[idx];
+      initialSeek = seekSec || 0;
+      titleEl.textContent = data.title;
+      subEl.textContent = "Track " + (idx + 1) + " of " + data.queue.length + ": " + tr.file + " (" + tr.start + "–" + tr.end + ")";
+      prevEl.disabled = idx === 0;
+      nextEl.disabled = idx >= data.queue.length - 1;
+      audio.src = tr.url;
+      audio.load();
+      if (auto) audio.play().catch(() => {});
+      renderQueue();
+    }
+
+    audio.addEventListener("loadedmetadata", () => {
+      if (initialSeek > 0 && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(initialSeek, Math.max(0, audio.duration - 1));
+        initialSeek = 0;
+      }
+      seekEl.max = String(Math.floor(audio.duration || 0));
+      timeEl.textContent = fmt(audio.currentTime) + " / " + fmt(audio.duration || 0);
+    });
+    audio.addEventListener("timeupdate", () => {
+      seekEl.max = String(Math.floor(audio.duration || 0));
+      seekEl.value = String(Math.floor(audio.currentTime || 0));
+      timeEl.textContent = fmt(audio.currentTime) + " / " + fmt(audio.duration || 0);
+    });
+    audio.addEventListener("play", () => { playEl.textContent = "Pause"; });
+    audio.addEventListener("pause", () => { playEl.textContent = "Play"; });
+    audio.addEventListener("ended", () => { if (idx < data.queue.length - 1) load(idx + 1, 0, true); });
+    playEl.onclick = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
+    prevEl.onclick = () => { if (idx > 0) load(idx - 1, 0, true); };
+    nextEl.onclick = () => { if (idx < data.queue.length - 1) load(idx + 1, 0, true); };
+    seekEl.onchange = () => { audio.currentTime = Number(seekEl.value); };
+
+    load(idx, initialSeek, data.autoplay);
+  <\/script>
+</body>
+</html>`);
+      popup.document.close();
+      popup.focus();
+    }
+
+    playerPopoutEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      popOutPlayer();
+    });
+
+    try {
+      setPlayerMode(localStorage.getItem(PLAYER_MODE_KEY) || "bottom");
+    } catch (_) {
+      setPlayerMode("bottom");
+    }
+
+    init();
+  </script>
+</body>
+</html>

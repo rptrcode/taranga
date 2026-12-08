@@ -1,0 +1,32 @@
+# Python virtual environments & bytecode
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Local transcripts, audio archives & generated schedules
+fm_schedules_new/
+FM_Schedules_old/
+fm_archive*/
+radio_schedule*.json
+radio_schedule*.csv
+kannada_5min_transcript.txt
+
+# Generated Web UI data, cache & SQLite tag/settings DB
+web/data/
+web/tags.db
+web/tags.db-shm
+web/tags.db-wal
+taranga/web/
+
+# Local logs, temp & editor files
+*.log
+*.tmp
+.DS_Store
+.vscode/
+.idea/
