@@ -1,3 +1,7 @@
+# Local personal configuration (copy from *.example.json)
+config.json
+schedule.json
+
 # Python virtual environments & bytecode
 .venv/
 __pycache__/
@@ -10,8 +14,8 @@ dist/
 build/
 
 # Local transcripts, audio archives & generated schedules
-fm_schedules_new/
-FM_Schedules_old/
+fm_schedules*/
+FM_Schedules*/
 fm_archive*/
 radio_schedule*.json
 radio_schedule*.csv

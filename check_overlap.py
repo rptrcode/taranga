@@ -25,7 +25,7 @@ if str(_TARANGA_DIR) not in sys.path:
 from taranga.audio import probe_duration_sec  # noqa: E402
 from taranga.scanner import parse_chunk_start, parse_date_dir  # noqa: E402
 
-DEFAULT_ARCHIVE_DIR = Path("/home/sptr/code/scraper/fm_archive")
+DEFAULT_ARCHIVE_DIR = Path("./fm_archive")
 SAMPLE_RATE = 8000
 FRAME_SAMPLES = 800  # 100 ms -> 10 Hz feature rate
 

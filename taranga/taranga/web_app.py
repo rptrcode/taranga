@@ -93,7 +93,7 @@ def create_app(
     store = TagStore(resolved_db_path)
 
     app = FastAPI(
-        title="Taranga — FM Radio Schedule & Archive API",
+        title="ತರಂಗ (Taranga) — FM Radio Schedule & Archive API",
         version="1.0.0",
         description="Multi-station FM schedule viewer, MP3 archive streamer, and SQLite topic tagger.",
     )

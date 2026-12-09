@@ -1,6 +1,19 @@
-# Kannada Radio Schedule Transcription, Organization & Web Guide
+# ತರಂಗ (Taranga) — Kannada Radio Schedule Transcription, Organization & Web Guide
 
 End-to-end toolkit for organizing Kannada FM radio recordings, transcribing/refining/translating/romanizing broadcast schedules on Google Colab (T4 GPU), extracting structured multi-station schedules with archive MP3 coverage, and browsing/playing them in a local web UI.
+
+---
+
+## Screenshots
+
+### Schedule Browser — Light Mode (`KN + EN` Bilingual View & Archive Coverage)
+![Taranga Schedule Browser — Light Mode](docs/screenshots/schedule-light.png)
+
+### Schedule Browser — Dark Mode (`AIR Mysuru` Multi-Station View)
+![Taranga Schedule Browser — Dark Mode](docs/screenshots/schedule-dark.png)
+
+### Topic Tags & Inline Tagging (`SQLite Tag Store`)
+![Taranga Topic Tags View](docs/screenshots/tags-view.png)
 
 ---
 
@@ -9,8 +22,19 @@ End-to-end toolkit for organizing Kannada FM radio recordings, transcribing/refi
 | Component | Documentation | What It Covers |
 | :--- | :--- | :--- |
 | **Colab T4/L4/A100 Scripts & Notebooks** | [colab/README.md](colab/README.md) | Daily-merged Option B pipeline (`collab_daily_merged_pipeline.ipynb`) + per-bulletin 4-stage backup (`collab_4stage_pipeline.ipynb`), Silero VAD, Whisper, auto-tuned A100/L4/T4 Gemma-2, `glossary.json`, `station_config.json`, instant CPU Romanizer, and IST 100-col console logs. |
-| **Taranga CLI (`taranga`)** | [taranga/README.md](taranga/README.md) | Pulling completed previous-day archives from OCI Ampere (`pull`), organizing raw MP3 archives, 16 kHz WAV conversion, incremental Kannada/English/Romanized schedule extraction (`extract-schedule` with `.extract_cache.json`, `--force`, `--recheck-archive`, daily-merged `DDMMYY_combined_*` support, parallel large-batch parsing, and incremental archive MP3 matching), `status` cache reporting, slot learning (`learn-slots`), and local glossary building (`build-glossary`). |
+| **ತರಂಗ (Taranga) CLI (`taranga`)** | [taranga/README.md](taranga/README.md) | Pulling completed previous-day archives from OCI Ampere (`pull`), organizing raw MP3 archives, 16 kHz WAV conversion, incremental Kannada/English/Romanized schedule extraction (`extract-schedule` with `.extract_cache.json`, `--force`, `--recheck-archive`, daily-merged `DDMMYY_combined_*` support, parallel large-batch parsing, and incremental archive MP3 matching), `status` cache reporting, slot learning (`learn-slots`), and local glossary building (`build-glossary`). |
 | **Web UI & FastAPI Server** | [web/README.md](web/README.md) | FastAPI + Uvicorn backend (`taranga server`) with selective GZip compression, SQLite tagging & settings API (`/api/tags*`, `/api/settings`), `web/index.html` schedule browser with `KN + EN` / `All` / `KN` / `EN` / `Rom` language toggle, pre-indexed debounced search, paginated rendering, and detachable MP3 queue player with auto-seek. |
+
+---
+
+## Quick Setup
+
+Copy the example config files before running any CLI commands (personal `config.json` and `schedule.json` are git-ignored):
+
+```bash
+cp config.example.json config.json
+cp schedule.example.json schedule.json
+```
 
 ---
 
@@ -18,16 +42,16 @@ End-to-end toolkit for organizing Kannada FM radio recordings, transcribing/refi
 
 1. **Organize & convert audio locally** ([taranga/README.md](taranga/README.md)):
    - Organize raw FM MP3 chunks and convert schedule recordings to 16 kHz mono `.wav`.
-   - Optionally build `glossary.json` from existing transcripts (`taranga build-glossary --input FM_Schedules --min-frequency 50 --output glossary.json`) and upload it to Google Drive.
-2. **Transcribe, translate, refine & romanize on Colab T4** ([colab/README.md](colab/README.md)):
-   - Run [`colab/collab_4stage_pipeline.ipynb`](colab/collab_4stage_pipeline.ipynb) (or automate upload/run/download with [`run_colab_cli_pipeline.py`](run_colab_cli_pipeline.py) using `rclone` + `google-colab-cli`).
+   - Optionally build `glossary.json` from existing transcripts (`taranga build-glossary --input fm_schedules --min-frequency 50 --output glossary.json`) and upload it to Google Drive.
+2. **Transcribe, translate, refine & romanize on Colab T4/L4/A100** ([colab/README.md](colab/README.md)):
+   - Run [`colab/collab_daily_merged_pipeline.ipynb`](colab/collab_daily_merged_pipeline.ipynb) (or the per-bulletin backup [`colab/collab_4stage_pipeline.ipynb`](colab/collab_4stage_pipeline.ipynb)).
 3. **Extract structured schedules & match MP3 archive** ([taranga/README.md](taranga/README.md)):
    ```bash
    PYTHONPATH=taranga .venv/bin/python -m taranga extract-schedule \
-     --config taranga/config.example.json \
-     --input FM_Schedules \
+     --config config.json \
+     --input fm_schedules \
      --output-web-dir web/data \
-     --archive-dir /home/sptr/code/scraper/fm_archive
+     --archive-dir /path/to/fm_archive
    ```
 4. **Browse schedules & play archived MP3s** ([web/README.md](web/README.md)):
    ```bash
@@ -39,11 +63,11 @@ End-to-end toolkit for organizing Kannada FM radio recordings, transcribing/refi
 
 ## Root Files
 
-- [`run_colab_cli_pipeline.py`](run_colab_cli_pipeline.py) — Local CLI orchestrator (`rclone` upload → `google-colab-cli` T4 execution → `rclone` pull → `extract-schedule`).
-- [`config.json`](config.json) — Kannada time-token & period-keyword mappings.
+- [`config.example.json`](config.example.json) — Example unified configuration template (paths, remote pull settings, and Kannada time-token/period mappings). Copy to `config.json` and customize.
+- [`schedule.example.json`](schedule.example.json) — Example per-station broadcast schedule template. Copy to `schedule.json` and customize.
 - [`glossary.json`](glossary.json) — Kannada radio glossary (`"manual_words"` + `"glossary": {"word": count}` ≥ 50 + `"stopwords"`) for Google Drive upload.
 - [`station_config.json`](station_config.json) — Per-station bulletin schedule config (`covers`, `includes_next_day`, `has_repeat_broadcasts`) for Google Drive upload.
-- [`AGENTS.md`](AGENTS.md) — Workspace documentation, commenting, and Colab logging guidelines.
+- [`check_overlap.py`](check_overlap.py) — Read-only diagnostic utility to inspect simultaneous broadcast overlaps between two stations.
 
 ---
 

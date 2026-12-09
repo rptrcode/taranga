@@ -1,4 +1,4 @@
-"""Standalone CLI launcher for the Taranga FM schedule FastAPI web server.
+"""Standalone CLI launcher for the ತರಂಗ (Taranga) FM schedule FastAPI web server.
 
 Delegates directly to ``taranga.server.serve_forever`` so there is a single
 source of truth for the FastAPI application, MP3 archive streaming, and SQLite
@@ -13,7 +13,7 @@ from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WEB_DIR.parent
-DEFAULT_ARCHIVE_DIR = Path("/home/sptr/code/scraper/fm_archive")
+DEFAULT_ARCHIVE_DIR = Path("./fm_archive")
 DEFAULT_DB_PATH = WEB_DIR / "tags.db"
 
 # Allow running `python3 web/serve.py` even without editable-installing taranga.
@@ -25,7 +25,7 @@ from taranga.server import serve_forever  # noqa: E402
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve FM schedule web UI (FastAPI + Uvicorn).")
+    parser = argparse.ArgumentParser(description="Serve ತರಂಗ (Taranga) FM schedule web UI (FastAPI + Uvicorn).")
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000).")
     parser.add_argument(
         "--archive-dir",

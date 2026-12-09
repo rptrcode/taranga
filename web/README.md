@@ -1,6 +1,18 @@
-# FM Schedule Web UI & FastAPI Server
+# ತರಂಗ (Taranga) — FM Schedule Web UI & FastAPI Server
 
-This document describes the architecture, design decisions, file layout, REST API endpoints, local usage, and production deployment workflow for the FM Radio Program Schedule Web UI and its FastAPI backend.
+This document describes the architecture, design decisions, file layout, REST API endpoints, local usage, and production deployment workflow for the **ತರಂಗ (Taranga)** FM Radio Program Schedule Web UI and its FastAPI backend.
+
+---
+
+## UI Preview
+
+| Light Mode (Schedule & Archive Coverage) | Dark Mode (Station Schedule) |
+| :---: | :---: |
+| ![Light Mode](../docs/screenshots/schedule-light.png) | ![Dark Mode](../docs/screenshots/schedule-dark.png) |
+
+**Tags View & Inline Tag Picker:**
+
+![Tags View](../docs/screenshots/tags-view.png)
 
 ---
 
@@ -88,10 +100,10 @@ Interactive Swagger documentation is available at **`http://localhost:8069/docs`
 ### Refresh station schedule JSONs (with archive MP3 presence)
 ```bash
 PYTHONPATH=taranga .venv/bin/python -m taranga extract-schedule \
-  --config taranga/config.example.json \
-  --input FM_Schedules \
+  --config config.json \
+  --input fm_schedules \
   --output-web-dir web/data \
-  --archive-dir /home/sptr/code/scraper/fm_archive
+  --archive-dir /path/to/fm_archive
 ```
 
 ### Start via `taranga` CLI (recommended)
@@ -104,7 +116,7 @@ taranga server status
 taranga server stop
 
 # Or run in foreground with custom port/archive
-taranga server start --port 8069 --archive-dir /home/sptr/code/scraper/fm_archive --foreground
+taranga server start --port 8069 --archive-dir /path/to/fm_archive --foreground
 ```
 
 ### Auto-start on Ubuntu boot (`systemd --user` with `Linger=yes`)
@@ -117,7 +129,7 @@ journalctl --user -u taranga.service -f
 
 ### Start via `web/serve.py`
 ```bash
-.venv/bin/python web/serve.py --port 8000 --archive-dir /home/sptr/code/scraper/fm_archive --db-path web/tags.db
+.venv/bin/python web/serve.py --port 8000 --archive-dir /path/to/fm_archive --db-path web/tags.db
 ```
 
 ---
@@ -131,7 +143,7 @@ journalctl --user -u taranga.service -f
 2. **Run under `systemd`** (bound to `127.0.0.1:8069` behind Nginx or Caddy):
    ```ini
    [Unit]
-   Description=FM Schedule FastAPI Web UI
+   Description=ತರಂಗ (Taranga) FM Schedule FastAPI Web UI
    After=network.target
 
    [Service]

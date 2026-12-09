@@ -1,10 +1,10 @@
-# Google Colab T4 Transcription, Cleanup, Translation & Romanization
+# ತರಂಗ (Taranga) — Google Colab T4 Transcription, Cleanup, Translation & Romanization
 
 Scripts and standalone notebooks designed to run on a **Google Colab T4 GPU (16 GB VRAM)** with Google Drive mounted at `/content/drive`.
 
-> **Recommended entry points**:
-> - **Daily-Merged (New, Option B — cuts GPU cost ~50%–65% on multi-bulletin stations)**: [`collab_daily_merged_pipeline.ipynb`](collab_daily_merged_pipeline.ipynb) / [`collab_daily_merged_pipeline.py`](collab_daily_merged_pipeline.py)
-> - **Per-Bulletin 4-Stage (Backup)**: [`collab_4stage_pipeline.ipynb`](collab_4stage_pipeline.ipynb) (A100 copy: [`collab_4stage_pipeline_a100.ipynb`](collab_4stage_pipeline_a100.ipynb), v1 snapshot: [`collab_4stage_pipeline_v1.ipynb`](collab_4stage_pipeline_v1.ipynb), script: [`collab_4stage_pipeline.py`](collab_4stage_pipeline.py))
+> **Included entry points**:
+> - **Daily-Merged (Recommended, Option B — cuts GPU cost ~50%–65% on multi-bulletin stations)**: [`collab_daily_merged_pipeline.ipynb`](collab_daily_merged_pipeline.ipynb) / [`collab_daily_merged_pipeline.py`](collab_daily_merged_pipeline.py)
+> - **Per-Bulletin 4-Stage (Backup)**: [`collab_4stage_pipeline.ipynb`](collab_4stage_pipeline.ipynb) (A100 copy: [`collab_4stage_pipeline_a100.ipynb`](collab_4stage_pipeline_a100.ipynb), script: [`collab_4stage_pipeline.py`](collab_4stage_pipeline.py))
 
 ---
 
@@ -43,38 +43,7 @@ End-to-end, fault-isolated 4-stage pipeline running recursively across `AUDIO_DI
 3. Install dependencies and run:
    ```python
    !pip install -q torch torchaudio transformers librosa soundfile accelerate bitsandbytes hf_transfer
-   !python colab/collab_4stage_pipeline.py
+   !python colab/collab_daily_merged_pipeline.py
+   # Or per-bulletin backup:
+   # !python colab/collab_4stage_pipeline.py
    ```
-
----
-
-## 2. `collab_full_pipeline.py` & `collab_full_pipeline.ipynb`
-
-3-stage predecessor (`WAV → Raw Kannada → Clean Kannada (+24h times) → English`) without the Stage 4 Romanization pass or dual-input Stage 2→3 ordering.
-
----
-
-## 3. `collab_latest_script.py`
-
-Standalone **ASR-only** recursive Colab T4 script (`WAV → Raw Kannada`) using Silero VAD offset caching, batched fp16 `ARTPARK-IISc/whisper-medium-vaani-kannada`, dual Drive/console logging (`transcription_timing_debug.txt`), and automatic `.wav` deletion on verified success.
-
----
-
-## 4. `collab_clean_and_translate.py`
-
-Standalone **LLM-only** 2-stage script (`Raw Kannada → Clean Kannada → English`) using 4-bit `google/gemma-2-9b-it` over already-transcribed `.txt` files.
-
----
-
-## 5. `kannada_to_text_separate_lines.py`
-
-Dual-model Whisper benchmarking script comparing `ARTPARK-IISc/whisper-medium-vaani-kannada` (`vaani_medium`) and `vasista22/whisper-kannada-small` (`vasista_small`) on identical Silero VAD pause-separated segments with `torch.cuda.synchronize()` load & inference timings.
-
----
-
-## 6. Legacy / Utility Colab Scripts
-
-- **`collab_script.py` / `collab_script.ipynb`**: Simple batch Whisper ASR (`vasista22/whisper-kannada-small`) across a directory.
-- **`collab_script_en.py`**: Standalone 4-bit `Qwen/Qwen2.5-7B-Instruct` Kannada → English translator for a single file.
-- **`collab_pipeline.py`**: Combined CLI script running `collab_script.py` + `collab_script_en.py`.
-- **`../run_colab_cli_pipeline.py`**: Local CLI orchestrator automating `rclone` upload → `google-colab-cli` T4 run (`colab new --gpu T4` / `drivemount` / `exec` / `stop`) → `rclone` download → local `extract-schedule`.

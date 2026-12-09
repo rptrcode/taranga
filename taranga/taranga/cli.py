@@ -518,12 +518,12 @@ def _add_pull_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--host",
         default=None,
-        help="Remote SSH host alias or user@host (default: remote_pull.ssh_host / colorcode-vm).",
+        help="Remote SSH host alias or user@host (default: remote_pull.ssh_host from config.json).",
     )
     parser.add_argument(
         "--remote-dir",
         default=None,
-        help="Remote FM archive root directory (default: /data/hdd/code/scraper/fm_archive).",
+        help="Remote FM archive root directory (default: remote_pull.remote_archive_dir from config.json).",
     )
     parser.add_argument(
         "--local-dir",

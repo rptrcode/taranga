@@ -683,7 +683,7 @@ class UnifiedAppTests(unittest.TestCase):
             remote_dirs = ["051226", "061226", "071226", "081226", "organized", "misc"]
             cutoff, eligible, skipped = plan_remote_pull_days(
                 remote_dirs,
-                "/data/hdd/code/scraper/fm_archive",
+                "/remote/fm_archive",
                 local_arc,
                 remote_today=date(2026, 12, 7),
                 local_today=date(2026, 12, 7),
@@ -702,7 +702,7 @@ class UnifiedAppTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plan_remote_pull_days(
                     remote_dirs,
-                    "/data/hdd/code/scraper/fm_archive",
+                    "/remote/fm_archive",
                     local_arc,
                     remote_today=date(2026, 12, 7),
                     local_today=date(2026, 12, 7),
@@ -711,8 +711,8 @@ class UnifiedAppTests(unittest.TestCase):
 
             # Verify rsync dry-run (default directory-level) vs verbose (file-level) + station filter flags
             dry_cmd = build_rsync_command(
-                "colorcode-vm",
-                "/data/hdd/code/scraper/fm_archive/061226",
+                "example-host",
+                "/remote/fm_archive/061226",
                 local_arc / "061226_Sunday",
                 apply=False,
                 delete_remote=True,
@@ -730,8 +730,8 @@ class UnifiedAppTests(unittest.TestCase):
             self.assertIn("--exclude", dry_cmd)
 
             verbose_dry_cmd = build_rsync_command(
-                "colorcode-vm",
-                "/data/hdd/code/scraper/fm_archive/061226",
+                "example-host",
+                "/remote/fm_archive/061226",
                 local_arc / "061226_Sunday",
                 apply=False,
                 verbose=True,
@@ -741,8 +741,8 @@ class UnifiedAppTests(unittest.TestCase):
             self.assertIn("--stats", verbose_dry_cmd)
 
             apply_keep_cmd = build_rsync_command(
-                "colorcode-vm",
-                "/data/hdd/code/scraper/fm_archive/061226",
+                "example-host",
+                "/remote/fm_archive/061226",
                 local_arc / "061226_Sunday",
                 apply=True,
                 delete_remote=False,
@@ -769,7 +769,7 @@ class UnifiedAppTests(unittest.TestCase):
             self.assertEqual((t_files, t_bytes), (3, 7500))
 
             prune_cmd = build_remote_prune_command(
-                "colorcode-vm", "/data/hdd/code/scraper/fm_archive/061226"
+                "example-host", "/remote/fm_archive/061226"
             )
             self.assertIn("-empty -delete", prune_cmd[-1])
 
@@ -790,8 +790,8 @@ class UnifiedAppTests(unittest.TestCase):
             ):
                 # Dry-run: runs rsync --dry-run, does NOT prune remote dir
                 summary_dry = pull_remote_archive(
-                    "colorcode-vm",
-                    "/data/hdd/code/scraper/fm_archive",
+                    "example-host",
+                    "/remote/fm_archive",
                     local_arc,
                     apply=False,
                 )
@@ -803,8 +803,8 @@ class UnifiedAppTests(unittest.TestCase):
                 # Apply: creates local dir, runs rsync, then prunes empty remote dir
                 calls.clear()
                 summary_apply = pull_remote_archive(
-                    "colorcode-vm",
-                    "/data/hdd/code/scraper/fm_archive",
+                    "example-host",
+                    "/remote/fm_archive",
                     local_arc,
                     apply=True,
                 )
@@ -822,8 +822,8 @@ class UnifiedAppTests(unittest.TestCase):
                 json.dumps(
                     {
                         "remote_pull": {
-                            "ssh_host": "colorcode-vm",
-                            "remote_archive_dir": "/data/hdd/code/scraper/fm_archive",
+                            "ssh_host": "example-host",
+                            "remote_archive_dir": "/remote/fm_archive",
                             "delete_remote": True,
                             "normalize_weekday_dir": False,
                             "bwlimit_kbps": 2500,
@@ -833,9 +833,9 @@ class UnifiedAppTests(unittest.TestCase):
                 encoding="utf-8",
             )
             loaded = load_app_config(cfg_path)
-            self.assertEqual(loaded.remote_pull.ssh_host, "colorcode-vm")
+            self.assertEqual(loaded.remote_pull.ssh_host, "example-host")
             self.assertEqual(
-                loaded.remote_pull.remote_archive_dir, "/data/hdd/code/scraper/fm_archive"
+                loaded.remote_pull.remote_archive_dir, "/remote/fm_archive"
             )
             self.assertFalse(loaded.remote_pull.normalize_weekday_dir)
             self.assertEqual(loaded.remote_pull.bwlimit_kbps, 2500)

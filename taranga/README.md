@@ -1,4 +1,4 @@
-# Taranga (Unified FM Radio Suite)
+# ತರಂಗ (Taranga) — Unified FM Radio Suite
 
 A Python CLI tool that combines:
 1. **`organize`**: Organizes segmented FM radio MP3 recordings into per-program folders by cropping, splitting, merging, and renaming audio files based on a JSON broadcast schedule.
@@ -7,7 +7,7 @@ A Python CLI tool that combines:
 4. **`build-glossary`**: Scans Kannada `.txt` transcripts recursively across one or more `-i`/`--input` folders (deduplicated by filename), pulls canonical show titles from `--station-config` (`station_config.json` `regular_slots`/`weekly_slots`) into `"manual_words"`, and exports `glossary.json` using Option 2 format (`"manual_words": [...]` preserved across runs, `"glossary": {"word": count}` for non-stopword terms occurring ≥ `--min-frequency` / default `50`, and `"stopwords": [...]`) for Stage 3 refinement in Google Colab.
 5. **`learn-slots`**: Auto-discovers daily `regular_slots` (`HHMM`) and weekday `weekly_slots` (`Monday..Sunday` + `HHMM`) from `*_clean_kannada.txt` transcripts across dates and merges them into `station_config.json` without overwriting manual edits.
 6. **`pipeline`**: Runs `organize` → `convert-wav` → `extract-schedule` end-to-end from a single unified `config.json`.
-7. **`pull`**: Pulls completed **previous-day** FM archive folders from the OCI Ampere capture server (`colorcode-vm:/data/hdd/code/scraper/fm_archive/`) to local Ubuntu via checksum-verified `rsync --remove-source-files`, strictly skipping today's active streaming directory and pruning empty remote folders only after transfer succeeds.
+7. **`pull`**: Pulls completed **previous-day** FM archive folders from a remote capture server (`your-ssh-host:/path/to/remote/fm_archive/`) to local storage via checksum-verified `rsync --remove-source-files`, strictly skipping today's active streaming directory and pruning empty remote folders only after transfer succeeds.
 
 > **Why this exists:** Continuous radio recorders (such as FFmpeg segmenters) typically save audio in fixed-length chunks (e.g., 15-minute files like `0745_151126.mp3`). This tool maps your broadcast `program_schedule` onto those raw recordings and extracts each show cleanly—moving exact matches, splitting partial files while keeping the remainder, and merging multi-chunk shows.
 
@@ -64,7 +64,7 @@ Because `.venv/bin/taranga` embeds the `.venv` Python interpreter in its shebang
 ```bash
 # User-global install (no sudo; ~/.local/bin is on PATH on Ubuntu)
 mkdir -p ~/.local/bin
-ln -sf /home/sptr/code/scraper/kannada_translate_schedule/.venv/bin/taranga ~/.local/bin/taranga
+ln -sf /path/to/repo/.venv/bin/taranga ~/.local/bin/taranga
 
 # Enable persistent Bash tab-completion (subcommands, flags, directories, and --station names)
 taranga completion bash --install
@@ -262,8 +262,8 @@ cp config.example.json config.json
     "recursive": true
   },
   "remote_pull": {
-    "ssh_host": "colorcode-vm",
-    "remote_archive_dir": "/data/hdd/code/scraper/fm_archive",
+    "ssh_host": "your-ssh-host",
+    "remote_archive_dir": "/path/to/remote/fm_archive",
     "local_archive_dir": null,
     "delete_remote": true,
     "normalize_weekday_dir": true,
@@ -510,7 +510,7 @@ taranga daily --station AIR_Mysuru --program Schedule --apply
 
 ### 6. `pull` — Pull Previous-Day Archives from OCI Ampere
 
-Safely moves completed **previous-day** FM archive folders from the OCI Ampere streaming server (`colorcode-vm:/data/hdd/code/scraper/fm_archive/`) into your local Ubuntu archive (`/home/sptr/code/scraper/fm_archive`) and deletes remote source files **only after** checksum-verified transfer succeeds:
+Safely moves completed **previous-day** FM archive folders from your remote streaming server (`your-ssh-host:/path/to/remote/fm_archive/`) into your local archive (`/path/to/fm_archive`) and deletes remote source files **only after** checksum-verified transfer succeeds:
 
 - **Active-day protection:** Queries the remote server's current date and uses `cutoff = min(remote_today, local_today)`. Only date folders strictly older than `cutoff` (e.g., `061226/` when today is `071226`) are eligible; today's active streaming directory is always skipped (and rejected even if passed to `--date`).
 - **Directory-level output by default:** Dry-run shows a clean per-station directory summary (file counts & total size per folder) and `--apply` shows a single overall progress bar + transfer stats. Pass `-v` / `--verbose` to display per-file transfer details and the exact `rsync` command.
@@ -531,14 +531,14 @@ taranga pull --keep-remote --apply
 taranga pull --date 061226 --station AIR_Mysuru AIR_Dharwad --bwlimit 5000 --apply
 
 # Override SSH host or archive paths via CLI
-taranga pull --host colorcode-vm --remote-dir /data/hdd/code/scraper/fm_archive --local-dir /home/sptr/code/scraper/fm_archive --apply
+taranga pull --host your-ssh-host --remote-dir /path/to/remote/fm_archive --local-dir /path/to/fm_archive --apply
 ```
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--config <path>` | `./config.json` *(if present)* | Path to unified `config.json` |
-| `--host <ssh_host>` | `colorcode-vm` | Remote SSH host alias or `user@host` (overrides `remote_pull.ssh_host`) |
-| `--remote-dir <path>` | `/data/hdd/code/scraper/fm_archive` | Remote FM archive root directory |
+| `--host <ssh_host>` | `remote_pull.ssh_host` | Remote SSH host alias or `user@host` (overrides `remote_pull.ssh_host`) |
+| `--remote-dir <path>` | `remote_pull.remote_archive_dir` | Remote FM archive root directory |
 | `--local-dir <path>` | `organizer.archive_dir` | Local Ubuntu FM archive root directory |
 | `--date <DDMMYY...>` | `None` *(all past days)* | Restrict to specific previous day(s) (`061226`, `061226_Sunday`, or `2026-12-06`); today/future dates are rejected |
 | `--station <name...>` | `None` *(all stations)* | Restrict transfer to specific station subdirectory(ies) |
@@ -575,7 +575,7 @@ Starts, stops, or checks the status of the local FM schedule web UI server (defa
 taranga server start
 
 # Start on a custom port or foreground
-taranga server start --port 8069 --archive-dir /home/sptr/code/scraper/fm_archive
+taranga server start --port 8069 --archive-dir /path/to/fm_archive
 taranga server start --foreground
 
 # Check status or stop the background server
@@ -604,9 +604,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/sptr/code/scraper/kannada_translate_schedule
+WorkingDirectory=/path/to/repo
 Environment=FM_ORGANIZER_SYSTEMD_UNIT=taranga.service
-ExecStart=/home/sptr/.local/bin/taranga server start --foreground --port 8069
+ExecStart=%h/.local/bin/taranga server start --foreground --port 8069
 Restart=on-failure
 RestartSec=3
 
@@ -635,7 +635,7 @@ taranga status --config /path/to/config.json
 
 ## Daily Automation Script (`process_daily_fm.sh`)
 
-[`process_daily_fm.sh`](process_daily_fm.sh) automates the daily workflow for a single date folder (e.g., `/home/sptr/code/scraper/fm_archive/011226_Tuesday`):
+[`process_daily_fm.sh`](process_daily_fm.sh) automates the daily workflow for a single date folder (e.g., `/path/to/fm_archive/011226_Tuesday`):
 
 1. Runs `taranga organize --apply --dir <day>` to extract scheduled programs per station.
 2. Runs `taranga convert-wav` on each station's extracted `Schedule/` folder.
@@ -643,9 +643,9 @@ taranga status --config /path/to/config.json
 
 ```bash
 # Process a specific day directory
-./process_daily_fm.sh /home/sptr/code/scraper/fm_archive/011226_Tuesday
+./process_daily_fm.sh /path/to/fm_archive/011226_Tuesday
 
-# Or pass just the date folder name (uses ARCHIVE_ROOT, default /home/sptr/code/scraper/fm_archive)
+# Or pass just the date folder name (uses ARCHIVE_ROOT, default ./fm_archive)
 ./process_daily_fm.sh 011226_Tuesday
 
 # Preview organize step without modifying or converting files
@@ -699,9 +699,7 @@ ruff check .
 ```text
 taranga/
 ├── pyproject.toml             # Package metadata, CLI entrypoint, pytest & ruff config
-├── config.example.json        # Example configuration (copy to config.json)
-├── schedule.json              # Sample/station schedule configuration
-├── process_daily_fm.sh        # Daily automation: organize -> convert-wav -> wav_<day>/wav_<station>/
+├── process_daily_fm.sh        # Daily automation: organize -> convert-wav -> fm_schedules/_wav/<station>/
 ├── README.md
 ├── taranga/
 │   ├── __init__.py

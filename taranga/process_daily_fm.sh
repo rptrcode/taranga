@@ -9,8 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-ARCHIVE_ROOT="${ARCHIVE_ROOT:-/home/sptr/code/scraper/fm_archive}"
-SCHEDULE_PATH="${SCHEDULE_PATH:-$SCRIPT_DIR/schedule.json}"
+ARCHIVE_ROOT="${ARCHIVE_ROOT:-./fm_archive}"
+SCHEDULE_PATH="${SCHEDULE_PATH:-$REPO_ROOT/schedule.json}"
 PROGRAM_NAME="Schedule"
 ORGANIZED_ROOT=""
 WAV_DAY_DIR=""
@@ -32,7 +32,7 @@ Usage: $(basename "$0") [DAY_DIR_OR_NAME] [OPTIONS]
 
 Arguments:
   DAY_DIR_OR_NAME       Date folder name (e.g. 011226_Tuesday) or full path
-                        (e.g. /home/sptr/code/scraper/fm_archive/011226_Tuesday).
+                        (e.g. /path/to/fm_archive/011226_Tuesday).
                         Defaults to today's date folder (\$(date +%d%m%y_%A)).
 
 Options:

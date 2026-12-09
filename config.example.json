@@ -1,8 +1,8 @@
 {
   "organizer": {
-    "archive_dir": "/home/sptr/code/scraper/fm_archive",
-    "output_dir": "/home/sptr/code/scraper/fm_archive_organized",
-    "schedule_path": "/home/sptr/code/scraper/kannada_translate_schedule/schedule.json",
+    "archive_dir": "./fm_archive",
+    "output_dir": "./fm_archive_organized",
+    "schedule_path": "./schedule.json",
     "tolerance_sec": 2.0,
     "min_remainder_sec": 5.0,
     "bitrate": "192k",
@@ -19,8 +19,8 @@
     "recursive": true
   },
   "remote_pull": {
-    "ssh_host": "colorcode-vm",
-    "remote_archive_dir": "/data/hdd/code/scraper/fm_archive",
+    "ssh_host": "your-ssh-host",
+    "remote_archive_dir": "/path/to/remote/fm_archive",
     "local_archive_dir": null,
     "delete_remote": true,
     "normalize_weekday_dir": true,
@@ -28,8 +28,8 @@
     "bwlimit_kbps": null
   },
   "schedule_extractor": {
-    "input_dir": "./fm_schedules_new",
-    "input_file": "./kannada_5min_transcript.txt",
+    "input_dir": "./fm_schedules",
+    "input_file": "./sample_transcript.txt",
     "output_json": "./radio_schedule.json",
     "output_web_dir": "./web/data",
     "stations": {

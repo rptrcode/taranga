@@ -11,8 +11,8 @@ DEFAULT_CONFIG_FILENAME = "config.json"
 DEFAULT_SCHEDULE_PATH = Path("schedule.json")
 DEFAULT_ARCHIVE_DIR = Path("fm_archive")
 DEFAULT_WAV_INPUT_DIR = Path(".")
-DEFAULT_REMOTE_SSH_HOST = "colorcode-vm"
-DEFAULT_REMOTE_ARCHIVE_DIR = "/data/hdd/code/scraper/fm_archive"
+DEFAULT_REMOTE_SSH_HOST = "your-ssh-host"
+DEFAULT_REMOTE_ARCHIVE_DIR = "/path/to/remote/fm_archive"
 
 
 @dataclass(frozen=True)
