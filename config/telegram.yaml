@@ -1,0 +1,13 @@
+# Taranga Telegram Active-User Listening Reporter Configuration
+#
+# Non-secret settings only (read live, mtime-cached).
+# Secrets MUST be supplied via environment variables:
+#   TARANGA_TELEGRAM_BOT_TOKEN=<bot-token>
+#   TARANGA_TELEGRAM_CHAT_IDS=<comma-separated-chat-ids>
+
+enabled: true                  # true | false (also requires TARANGA_TELEGRAM_BOT_TOKEN & TARANGA_TELEGRAM_CHAT_IDS)
+interval_seconds: 300          # reporting interval in seconds (default: 300 = 5 minutes; min: 30)
+suppress_when_idle: true       # true | false (skip sending when 0 active listeners)
+deduplicate_unchanged: true    # true | false (skip sending if active listener snapshot has not changed)
+api_base_url: https://api.telegram.org
+request_timeout_seconds: 10    # HTTP timeout for Telegram Bot API requests

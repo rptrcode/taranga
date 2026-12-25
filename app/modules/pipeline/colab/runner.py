@@ -1,0 +1,466 @@
+"""Concrete `colab` CLI runner implementing `ColabStageRunnerProtocol` (Step 13: oci_colab)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+import logging
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Callable
+
+from app.core.exceptions import ServiceUnavailableError
+
+from .batcher import (
+    build_colab_batches,
+    discover_pending_wavs,
+    extract_ddmmyy,
+    pack_batch_bundle,
+    unpack_batch_results,
+)
+from .models import ColabBatch, ColabRunSummary, OciColabConfig, YamlOciConfigProvider, parse_gpu_preferences
+from .remote_script import build_remote_batch_exec_code, resolve_allowed_wav_dates
+
+_LOG = logging.getLogger(__name__)
+_CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+def resolve_colab_binary(preferred: str = "colab") -> str | None:
+    """Resolve the `google-colab-cli` executable from PATH or the active venv."""
+    venv_bin = Path(sys.executable).resolve().parent / preferred
+    if venv_bin.is_file() and os.access(venv_bin, os.X_OK):
+        return str(venv_bin)
+    return shutil.which(preferred)
+
+
+def resolve_hf_token() -> str | None:
+    """Resolve optional HuggingFace token strictly from env or host-level `~/.cache/huggingface/token`."""
+    for env_name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        val = (os.environ.get(env_name) or "").strip()
+        if val:
+            return val
+    token_file = Path.home() / ".cache" / "huggingface" / "token"
+    if token_file.is_file():
+        token = token_file.read_text(encoding="utf-8", errors="ignore").strip()
+        if token:
+            return token
+    return None
+
+
+def _format_elapsed_short(seconds: float) -> str:
+    """Format elapsed seconds compactly as `42s`, `3m12s`, or `1h05m`."""
+    total = max(0, int(round(seconds)))
+    if total < 60:
+        return f"{total}s"
+    mins, secs = divmod(total, 60)
+    if mins < 60:
+        return f"{mins}m{secs:02d}s"
+    hours, rem_mins = divmod(mins, 60)
+    return f"{hours}h{rem_mins:02d}m"
+
+
+class ColabCliStageRunner:
+    """Runs Whisper + LLM daily-merged transcription batches on Google Colab via `colab` CLI."""
+
+    def __init__(
+        self,
+        *,
+        oci_config_provider: YamlOciConfigProvider,
+        station_config_path: Path,
+        program_headings_path: Path,
+        pipeline_config_path: Path | None = None,
+        regular_programs_dir: Path | None = None,
+        glossary_cache_path: Path | None = None,
+        emit: Callable[[str], None] | None = None,
+        cmd_runner: _CommandRunner | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._oci_cfg_provider = oci_config_provider
+        self._station_config_path = Path(station_config_path)
+        self._program_headings_path = Path(program_headings_path)
+        self._pipeline_config_path = Path(pipeline_config_path) if pipeline_config_path else None
+        self._regular_programs_dir = Path(regular_programs_dir) if regular_programs_dir else None
+        self._glossary_cache_path = Path(glossary_cache_path) if glossary_cache_path else None
+        self._emit = emit or (lambda msg: _LOG.info("%s", msg))
+        self._cmd_runner = cmd_runner
+        self._sleep = sleep_fn
+
+    def _invoke_cmd(
+        self,
+        cmd: list[str],
+        *,
+        label: str = "colab",
+        input_text: str | None = None,
+        stream: bool = False,
+        heartbeat_interval_sec: float = 0.0,
+    ) -> subprocess.CompletedProcess[str]:
+        if self._cmd_runner is not None:
+            try:
+                return self._cmd_runner(cmd, input_text=input_text)
+            except TypeError:
+                return self._cmd_runner(cmd)
+        if not stream:
+            return subprocess.run(cmd, input=input_text, capture_output=True, text=True, check=False)
+
+        # Stream `colab` CLI output live and emit local `[colab hb]` lines during silent stretches.
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE if input_text is not None else None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        stdin_thread: threading.Thread | None = None
+        if input_text is not None and proc.stdin is not None:
+            def _write_stdin() -> None:
+                assert proc.stdin is not None
+                try:
+                    proc.stdin.write(input_text)
+                    proc.stdin.flush()
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+
+            stdin_thread = threading.Thread(target=_write_stdin, name="taranga-colab-stdin", daemon=True)
+            stdin_thread.start()
+
+        start_ts = time.monotonic()
+        state_lock = threading.Lock()
+        timing = {"last_out": start_ts, "last_hb": start_ts}
+        stop_hb = threading.Event()
+        hb_thread: threading.Thread | None = None
+        if heartbeat_interval_sec > 0:
+            hb_interval = max(0.05, float(heartbeat_interval_sec))
+            poll_step = min(5.0, max(0.02, hb_interval / 4.0))
+
+            def _heartbeat_loop() -> None:
+                while not stop_hb.wait(poll_step):
+                    now = time.monotonic()
+                    with state_lock:
+                        silent_for = now - timing["last_out"]
+                        since_hb = now - timing["last_hb"]
+                        if silent_for >= hb_interval and since_hb >= hb_interval:
+                            timing["last_hb"] = now
+                            should_log = True
+                        else:
+                            should_log = False
+                    if should_log:
+                        now_str = datetime.now().strftime("%H:%M:%S")
+                        self._emit(
+                            f"[{now_str}] [colab hb] {label} | "
+                            f"step={_format_elapsed_short(now - start_ts)} | "
+                            f"silent={_format_elapsed_short(silent_for)}"
+                        )
+
+            hb_thread = threading.Thread(target=_heartbeat_loop, name="taranga-colab-hb", daemon=True)
+            hb_thread.start()
+
+        tail_lines: list[str] = []
+        try:
+            if proc.stdout is not None:
+                for raw in proc.stdout:
+                    with state_lock:
+                        timing["last_out"] = time.monotonic()
+                    line = raw.rstrip("\r\n")
+                    if line:
+                        self._emit(line)
+                        tail_lines.append(line)
+                        if len(tail_lines) > 40:
+                            tail_lines.pop(0)
+            rc = proc.wait()
+        finally:
+            stop_hb.set()
+            if hb_thread is not None:
+                hb_thread.join(timeout=1.0)
+            if stdin_thread is not None:
+                stdin_thread.join(timeout=1.0)
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+        return subprocess.CompletedProcess(cmd, rc, "\n".join(tail_lines), "")
+
+    def _run_checked(
+        self,
+        cmd: list[str],
+        *,
+        label: str,
+        input_text: str | None = None,
+        stream: bool = False,
+        heartbeat_interval_sec: float = 0.0,
+        retries: int = 0,
+        retry_wait_sec: int = 0,
+    ) -> subprocess.CompletedProcess[str]:
+        last_err: ServiceUnavailableError | None = None
+        for attempt in range(max(0, retries) + 1):
+            proc = self._invoke_cmd(
+                cmd,
+                label=label,
+                input_text=input_text,
+                stream=stream,
+                heartbeat_interval_sec=heartbeat_interval_sec,
+            )
+            if proc.returncode == 0:
+                return proc
+            detail = (proc.stderr or proc.stdout or "").strip()
+            last_err = ServiceUnavailableError(
+                f"Colab command failed ({label}, exit {proc.returncode}): {detail[:400]}"
+            )
+            if attempt < retries:
+                self._emit(
+                    f"[colab] {label} failed (exit {proc.returncode}); "
+                    f"retry {attempt + 1}/{retries} in {retry_wait_sec}s..."
+                )
+                if retry_wait_sec > 0:
+                    self._sleep(retry_wait_sec)
+        assert last_err is not None
+        raise last_err
+
+    def _provision_gpu(
+        self,
+        colab_exe: str,
+        gpu_candidates: list[str],
+        *,
+        session_name: str,
+        retries: int,
+        retry_wait_sec: int,
+        heartbeat_interval_sec: float,
+    ) -> str:
+        last_err: Exception | None = None
+        for idx, cand in enumerate(gpu_candidates):
+            self._emit(f"[colab] Provisioning {cand} runtime (session={session_name})...")
+            for attempt in range(retries + 1):
+                try:
+                    self._run_checked(
+                        [colab_exe, "new", "-s", session_name, "--gpu", cand],
+                        label=f"provision {cand}",
+                        stream=True,
+                        heartbeat_interval_sec=heartbeat_interval_sec,
+                    )
+                    return cand
+                except ServiceUnavailableError as exc:
+                    last_err = exc
+                    if attempt < retries:
+                        self._emit(
+                            f"[colab] {cand} unavailable; retry {attempt + 1}/{retries} in {retry_wait_sec}s..."
+                        )
+                        if retry_wait_sec > 0:
+                            self._sleep(retry_wait_sec)
+            if idx + 1 < len(gpu_candidates):
+                self._emit(f"[colab] Falling back from {cand} to {gpu_candidates[idx + 1]}...")
+        assert last_err is not None
+        raise last_err
+
+    def _execute_batch(
+        self,
+        colab_exe: str,
+        session_name: str,
+        batch: ColabBatch,
+        *,
+        total_batches: int,
+        transcripts_dir: Path,
+        hf_token: str | None,
+        keep_wav: bool,
+        upload_retries: int,
+        upload_retry_wait_sec: int,
+        heartbeat_interval_sec: float,
+    ) -> tuple[int, int]:
+        with tempfile.TemporaryDirectory(prefix=f"taranga_colab_b{batch.index}_") as tmp_str:
+            tmp = Path(tmp_str)
+            bundle_path = tmp / f"batch_{batch.index}.tar.gz"
+            results_path = tmp / f"results_{batch.index}.tar.gz"
+            packed = pack_batch_bundle(
+                batch,
+                bundle_path,
+                station_config_path=self._station_config_path,
+                program_headings_path=self._program_headings_path,
+                pipeline_config_path=self._pipeline_config_path,
+                regular_programs_dir=self._regular_programs_dir,
+                existing_transcripts_dir=transcripts_dir,
+                glossary_cache_path=self._glossary_cache_path,
+            )
+            size_mb = bundle_path.stat().st_size / (1024 * 1024)
+            self._emit(
+                f"[colab] Batch {batch.index}/{total_batches}: uploading {packed} files "
+                f"({len(batch.wav_items)} WAVs, {size_mb:.1f} MB, stations={batch.stations}, dates={batch.dates})"
+            )
+            self._run_checked(
+                [colab_exe, "upload", "-s", session_name, str(bundle_path), f"/content/batch_{batch.index}.tar.gz"],
+                label=f"upload batch {batch.index}",
+                stream=True,
+                heartbeat_interval_sec=heartbeat_interval_sec,
+                retries=upload_retries,
+                retry_wait_sec=upload_retry_wait_sec,
+            )
+            exec_cmd = [
+                colab_exe,
+                "exec",
+                "-s",
+                session_name,
+                "--timeout",
+                "0",
+                "--env",
+                "TARANGA_AUDIO_DIR=/content/work",
+                "--env",
+                "PYTHONUNBUFFERED=1",
+                "--env",
+                "TQDM_DISABLE=1",
+                "--env",
+                "HF_HUB_DISABLE_PROGRESS_BARS=1",
+            ]
+            if hf_token:
+                exec_cmd.extend(["--env", f"HF_TOKEN={hf_token}"])
+            exec_code = build_remote_batch_exec_code(batch.index, batch.dates)
+            self._run_checked(
+                exec_cmd,
+                label=f"exec batch {batch.index}",
+                input_text=exec_code,
+                stream=True,
+                heartbeat_interval_sec=heartbeat_interval_sec,
+            )
+            self._run_checked(
+                [colab_exe, "download", "-s", session_name, f"/content/results_{batch.index}.tar.gz", str(results_path)],
+                label=f"download batch {batch.index}",
+                stream=True,
+                heartbeat_interval_sec=heartbeat_interval_sec,
+                retries=upload_retries,
+                retry_wait_sec=upload_retry_wait_sec,
+            )
+            written = unpack_batch_results(results_path, transcripts_dir=transcripts_dir)
+
+        cleaned = 0
+        if not keep_wav:
+            for _st, wav_path in batch.wav_items:
+                if wav_path.is_file():
+                    wav_path.unlink(missing_ok=True)
+                    cleaned += 1
+        return len(written), cleaned
+
+    def run_colab(
+        self,
+        *,
+        pending_wavs_dir: Path,
+        transcripts_dir: Path,
+        gpu: str | None,
+        apply: bool,
+        allow_t4_fallback: bool | None = None,
+        batch_days: int | None = None,
+        keep_wav: bool | None = None,
+        stations: list[str] | None = None,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        local_today: date | None = None,
+    ) -> dict[str, Any]:
+        """Run (or dry-run preview) batched Colab GPU transcription for pending 16kHz WAVs."""
+        cfg: OciColabConfig = self._oci_cfg_provider.get_config()
+        eff_t4 = cfg.allow_t4_fallback if allow_t4_fallback is None else bool(allow_t4_fallback)
+        eff_batch_days = max(1, int(batch_days or cfg.batch_days))
+        eff_keep_wav = cfg.keep_wav if keep_wav is None else bool(keep_wav)
+        gpu_candidates = parse_gpu_preferences(gpu or cfg.default_gpu, allow_t4_fallback=eff_t4)
+
+        all_wavs = discover_pending_wavs(pending_wavs_dir, stations_filter=stations)
+        allowed_dates = resolve_allowed_wav_dates(
+            all_wavs,
+            date_mode=date_mode,
+            dates=dates or [],
+            last_days=last_days,
+            today=local_today or date.today(),
+        )
+        wav_items = (
+            [(st, wp) for st, wp in all_wavs if extract_ddmmyy(wp.name) in allowed_dates]
+            if allowed_dates is not None
+            else all_wavs
+        )
+        batches = build_colab_batches(wav_items, batch_days=eff_batch_days, max_batch_wavs=cfg.max_batch_wavs)
+
+        summary = ColabRunSummary(
+            status="no_pending_wavs" if not batches else ("dry_run" if not apply else "running"),
+            apply=apply,
+            gpu_candidates=gpu_candidates,
+            pending_wavs=len(wav_items),
+            batches_planned=len(batches),
+            transcripts_dir=str(transcripts_dir),
+            batch_details=[
+                {"batch": b.index, "wav_count": len(b.wav_items), "dates": b.dates, "stations": b.stations}
+                for b in batches
+            ],
+        )
+        if not batches or not apply:
+            return summary.to_dict()
+
+        colab_exe = resolve_colab_binary(cfg.cli_binary)
+        if not colab_exe:
+            raise ServiceUnavailableError(
+                f"Colab CLI '{cfg.cli_binary}' not found on PATH or in active venv. "
+                "Install google-colab-cli and sign in before running `colab --apply`."
+            )
+        if not cfg.pipeline_script.is_file():
+            raise ServiceUnavailableError(
+                f"Colab worker script not found: {cfg.pipeline_script}. "
+                "Check colab.pipeline_script in config/oci.yaml."
+            )
+
+        session_name = f"{cfg.session_prefix}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+        hf_token = resolve_hf_token()
+        summary.selected_gpu = self._provision_gpu(
+            colab_exe,
+            gpu_candidates,
+            session_name=session_name,
+            retries=cfg.provision_retries,
+            retry_wait_sec=cfg.provision_retry_wait_sec,
+            heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+        )
+
+        try:
+            if cfg.install_packages:
+                self._emit(f"[colab] Installing runtime packages: {', '.join(cfg.install_packages)}")
+                self._run_checked(
+                    [colab_exe, "install", "-s", session_name, *cfg.install_packages],
+                    label="install packages",
+                    stream=True,
+                    heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                )
+            self._run_checked(
+                [colab_exe, "upload", "-s", session_name, str(cfg.pipeline_script), "/content/daily_merged_pipeline.py"],
+                label="upload worker script",
+                stream=True,
+                heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+            )
+            for batch in batches:
+                written_cnt, cleaned_cnt = self._execute_batch(
+                    colab_exe,
+                    session_name,
+                    batch,
+                    total_batches=len(batches),
+                    transcripts_dir=transcripts_dir,
+                    hf_token=hf_token,
+                    keep_wav=eff_keep_wav,
+                    upload_retries=cfg.upload_retries,
+                    upload_retry_wait_sec=cfg.upload_retry_wait_sec,
+                    heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                )
+                summary.batches_completed += 1
+                summary.transcripts_written += written_cnt
+                summary.wavs_cleaned += cleaned_cnt
+            summary.status = "completed"
+        finally:
+            try:
+                self._invoke_cmd([colab_exe, "stop", "-s", session_name])
+            except Exception as exc:  # pragma: no cover - defensive cleanup
+                _LOG.warning("Failed to stop Colab session %s: %s", session_name, exc)
+
+        return summary.to_dict()

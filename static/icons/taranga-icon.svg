@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ತರಂಗ — Taranga">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#134e4a"/>
+      <stop offset="60%" stop-color="#0f3d3e"/>
+      <stop offset="100%" stop-color="#082428"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="46%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#082428" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldWave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <path d="M72 214 C 130 272, 186 272, 244 214 S 358 156, 416 214 L 440 230" fill="none" stroke="#2dd4bf" stroke-width="11" stroke-linecap="round" opacity="0.56"/>
+  <path d="M70 206 C 128 146, 186 146, 244 206 S 360 266, 418 206 L 442 188" fill="none" stroke="url(#goldWave)" stroke-width="19" stroke-linecap="round"/>
+  <text x="256" y="362" text-anchor="middle" font-family="Noto Serif Kannada, Noto Sans Kannada, serif" font-weight="700" font-size="108" fill="#fef9c3">ತರಂಗ</text>
+</svg>

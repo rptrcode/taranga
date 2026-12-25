@@ -1,0 +1,158 @@
+# Canonical Kannada Program Headings & Spelling Aliases
+# Read live by GET /api/program-catalog for non-destructive heading splitting.
+
+# Maximum heading length before triggering long-title fallback (Regular Programs -> Carousel Topics).
+max_heading_chars: 50
+
+# Auto-learned Kannada word-frequency glossary settings for Colab Stage 3.
+# Cached incrementally per host in `web/state/glossary_cache.json` (mtime+size keyed).
+glossary_auto:
+  min_frequency: 50
+  min_length: 3
+  stopwords: []
+
+common_program_headings:
+  ಅರ್ಪಣ ಭಕ್ತಿ ಗೀತೆಗಳು: []
+  ಆಯುಷ್ವಾಣಿ:
+  - ಆಯುಷ್ ವಾಣಿ
+  ಆರೋಗ್ಯ ಸಂಚಿಕೆ: []
+  ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ:
+  - ಕಾರ್ಯಕ್ರಮಗಳ ವಿವರಣೆ
+  ಕಥಾಮೃತ: []
+  ಇಂದಿನ ವಿಶೇಷ: []
+  ಇಂದ್ರಧನುಷ್: []
+  ಕಥಾ ಕಲರವ: []
+  ಕರೆಗೊಂದು ಹಾಡು: []
+  ರೇಷ್ಮೆ ಸಿರಿ: []
+  ಸ್ವರಮಾಧುರ್ಯ: []
+  ಆರೋಗ್ಯವಾಣಿ:
+  - ಆರೋಗ್ಯ ವಾಣೆ
+  - ಆರೋಗ್ಯವಾಣೆ
+  - ಆರೋಗ್ಯ ವಾಣಿ
+  ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ: []
+  ಸಖೀ ಸಹೇಲಿ: []
+  ಕೆಎಂಸಿ ರೇಡಿಯೋ ಡಾಕ್ಟರ್: []
+  ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ: []
+  ಕಲಾ ಭಾರತಿ: []
+  ಉಮಂಗ್: []
+  ಹೃದಯರಾಗ: []
+  ಸ್ವರ ಮಾಧುರ್ಯ: []
+  ಕಸ್ತೂರಿ ಮಾತ್ರೆ: []
+  ಕಾಡು ಕಲಿಸುವ ಪಾಠ: []
+  ಕಾದಂಬರಿ ವಿಹಾರ: []
+  ಕಿಸಾನ್ ವಾಣಿ:
+  - ಕಿಸಾನ್ವಾಣಿ
+  ಕೃಷಿರಂಗ:
+  - ಕೃಷಿ ರಂಗ
+  ಕೇಳಿಗಿಳಿಗಳೇ: []
+  ಕ್ರೀಡಾ ಲೋಕ: []
+  ಗಾಂಧಿ ಸ್ಮೃತಿ: []
+  ಕೊಂಕಣಿ ಕಾರ್ಯಕ್ರಮ: []
+  ಗೀತಾರಾಧನ: []
+  ಚಿಂತನ: []
+  ಚಿತ್ರಗೀತೆಗಳು: []
+  ಚಿತ್ರತಾನ: []
+  ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ: []
+  ಆರೋಗ್ಯಬಿಂದು:
+  - ಆರೋಗ್ಯವಿಂದು
+  - ಆರೋಗ್ಯ ಬಿಂದು
+  ಅವಲೋಕನ: []
+  ಜನಪದ ಸಂಗೀತ: []
+  ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ: []
+  ಜೀವನ ಜೋಪಾನ: []
+  ತಂತ್ರಜ್ಞಾನ ತರಂಗ: []
+  ದೇಶ ಭಕ್ತಿ ಗೀತೆ: []
+  ನಂದನ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು: []
+  ನಮ್ಮ ಆರೋಗ್ಯ: []
+  ನಮ್ಮ ನಾಡು: []
+  ನಾಟಕ: []
+  ನಾದೋಪಾಸನೆ: []
+  ನಿಮ್ಮೊಂದಿಗೆ ಮೈಸೂರು ಆಕಾಶವಾಣಿ: []
+  ಪದ ಸಂಸ್ಕೃತಿ: []
+  ಪಾಡು ಹಾಡಾದಾಗ: []
+  ಪುಷ್ಪಹಾರ್ ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು: []
+  ಪ್ರಗತಿ ಪಥ: []
+  ಪ್ರದೇಶ ಸಮಾಚಾರ: []
+  ಪ್ರೇಮನಿನಾದ: []
+  ಭಕ್ತಿ ಗೀತೆಗಳು: []
+  ಭಾವಗೀತೆಗಳು: []
+  ಭಾವನವನವೀನ: []
+  ಭಾವಯಾನ: []
+  ಭೂಮಿ ಬದುಕು: []
+  ಮಕ್ಕಳ ಮಂಟಪ: []
+  ಮಧುರ ಆಲಾಪ:
+  - ಮಧುರಾಲಾಪ
+  ಮನದ ಮಾತು: []
+  ಮಾತಿನ ಒಡಲು ಮುತ್ತಿನ ಕಡಲು: []
+  ಮಿರ್ಚಿ ಮಂಡಕ್ಕಿ:
+  - ಮಿರ್ಚಿ ಮಂಡಕ್ಕೆ
+  ಮೈಸೂರಿನ ಮರೆಯಲಾಗದ ಮಹನೀಯರು: []
+  ಯುವವಾಣಿ: []
+  ಯೋಗವಾಣಿ: []
+  ರೈತರಿಗೆ ಸಲಹೆಗಳು: []
+  ವಚನ ಬಾನುಲಿ: []
+  ವಚನಾಮೃತ ಸಾಪ್ತಾಹಿಕ ಸಂಚಿಕೆ: []
+  ವನಸ್ಪಂದನ: []
+  ವನಿತಾ ವಿಹಾರ:
+  - ವನಿತ ವಿಹಾರ
+  - ವನಿತವಿಹಾರ
+  ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ: []
+  ಶಾಸ್ತ್ರೀಯ ಗಾಯನ: []
+  ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ: []
+  ಶುಭೋದಯ ಕರ್ನಾಟಕ: []
+  ಸಖಿ ಸಹೇಲಿ: []
+  ಸಮಾಚಾರ ದರ್ಶನ: []
+  ಸವಿ ನೆನಪು: []
+  ಸಾಧಕರ ಸೋಪಾನ:
+  - ಸಾಧ್ಯಕರ ಸೋಪಾನ
+  ಸುಗಮ ಸಂಗೀತ: []
+  ಸೇವಾ ವಾಹಿನಿ: []
+  ಸ್ಪಾಟ್‌ಲೈಟ್: []
+  ಸ್ವರಾಂಜಲಿ: []
+  ಸ್ವಾಸ್ಥ್ಯ ಸಂವಾದ: []
+  ಹಲೋ ಅಭಿಲಾಷ: []
+  ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು: []
+  ಹೊನ್ನ ತೇರು: []
+  ದೈಹಿಕ ದೀಕ್ಷೆ: []
+  ಹ್ಯಾಪಿ ಜರ್ನಿ ಹಾಡಿನ ಸವಾರಿ: []
+
+# Additional canonical English program headings used when splitting English titles.
+extra_english_headings:
+  - Vanitha Vihara
+  - Vanitha Vihar
+  - Ayushvani
+  - Ayushwani
+  - Kisanvani
+  - Krishivani
+  - Chinthana
+  - Chintana
+  - Pada Samskruthi
+  - Yuvavani
+  - Arogya Sanchike
+  - Namma Arogya
+  - Makkala Mantapa
+  - Shubhodaya Karnataka
+  - Honna Theru
+  - Happy Journey Haadina Savaari
+  - Vanaspandana
+  - Jeevana Jopaana
+  - Kaadu Kalisuva Paatha
+  - Paadu Haadaadaaga
+  - Katha Kalarava
+  - Radio Drama
+  - Carnatic Classical Music
+  - Classical Music
+  - Bhavageethegalu
+  - Sugama Sangeetha
+  - Nimmondige Mysuru Akashvani
+  - Hello Abhilasha
+  - Pragathi Patha
+  - Seva Vahini
+  - Geetharadhana
+  - Swasthya Samvada
+  - Manada Maatu
+  - Samachar Darshan
+  - Hindi Film Songs
+  - Film Songs
+  - Devotional Songs
+  - Folk Music

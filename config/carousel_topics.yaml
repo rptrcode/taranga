@@ -1,0 +1,272 @@
+# Taranga Carousel Topic Themes & Background Watermark Icons
+# Read live by GET /api/program-catalog (mtime-cached, no restart required).
+# First matching topic wins based on program heading, subheading, multilingual titles, or tags.
+
+topics:
+  - id: bhakti
+    label: Bhakti & Devotional
+    label_kn: ಭಕ್ತಿ ಮತ್ತು ಆಧ್ಯಾತ್ಮ
+    icon_svg: /static/icons/topics/bhakti.svg
+    accent: "#d97706"
+    keywords:
+      - ಭಕ್ತಿ
+      - ಚಿಂತನ
+      - ಸುಪ್ರಭಾತ
+      - ಪ್ರಾರ್ಥನೆ
+      - ವಂದನ
+      - ದಾಸರ
+      - ವಚನ
+      - ಸ್ತೋತ್ರ
+      - ಅರ್ಪಣ
+      - bhakti
+      - chintana
+      - chinthana
+      - devotional
+      - suprabhata
+      - prayer
+      - vachana
+  - id: news
+    label: News & Bulletins
+    label_kn: ವಾರ್ತೆ ಮತ್ತು ಸುದ್ದಿ
+    icon_svg: /static/icons/topics/news.svg
+    accent: "#2563eb"
+    keywords:
+      - ವಾರ್ತೆ
+      - ಸಮಾಚಾರ
+      - ವಾರ್ತಾ
+      - ಸ್ಪಾಟ್ಲೈಟ್
+      - ಸ್ಪಾಟ್‌ಲೈಟ್
+      - ಸುದ್ದಿ
+      - ಸಂಸತ್
+      - ಅವಲೋಕನ
+      - news
+      - bulletin
+      - samachara
+      - samachar
+      - spotlight
+  - id: music
+    label: Music & Film Songs
+    label_kn: ಸಂಗೀತ ಮತ್ತು ಗೀತೆಗಳು
+    icon_svg: /static/icons/topics/music.svg
+    accent: "#db2777"
+    keywords:
+      - ಗೀತೆ
+      - ಗೀತಾ
+      - ಸಂಗೀತ
+      - ಚಿತ್ರಗೀತೆ
+      - ಚಿತ್ರತಾನ
+      - ಭಾವಗೀತೆ
+      - ಜಾನಪದ
+      - ಜನಪದ
+      - ರಾಗ
+      - ಶಾಸ್ತ್ರೀಯ
+      - ಲಘು ಸಂಗೀತ
+      - ಸುಗಮ
+      - ಹಾಡು
+      - ಹಾಡಿನ
+      - ಸ್ವರ
+      - ನಾದ
+      - ಆಲಾಪ
+      - ಗಾಯನ
+      - ಪ್ರೇಮನಿನಾದ
+      - ಹೃದಯರಾಗ
+      - ಗೀತಾರಾಧನ
+      - ಕೇಳಿಗಿಳಿಗಳೇ
+      - music
+      - song
+      - geetha
+      - geethe
+      - sangeetha
+      - sugama
+      - folk
+      - classical
+      - carnatic
+      - hindustani
+      - ragas
+      - haadu
+      - haadina
+      - swara
+      - film songs
+  - id: sports
+    label: Sports
+    label_kn: ಕ್ರೀಡೆ
+    icon_svg: /static/icons/topics/sports.svg
+    accent: "#ea580c"
+    keywords:
+      - ಕ್ರೀಡಾ
+      - ಕ್ರೀಡೆ
+      - ಕ್ರಿಕೆಟ್
+      - ಕಬಡ್ಡಿ
+      - ಆಟ
+      - sports
+      - kreeda
+      - cricket
+      - athletics
+  - id: agriculture
+    label: Krishi & Rural
+    label_kn: ಕೃಷಿ ಮತ್ತು ಗ್ರಾಮೀಣ
+    icon_svg: /static/icons/topics/agriculture.svg
+    accent: "#16a34a"
+    keywords:
+      - ಕೃಷಿ
+      - ಕಿಸಾನ್
+      - ರೈತ
+      - ಗ್ರಾಮ
+      - ರೇಷ್ಮೆ
+      - krishi
+      - kisan
+      - agriculture
+      - farmer
+      - rural
+  - id: nature
+    label: Nature & Environment
+    label_kn: ಪರಿಸರ ಮತ್ತು ಪ್ರಕೃತಿ
+    icon_svg: /static/icons/topics/nature.svg
+    accent: "#15803d"
+    keywords:
+      - ಕಾಡು
+      - ವನಸ್ಪಂದನ
+      - ಪರಿಸರ
+      - ಪ್ರಕೃತಿ
+      - ಭೂಮಿ
+      - nature
+      - forest
+      - environment
+      - wildlife
+      - vanaspandana
+      - kaadu
+  - id: tech
+    label: Science & Tech
+    label_kn: ವಿಜ್ಞಾನ ಮತ್ತು ತಂತ್ರಜ್ಞಾನ
+    icon_svg: /static/icons/topics/tech.svg
+    accent: "#0284c7"
+    keywords:
+      - ತಂತ್ರಜ್ಞಾನ
+      - ವಿಜ್ಞಾನ
+      - ಕಂಪ್ಯೂಟರ್
+      - science
+      - tech
+      - technology
+      - digital
+  - id: education
+    label: Youth & Education
+    label_kn: ಯುವವಾಣಿ ಮತ್ತು ಶಿಕ್ಷಣ
+    icon_svg: /static/icons/topics/education.svg
+    accent: "#7c3aed"
+    keywords:
+      - ಯುವವಾಣಿ
+      - ವಿದ್ಯಾರ್ಥಿ
+      - ಮಕ್ಕಳ
+      - ಶಿಕ್ಷಣ
+      - ಬಾಲ
+      - yuvavani
+      - youth
+      - education
+      - children
+      - makkala
+  - id: literature
+    label: Literature & Drama
+    label_kn: ಸಾಹಿತ್ಯ ಮತ್ತು ನಾಟಕ
+    icon_svg: /static/icons/topics/literature.svg
+    accent: "#9333ea"
+    keywords:
+      - ನಾಟಕ
+      - ಕಥೆ
+      - ಕಥಾ
+      - ಕಾದಂಬರಿ
+      - ಸಾಹಿತ್ಯ
+      - ಕಾವ್ಯ
+      - ಪುಸ್ತಕ
+      - ರೂಪಕ
+      - ಭಾವಯಾನ
+      - ಸವಿ ನೆನಪು
+      - drama
+      - play
+      - story
+      - katha
+      - literature
+      - poetry
+      - novel
+  - id: health
+    label: Health, Women & Family
+    label_kn: ಆರೋಗ್ಯ, ಮಹಿಳಾ ಮತ್ತು ಕುಟುಂಬ
+    icon_svg: /static/icons/topics/health.svg
+    accent: "#0d9488"
+    keywords:
+      - ಆರೋಗ್ಯ
+      - ಆಯುಷ್
+      - ಡಾಕ್ಟರ್
+      - ಸ್ವಾಸ್ಥ್ಯ
+      - ದೈಹಿಕ
+      - ಜೀವನ ಜೋಪಾನ
+      - ಮಹಿಳಾ
+      - ವನಿತಾ
+      - ವನಿತ
+      - ಸಖೀ
+      - ಸಖಿ
+      - ಕುಟುಂಬ
+      - ಯೋಗ
+      - health
+      - arogya
+      - ayush
+      - doctor
+      - swasthya
+      - women
+      - vanitha
+      - family
+      - yoga
+      - jeevana jopaana
+  - id: culture
+    label: Culture & Heritage
+    label_kn: ಸಂಸ್ಕೃತಿ ಮತ್ತು ಪರಂಪರೆ
+    icon_svg: /static/icons/topics/culture.svg
+    accent: "#b45309"
+    keywords:
+      - ಸಂಸ್ಕೃತಿ
+      - ಕಲಾ
+      - ಗಾಂಧಿ
+      - ಮಹನೀಯರು
+      - ನಮ್ಮ ನಾಡು
+      - ಕೊಂಕಣಿ
+      - ಸಾಧಕರ
+      - ಹೊನ್ನ ತೇರು
+      - culture
+      - heritage
+      - history
+      - samskruthi
+      - honna theru
+  - id: talk
+    label: Talk & Interactive
+    label_kn: ಸಂವಾದ ಮತ್ತು ಮಾತುಕತೆ
+    icon_svg: /static/icons/topics/talk.svg
+    accent: "#4f46e5"
+    keywords:
+      - ಮಾತು
+      - ಮಾತಿನ
+      - ಸಂವಾದ
+      - ಸಂದರ್ಶನ
+      - ಹಲೋ
+      - ಮಿರ್ಚಿ
+      - ಶುಭೋದಯ
+      - ವಿಶೇಷ
+      - ಪರಿಚಯ
+      - ನಿಮ್ಮೊಂದಿಗೆ
+      - ಪ್ರಗತಿ ಪಥ
+      - ಸೇವಾ ವಾಹಿನಿ
+      - talk
+      - interview
+      - hello
+      - chat
+      - morning
+      - evening
+      - shubhodaya
+      - manada maatu
+      - pragathi patha
+      - seva vahini
+      - nimmondige
+  - id: default
+    label: General Broadcast
+    label_kn: ಪ್ರಸಾರ ಕಾರ್ಯಕ್ರಮ
+    icon_svg: /static/icons/topics/radio.svg
+    accent: "#0f766e"
+    keywords: []

@@ -1,0 +1,36 @@
+# Taranga Colab GPU & OCI Overnight Pipeline Configuration (Step 13: oci_colab)
+# Read live (mtime-cached) without restarting the server.
+# NEVER store tokens, passwords, or API keys in this file:
+#   - HF_TOKEN is read from environment (HF_TOKEN / HUGGING_FACE_HUB_TOKEN) or ~/.cache/huggingface/token
+#   - Colab authentication is managed by google-colab-cli's host keyring.
+
+colab:
+  cli_binary: colab
+  default_gpu: L4
+  allow_t4_fallback: false
+  provision_retries: 5
+  provision_retry_wait_sec: 120
+  batch_days: 5
+  max_batch_wavs: 3
+  upload_retries: 3
+  upload_retry_wait_sec: 10
+  heartbeat_interval_sec: 60  # Local [colab hb] silence interval in seconds (0 disables)
+  keep_wav: false
+  session_prefix: taranga
+  pipeline_script: colab/daily_merged_pipeline.py
+  install_packages:
+    - transformers
+    - librosa
+    - soundfile
+    - accelerate
+    - bitsandbytes
+    - pyyaml
+    - vllm
+
+oci:
+  ssh_host: colorcode-vm
+  remote_dir: /data/hdd/code/scraper/taranga
+  window_start_hour: 0
+  window_end_hour: 5
+  runtime_max_sec: 17700
+  lock_file: /tmp/taranga-oci-overnight.lock

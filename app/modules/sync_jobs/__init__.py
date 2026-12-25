@@ -1,0 +1,27 @@
+"""Public entry point for the sync_jobs module."""
+
+from __future__ import annotations
+
+from .providers import (
+    ColabCliUsageProvider,
+    FileSystemConsoleLogProvider,
+    FileSystemSystemStatusProvider,
+    SubprocessSyncCommandRunner,
+    build_sync_cli_command,
+)
+from .repository import SyncJobsRepository, YamlSyncConfigProvider
+from .router import router
+from .service import SyncJobsService, compute_next_run_at
+
+__all__ = [
+    "ColabCliUsageProvider",
+    "FileSystemConsoleLogProvider",
+    "FileSystemSystemStatusProvider",
+    "SubprocessSyncCommandRunner",
+    "SyncJobsRepository",
+    "SyncJobsService",
+    "YamlSyncConfigProvider",
+    "build_sync_cli_command",
+    "compute_next_run_at",
+    "router",
+]

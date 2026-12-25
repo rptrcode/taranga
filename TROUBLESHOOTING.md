@@ -1,0 +1,183 @@
+# Taranga Rewrite — Troubleshooting Guide
+
+Known issues, root causes, and verified fixes for `taranga-rewrite`.
+
+## Switching Stations Throws `ApiError: Schedule data file not found.` (404) or Overwrites Empty State with `"No programs found."`
+
+- **Symptoms:** Clicking a station without schedule data (missing `web/data/<station_id>.json` or empty `days: {}` like `FM_Amrutvarshini`) either threw an uncaught `404` error or briefly showed `"No recorded schedules available…"` before a subsequent `renderCurrentView()` overwrote it with hardcoded English `"No programs found."`.
+- **Root Cause:** Stations defined in `config/stations.yaml` (such as live-only channels or stations with `files_processed: 0` / `days: {}`) have no schedule days. Previously, `SchedulesController` did not track the empty-state reason (`_emptyStatusKey`), so any background `renderCurrentView()` call when `activeDate` was `null` fell through to `renderScheduleCarousel([], { emptyMessage: "No programs found." })`, and empty-state strings were hardcoded in English.
+- **Fix ([`static/js/modules/schedules/schedulesController.js`](static/js/modules/schedules/schedulesController.js), [`config/ui_strings.yaml`](config/ui_strings.yaml)):** `ensureStationLoaded()` returns `{ days: {}, _missing: true }` on `404`; `_applyStationSchedule()` treats both `_missing` and empty `days: {}` as `no_schedule_available` and tracks `_emptyStatusKey` (`live_no_schedule`, `no_schedule_available`, `no_recorded_schedules`) so `renderCurrentView()` and `setLanguage()` re-render the localized message from `config/ui_strings.yaml` instead of overwriting it.
+- **Prevention / Verification:** Switch to a live-only/empty station (e.g., `FM_Amrutvarshini`) in both Kannada and English and confirm the localized `"No schedule available at this point"` / `"ಈ ಸಮಯದಲ್ಲಿ ಕಾರ್ಯಕ್ರಮ ಪಟ್ಟಿ ಲಭ್ಯವಿಲ್ಲ"` message persists across background refreshes and language toggles.
+
+## Cannot Access Taranga via LAN IP (`http://<LAN-IP>:8069`)
+
+- **Symptoms:** Opening `http://<LAN-IP>:8069` from another device fails or refuses connection even when `http://127.0.0.1:8069` works locally.
+- **Root Cause:** `python -m app.cli serve` previously hardcoded `--host 127.0.0.1` instead of reading `server.host` from `config/app.yaml` (`0.0.0.0`), so uvicorn only bound to the loopback interface. A host firewall (`ufw`) blocking TCP `8069` can also drop LAN traffic.
+- **Fix ([`app/cli/main.py`](app/cli/main.py), [`config/app.yaml`](config/app.yaml)):** Set `server.host: 0.0.0.0` and `server.port: 8069` in `config/app.yaml` and updated `serve` in `app/cli/main.py` to resolve `--host` / `--port` via `AppConfig.from_env()`.
+- **Prevention / Verification:** Restart `python -m app.cli serve` and confirm uvicorn prints `Uvicorn running on http://0.0.0.0:8069`. If LAN devices still time out, check `sudo ufw status` and allow port `8069/tcp`.
+
+## Clicking `🔒 Admin` Does Nothing (Login Prompt Not Shown)
+
+- **Symptoms:** Clicking the `🔒 Admin` button in the header does nothing and no sign-in dialog opens.
+- **Root Cause:** The server was started without `TARANGA_ADMIN_PASSWORD` in its environment, so `GET /api/admin/session` returned `{"configured": false, "authenticated": false}`. Previously, `AuthView.renderSessionStatus()` silently set `authButton.disabled = true` with no feedback.
+- **Fix ([`static/js/modules/auth/authView.js`](static/js/modules/auth/authView.js), [`static/js/app.js`](static/js/app.js)):** Kept `#auth-btn` clickable with a descriptive tooltip and updated the click handler to open `#auth-dialog` showing a clear configuration notice (*"Set `TARANGA_ADMIN_PASSWORD` in the environment and restart"*) while disabling only the password input and submit button. Per `AGENTS.md` §6, credentials are never stored inside the project directory.
+- **Prevention / Verification:** Start `python -m app.cli serve` with `TARANGA_ADMIN_PASSWORD` exported in the environment (or via an external host-level `EnvironmentFile` outside the repo) and confirm `GET /api/admin/session` returns `{"configured": true, "authenticated": false}`.
+
+## Mobile Stuck on `"Loading stations…"` with Empty Live/Player Bars Visible
+
+- **Symptoms:** Opening Taranga on a mobile browser (especially after frontend JS updates) stays stuck on `"Loading stations…"` in the default light theme, while the teal `#live-player` (`Stop`) bar and bottom `#player-bar` (`0:00`) are visible despite having the HTML `hidden` attribute.
+- **Root Cause:**
+  1. An ES module link/export mismatch (e.g., stale cached `.js` modules when `/static` lacked `Cache-Control: no-cache`, or importing a non-existent named export like `apiRequest` instead of `apiClient` from `static/js/core/apiClient.js`) throws a `SyntaxError` before `bootstrap()` executes, leaving `#schedule-body` at `"Loading stations…"`.
+  2. Explicit CSS `display: flex` (`.live-panel`) and `display: grid` (`.player-bar`) in `static/css/base.css` overrode the browser's default `[hidden] { display: none; }` rule.
+- **Fix ([`app/main.py`](app/main.py), [`static/css/base.css`](static/css/base.css), [`static/js/app.js`](static/js/app.js), [`static/js/modules/auth/authController.js`](static/js/modules/auth/authController.js), [`static/js/modules/sync_jobs/syncJobsApi.js`](static/js/modules/sync_jobs/syncJobsApi.js)):**
+  - Replaced `/static` mount with `RevalidatingStaticFiles` setting `Cache-Control: no-cache` on `.js`, `.css`, and `.webmanifest` assets so browsers always revalidate via ETag.
+  - Added `[hidden] { display: none !important; }` in `static/css/base.css`.
+  - Switched initial boot to `Promise.allSettled([authController.init(), settingsController.init()])`, rendered fatal bootstrap errors visibly in `#schedule-body`, and guarded storage/crypto access in `authController.js`.
+  - Fixed `syncJobsApi.js` to import `{ apiClient }` from `../../core/apiClient.js`.
+- **Prevention / Verification:** Verify every ES module named `import { ... } from "..."` under `static/js/` matches an actual export in the target file, confirm `Cache-Control: no-cache` on `/static/js/` assets, and hard-refresh once on mobile.
+
+## Bootstrap Error: `Cannot read properties of undefined (reading 'snapshot')`
+
+- **Symptoms:** Loading the Web UI shows `"Unable to initialize Taranga (Cannot read properties of undefined (reading 'snapshot')). Please refresh."` in `#schedule-body`.
+- **Root Cause:** `createSleepTimer()` in `static/js/modules/player/playerSync.js` invokes `onRender()` synchronously before returning. When `PlayerController`'s `onRender` callback called `this.getPlaybackSnapshot()`, `this.sleepTimer` had not yet been assigned on `this`, throwing a `TypeError` on `this.sleepTimer.snapshot()`.
+- **Fix ([`static/js/modules/player/playerController.js`](static/js/modules/player/playerController.js)):** Guarded `this.sleepTimer?.snapshot?.()` inside `getPlaybackSnapshot()` and skipped emitting `onPlaybackProgress` inside `onRender` / `onChange` until `this.sleepTimer` is initialized.
+- **Prevention / Verification:** Refresh the Web UI and verify `#schedule-body` loads stations and schedules cleanly with zero uncaught errors in DevTools Console.
+
+## Top-Right App-Bar Play Icon Does Not Switch to Animated Equalizer SVG
+
+- **Symptoms:** Clicking Play starts audio, but `#header-playback-toggle` in the top-right corner keeps showing the static Play triangle instead of the animated equalizer SVG.
+- **Root Cause:** `SVGElement` does not reflect the `.hidden` JavaScript property to the HTML `hidden` attribute (unlike `HTMLElement`), so `svgEl.hidden = false` never removed `hidden` from `<svg class="icon-playing-eq" hidden>`.
+- **Fix ([`static/js/modules/player/playerView.js`](static/js/modules/player/playerView.js)):** Switched to `toggleAttribute("hidden", ...)` on both `.icon-play` and `.icon-playing-eq` SVGs.
+- **Prevention / Verification:** Always use `toggleAttribute("hidden", bool)` (never `.hidden = bool`) when showing/hiding `<svg>` elements.
+
+## Top-Left Station Picker Reverts to `"Stations"` on Reload
+
+- **Symptoms:** After reloading the page, the top-left station button shows `"Stations"` / `"ನಿಲ್ದಾಣಗಳು"` instead of the active station name, and the previously chosen station is not retained across reloads.
+- **Root Cause:** `#city-picker-label` (and `#date-picker-label` / `#header-playback-toggle .header-btn-label`) carried `data-i18n` attributes, so `applyUiStrings()` ran after `schedulesController.init()` and overwrote the dynamic station/date text. Additionally, `SchedulesController` did not persist the last selected `station_id` in `localStorage`.
+- **Fix ([`templates/base.html`](templates/base.html), [`static/js/modules/schedules/schedulesController.js`](static/js/modules/schedules/schedulesController.js)):** Removed `data-i18n` from dynamic state-driven labels and persisted `activeStationId` under `taranga_active_station_v1` in `localStorage`, restoring it on `init()`.
+- **Prevention / Verification:** Only place `data-i18n` on static UI chrome labels, never on elements whose `textContent` is dynamically driven by controller state. Reload after selecting any station and confirm the top-left button retains its icon and localized name.
+
+## Empty Translucent Squares Appear in the Bottom-Right of Program Cards
+
+- **Symptoms:** Cards in the **Regular Programs**, **Favorites**, and **Tags** tabs show a solid semi-transparent square in the bottom-right corner instead of a topic icon (even for music or devotional shows).
+- **Root Cause:** `.live-carousel-card::after` in `static/css/carousel.css` unconditionally rendered a `3.6rem × 3.6rem` colored box masked by `var(--topic-icon)`. Only `SchedulesView` set `--topic-icon` / `data-topic`, so any card rendered by `RegularProgramsView`, `FavoritesView`, or `TagsView` had no mask applied and displayed an unmasked square. Additionally, `SchedulesController` only matched keywords against the active UI language's displayed heading instead of all multilingual fields (`kn`, `en`, `rom`), and `config/carousel_topics.yaml` lacked several common Kannada/English keywords and topic categories.
+- **Fix ([`static/js/core/carouselTopics.js`](static/js/core/carouselTopics.js), [`config/carousel_topics.yaml`](config/carousel_topics.yaml), [`static/css/carousel.css`](static/css/carousel.css), [`static/js/app.js`](static/js/app.js)):**
+  - Extracted shared `resolveCarouselTopic()` (matching across all `kn`/`en`/`rom`/tag fields) and `applyCardTopic()` into `static/js/core/carouselTopics.js`, and wired `getCarouselTopics` into `RegularProgramsController`, `FavoritesController`, and `TagsController` (plus their views).
+  - Added 5 new topic SVG icons (`sports.svg`, `nature.svg`, `tech.svg`, `culture.svg`, `talk.svg`) and expanded Kannada/English keywords in `config/carousel_topics.yaml`.
+  - Scoped `.live-carousel-card::after` to `.live-carousel-card[data-topic]::after` so cards without a resolved topic never render an unmasked square.
+- **Prevention / Verification:** Refresh the browser and inspect cards across **Schedule**, **Regular Programs** (both show groups and drilled-down episodes), **Favorites**, and **Tags**; every card should show a crisp topic SVG watermark (or `radio.svg` fallback) with zero empty squares.
+
+## Time Selector Dropdown Does Nothing or Ignores First Time Slot
+
+- **Symptoms:** Selecting the first time slot (e.g., `06:00`) in the toolbar time dropdown did nothing, picking a time while on **Favorites** / **Regulars** / **Tags** stayed on that panel instead of showing filtered schedule cards, and switching back to a date left the time selector displaying stale state.
+- **Root Cause:** `_applyStationSchedule()` pre-selected `times[0]` inside `<select id="time-select">` while the view remained in `"date"` mode, so picking that option fired no `change` event. Additionally, `#time-select` and `#time-range-apply` handlers never called `onNavigateToSchedule?.()`, and `setDateView()` did not clear `activeTime`/`timeRange`.
+- **Fix ([`templates/base.html`](templates/base.html), [`static/js/modules/schedules/schedulesView.js`](static/js/modules/schedules/schedulesView.js), [`static/js/modules/schedules/schedulesController.js`](static/js/modules/schedules/schedulesController.js), [`static/js/app.js`](static/js/app.js), [`config/ui_strings.yaml`](config/ui_strings.yaml)):** Replaced `<select id="time-select">` with an animated `#time-picker-dialog` triggered by `#time-picker-btn` (matching `#date-picker-dialog`), featuring an **All times** reset pill, quick period presets (Morning/Afternoon/Evening/Night), a tappable time-slot grid, and inline custom range controls. Every action explicitly invokes `onNavigateToSchedule?.()`, clears/updates trigger state, and validates custom ranges with localized feedback.
+- **Prevention / Verification:** Open `#time-picker-dialog` from any tab (including Favorites/Regulars/Tags), tap `06:00`, a period preset, a custom range, and **All times**, and confirm `#schedule-body` updates immediately and `#time-picker-label` reflects the active filter in both Kannada and English.
+
+## Sync `pull` Silently Reports `0 files` (and `prep` Prepares `0 WAV(s)`)
+
+- **Symptoms:** Running `app.pipeline sync --stages pull,prep,colab,extract --apply` (from Web UI or CLI) exits `0` with `pull complete: 0 files (0 overlapping bulletin windows)` and `prep complete: 0 WAV(s) prepared` even when completed day folders exist on `colorcode-vm`.
+- **Root Cause:** `remote_pull.remote_archive_dir` in `config/pipeline.yaml` pointed to `/home/ubuntu/fm_archive` instead of `/data/hdd/code/scraper/fm_archive` (where `opc` stores recordings on `colorcode-vm`), and `RsyncSshTransfer.list_remote_date_dirs()` ran `ls -1 <dir> 2>/dev/null || true`, silently swallowing the missing-directory error and returning an empty list.
+- **Fix ([`config/pipeline.yaml`](config/pipeline.yaml), [`app/modules/pipeline/repository.py`](app/modules/pipeline/repository.py), [`app/modules/pipeline/models.py`](app/modules/pipeline/models.py)):** Updated `remote_archive_dir` to `/data/hdd/code/scraper/fm_archive` and changed `list_remote_date_dirs()` to verify `test -d <remote_archive_dir>` and raise `ServiceUnavailableError` with host/path/stderr details when the directory is missing or SSH fails.
+- **Prevention / Verification:** Run `.venv/bin/python -m app.pipeline pull --date-mode all` (dry-run) and confirm it discovers remote day folders (e.g., `211226`) and eligible audio files, or fails loudly if `remote_pull.remote_archive_dir` is misconfigured.
+
+## Sync Page Keeps Jumping / Shows Visual Artifacts When Cancelling or Viewing Finished Tasks
+
+- **Symptoms:** Cancelling a sync job (or opening the Sync panel when the most recent job is `cancelled`, `succeeded`, or `failed`) causes the entire Sync page to jump and flicker continuously, repeatedly flashing `"Loading sync status & jobs…"` / `"Connecting to log stream…"` and overwriting the `"Cancelled Job #…"` banner.
+- **Root Cause:** `SyncJobsController.open()` unconditionally opened an SSE stream (`_connectJobStream()`) for `selectedJobId` even when the job was already in a terminal state. The server's `/api/jobs/{id}/stream` endpoint immediately emitted `event: done`, whose handler unconditionally called `await this.open({ refreshUsage: true })`, wiping `bodyEl.innerHTML` and reconnecting SSE in an infinite loop. Additionally, `_cancelJob()` left the active `EventSource` open, allowing a late `done` event to race with cancellation.
+- **Fix ([`static/js/modules/sync_jobs/syncJobsController.js`](static/js/modules/sync_jobs/syncJobsController.js), [`static/js/modules/sync_jobs/syncJobsView.js`](static/js/modules/sync_jobs/syncJobsView.js)):**
+  - Restricted SSE streaming (`_connectJobStream`) to active jobs (`running`/`queued`) and loaded terminal job logs once via `GET /api/jobs/{id}?include_log=true` (`_loadJobLog`).
+  - Added a `_streamGen` generation guard and closed the active `EventSource` immediately inside `_cancelJob()`, refreshing dashboard metadata via `_refreshDashboard()` without reconnecting SSE or clearing the banner.
+  - Added in-place `SyncJobsView.updateLiveJobStatus()` for live SSE `status` updates and accurate empty-log placeholders for terminal jobs.
+- **Prevention / Verification:** Start a Sync job, click **✕ Cancel**, and confirm the page renders `"Cancelled Job #…"` cleanly with zero jumping, zero flickering, and zero repeated `/api/jobs/{id}/stream` requests in DevTools Network.
+
+## All Schedule Programs Show `"Broadcast (HH:MM)"` / `"ಪ್ರಸಾರ (HH:MM)"` After Running `extract`
+
+- **Symptoms:** After running `app.pipeline sync --stages extract --apply`, almost every slot across all stations and dates (including earlier dates that previously had real titles) shows `Broadcast (HH:MM)` / `ಪ್ರಸಾರ (HH:MM)`, and `prep` prepares excessive WAVs (e.g., 132 WAVs for one day).
+- **Root Cause:**
+  1. The initial `extract_stage.py` only matched lines starting with `HH:MM <title>` (`:` or `.`), whereas real Kannada/English/Romanized bulletin transcripts use 4-digit military timestamps (`0610`, `1830`) embedded at line start or mid-sentence. Because 0 slots matched, `extract --apply` fell back to generating `Broadcast (HH:MM)` placeholders for every audio chunk and overwrote all `web/data/*.json` files.
+  2. `config/pipeline.yaml` used wide placeholder `bulletin_windows` (`05:50-07:15`, `17:50-18:45`) and a catch-all `default:` fallback instead of the exact 5-minute per-station bulletin times from legacy `schedule.yaml`, and did not filter transcripts by bulletin time or inject `expected_from_schedule` regular programs on untranscribed days.
+- **Fix ([`config/pipeline.yaml`](config/pipeline.yaml), [`app/modules/pipeline/extractor/`](app/modules/pipeline/extractor/), [`app/modules/pipeline/extract_stage.py`](app/modules/pipeline/extract_stage.py), [`app/modules/pipeline/models.py`](app/modules/pipeline/models.py), [`app/modules/pipeline/repository.py`](app/modules/pipeline/repository.py), [`app/modules/pipeline/service.py`](app/modules/pipeline/service.py)):**
+  - Replaced `bulletin_windows` in `config/pipeline.yaml` with the exact per-station 5-minute bulletin windows (plus `includes_next_day`, `tolerance_minutes: 20`, and `chunk_duration_min: 15`) and empty lists `[]` for bulletin-less stations (`AIR_Hospet`, `FM_Amrutvarshini`, `FM_Rainbow`).
+  - Built the native modular extractor under `app/modules/pipeline/extractor/` (`time_parser.py`, `transcript_parser.py`, `archive_matcher.py`, `regular_slots.py`) to parse 4-digit/colon/AM-PM trilingual transcripts (`*_clean_kannada.txt`, `*_english.txt`, `*_romanized.txt`), enforce bulletin-only filtering, resolve `includes_next_day` bulletins (`18:00`/`23:00`), inject `expected_from_schedule` slots from `config/regular_programs/*.yaml`, and compute `archive_coverage`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q` (including `tests/modules/pipeline/test_extract_stage.py`) and `.venv/bin/python -m app.pipeline extract --apply`, then confirm all 6 transcribed stations (`AIR_Mysuru`, `AIR_Dharwad`, `AIR_Mangaluru`, `VB_Kannada`, `FM_Chitradurga`, `FM_Hassan`) report `0` `Broadcast (HH:MM)` placeholders across all dates.
+
+## `prep` Prepares `0 WAV(s)` When Recordings Were Already Pulled Locally
+
+- **Symptoms:** Running `app.pipeline sync --stages pull,prep,colab,extract --apply --date-mode last_days --last-days 2` reports `pull complete: 0 files`, `prep complete: 0 WAV(s) prepared`, and `colab stage status: no_pending_wavs` even though untranscribed recordings (e.g., Dec 21) exist locally in `fm_archive/`.
+- **Root Cause:** When `"pull"` ran and returned an empty list `[]`, `run_prep()` saw `pulled_files is not None` and skipped `_discover_local_bulletin_files()`. In addition, `_discover_local_bulletin_files()` did not apply `date_mode`/`last_days`/`stations` or skip dates that already have `<DDMMYY>_combined_clean_kannada.txt`.
+- **Fix ([`app/modules/pipeline/service.py`](app/modules/pipeline/service.py), [`app/pipeline/cli.py`](app/pipeline/cli.py), [`static/js/modules/sync_jobs/syncJobsView.js`](static/js/modules/sync_jobs/syncJobsView.js), [`static/js/modules/sync_jobs/syncJobsController.js`](static/js/modules/sync_jobs/syncJobsController.js)):** Updated `run_prep()` to fall back to `_discover_local_bulletin_files()` when `pull` yields 0 bulletin-overlapping files (while preserving `--colab-only-on-bulletin-overlap` gating), filtered local discovery by `date_mode`/`dates`/`last_days`/`stations` and missing combined transcripts (overridable via `--force`), and added a **Force** checkbox (and 10-run job history cap) to the Sync Web UI.
+- **Prevention / Verification:** Run `.venv/bin/python -m app.pipeline sync --stages pull,prep,colab --date-mode last_days --last-days 2` (dry-run) and confirm it discovers only untranscribed bulletin WAVs for the selected date range.
+
+## `web/tags.db` Continuously Shows Filesystem Activity Every 15 Seconds While Idle
+
+- **Symptoms:** File watchers or IDEs report continuous `CREATE`/`MODIFY`/`DELETE`/`CLOSE_WRITE` events on `web/tags.db`, `web/tags.db-wal`, and `web/tags.db-shm` every 15 seconds even when nobody is adding or editing tags.
+- **Root Cause:** `_sync_scheduler_loop()` in `app/main.py` polled `sync_jobs_service.tick_due_schedules()` every 15 seconds (`scheduler.poll_interval_seconds`), which previously opened and closed a fresh WAL-mode SQLite connection on `web/tags.db` to query `sync_schedules`. In SQLite WAL mode, opening and closing the sole connection creates and deletes `-wal`/`-shm` sidecar files on every read.
+- **Fix ([`app/core/json_store.py`](app/core/json_store.py), [`app/modules/sync_jobs/repository.py`](app/modules/sync_jobs/repository.py), [`app/modules/settings/repository.py`](app/modules/settings/repository.py), [`app/modules/auth/repository.py`](app/modules/auth/repository.py), [`config/app.yaml`](config/app.yaml), [`docs/adr/004-json-runtime-state-store.md`](docs/adr/004-json-runtime-state-store.md)):** Moved small mutable runtime state (`sync_jobs`/`sync_schedules`, `user_settings`, `listener_names`) out of `web/tags.db` into thread-safe, in-memory-cached atomic JSON files under `paths.state_dir` (`./web/state`), and dropped those tables plus unused legacy `regular_program_*` tables from `web/tags.db` (leaving strictly `program_tags`, `tag_rules`, `tag_exclusions`, and `favorites`). Idle 15s scheduler ticks now read from memory with zero disk I/O.
+- **Prevention / Verification:** Watch `web/` with `inotify` for 20+ seconds while idle and confirm zero events on `web/tags.db*` and `web/state/*.json`, and run `.venv/bin/pytest -q` (including `tests/core/test_json_store.py` and `test_idle_tick_due_schedules_does_not_touch_disk`).
+
+## Colab Upload Fails with `TimeoutError('The write operation timed out')`
+
+- **Symptoms:** During `stage: colab`, `colab upload` aborts with `Error: Colab command failed (upload batch 1, exit 1): [colab] Upload failed: ('Connection aborted.', TimeoutError('The write operation timed out'))`.
+- **Root Cause:** `build_colab_batches()` previously grouped all stations for the same calendar dates into a single `.tar.gz` bundle (e.g., 13 uncompressed 15-minute WAVs ≈ 250–280 MB), exceeding `google-colab-cli`'s single-request upload write timeout with zero retry attempts.
+- **Fix ([`config/oci.yaml`](config/oci.yaml), [`app/modules/pipeline/colab/models.py`](app/modules/pipeline/colab/models.py), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py)):** Grouped batches by `(station, DDMMYY)` capped at `max_batch_wavs: 3` (~50–65 MB per upload), logged exact bundle MB before upload, and added `upload_retries: 3` with backoff for transient `upload`/`download` timeouts.
+- **Prevention / Verification:** Run `.venv/bin/python -m app.pipeline --json sync --stages colab` (dry-run) and confirm pending WAVs are split into ≤ 3-WAV station-day batches before running `--apply`.
+
+## `colab exec` Fails with Exit `2`: `Got unexpected extra argument(s)`
+
+- **Symptoms:** After uploading a batch tarball, `colab exec` exits with code `2` and `Got unexpected extra argument(s) (import os...)`.
+- **Root Cause:** `google-colab-cli`'s `colab exec` does not accept Python code as a positional CLI argument; it reads the script from `stdin` and accepts `--timeout 0` and `--env KEY=VAL` options.
+- **Fix ([`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py), [`app/modules/pipeline/colab/remote_script.py`](app/modules/pipeline/colab/remote_script.py)):** Switched `colab exec` to pass remote Python code via `stdin` (`Popen(..., stdin=PIPE)`), added `--timeout 0` and `--env` flags (`HF_TOKEN` passed via `--env` when present), streamed output live to `emit()`, and extracted script/date helpers into `remote_script.py`.
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/pipeline/test_colab_runner.py -q` and confirm `colab exec` receives `--timeout 0` and `stdin` input with zero positional script arguments.
+
+## `colab exec` Fails Silently with `exit 1` and Blank Error Output
+
+- **Symptoms:** After uploading a batch tarball, `app.pipeline sync --stages colab --apply` aborts with `Error: Colab command failed (exec batch 1, exit 1): ` and zero remote output (even with `-v` / `--verbose`).
+- **Root Cause:**
+  1. `build_remote_batch_exec_code()` in `app/modules/pipeline/colab/remote_script.py` ran `subprocess.call(cmd, env=env)`. Inside Colab's Jupyter kernel, `subprocess.call()` writes to raw OS file descriptors (`fd 1`/`fd 2`) instead of Python's `sys.stdout`, so `colab exec` received no output or traceback.
+  2. `pack_batch_bundle()` wrote `build_glossary()` output (`headings`, `aliases`, `station_terms`) to `glossary.json` without `manual_words`/`glossary`/`stopwords`, causing `colab/daily_merged_pipeline.py:load_glossary_from_json()` to immediately raise `ValueError` (exit `1`).
+  3. `config/oci.yaml` listed `faster-whisper`, `vllm`, `pyyaml` instead of the dependencies actually imported by `colab/daily_merged_pipeline.py` (`transformers`, `librosa`, `soundfile`, `accelerate`, `bitsandbytes`, `pyyaml`, `vllm`).
+- **Fix ([`app/modules/pipeline/colab/remote_script.py`](app/modules/pipeline/colab/remote_script.py), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`config/oci.yaml`](config/oci.yaml)):**
+  - Switched remote batch execution to `subprocess.Popen(..., stdout=subprocess.PIPE, stderr=subprocess.STDOUT)` forwarding every line to `sys.stdout.write()` + `sys.stdout.flush()`.
+  - Added Colab Option 2 `glossary.json` keys (`manual_words`, `glossary`, `stopwords`, `files_scanned`) in `pack_batch_bundle()`.
+  - Updated `colab.install_packages` in `config/oci.yaml` to `transformers`, `librosa`, `soundfile`, `accelerate`, `bitsandbytes`, `pyyaml`, `vllm`.
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/pipeline/test_colab_runner.py -q` and confirm both streamed `Popen` forwarding and `glossary.json` `manual_words` assertions pass.
+
+## Colab Worker Logs `"No capture schedule at /content/work/schedule.yaml"` and Skips `regular_programs.yaml`
+
+- **Symptoms:** During `stage: colab`, `daily_merged_pipeline.py` logs `No capture schedule at /content/work/schedule.yaml; using filename-based bulletin defaults.` and never logs `Merged N recurring slot(s) from .../regular_programs.yaml into station_config.` (so `<known_slots>` and next-day bulletin rules are unused on Colab).
+- **Root Cause:**
+  1. `pack_batch_bundle()` packed `config/pipeline.yaml` as `pipeline.yaml` without synthesizing `schedule.yaml`.
+  2. `load_station_config()` in `colab/daily_merged_pipeline.py` returned early when `schedule.yaml` was missing, bypassing the `regular_programs.yaml` loader.
+  3. `_synthesize_regular_programs_yaml()` emitted nested `{stations: {<id>: {programs: [...]}}}` instead of the flat `{<station_id>: [entries...]}` mapping expected by `daily_merged_pipeline.py`.
+- **Fix ([`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py)):** Synthesized `schedule.yaml` from `config/pipeline.yaml` (`bulletin_windows` + `bulletin_defaults`) inside `pack_batch_bundle()`, emitted flat `{station_id: programs}` in `_synthesize_regular_programs_yaml()`, and removed the early `return` in `load_station_config()` so `regular_programs.yaml` always loads.
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/pipeline/test_colab_runner.py -q` and confirm `load_station_config()` loads both `bulletin_schedules` (`includes_next_day`) and `regular_slots`/`weekly_slots` from the packed tarball.
+
+## Regular Programs Tab Shows `0` Programs or Blank/Duplicate Cards
+
+- **Symptoms:**
+  1. Clicking the **Regulars** tab shows `0` in the badge and `"No recurring programs detected for this station yet."` across all stations even when `config/regular_programs/*.yaml` and recorded `web/data/*.json` schedules exist.
+  2. Auto-detected regular program cards render with empty headings, and YAML-configured shows appear twice (one titled card + one blank duplicate card).
+- **Root Cause:**
+  1. `web/data/*.json` stores each slot's `archive_files` as a list of relative path strings (e.g., `"Week51/201226_Sunday/AIR_Mysuru/0630_201226.m4a"`), whereas `FileSystemRegularScheduleProvider.load_corpus()` filtered `archive_files` with `if isinstance(f, dict)`, discarding every string path and leaving `recorded_dates: []`.
+  2. `detect_regular_program_clusters()` emitted `"title"` and `"count"` keys in `web/data/*.json`'s `regular_programs` array, whereas `RegularProgramsService` read `"program"` and `"days_count"`. That produced `{}` titles for auto-detected clusters and prevented `_catalog_entry_matches_suggestion()` from deduplicating YAML-configured shows.
+- **Fix ([`app/modules/regular_programs/repository.py`](app/modules/regular_programs/repository.py), [`app/modules/regular_programs/models.py`](app/modules/regular_programs/models.py), [`app/modules/regular_programs/service.py`](app/modules/regular_programs/service.py), [`app/modules/pipeline/extractor/regular_slots.py`](app/modules/pipeline/extractor/regular_slots.py)):**
+  - Retained both non-empty `str` paths and `dict` entries in `slot.archive_files` and updated `RegularScheduleSlot.archive_files` typing to `tuple[str | dict[str, Any], ...]`.
+  - Updated `RegularProgramsService` to read both `"program"` and `"title"` (plus `"days_count"` / `"count"`), skip blank-title suggestions, and updated `detect_regular_program_clusters()` to emit canonical `"program"` and `"days_count"` keys.
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/regular_programs/test_service.py -q` and verify `GET /api/regular-programs?station_id=AIR_Dharwad` returns non-zero `recorded_days_count`, zero blank headings, and no duplicate YAML cards.
+
+## Live Radio Shows `"Stream unavailable for <Station>"` Across All Stations
+
+- **Symptoms:** Clicking Live Radio on any station (`AIR_Mangaluru`, `AIR_Mysuru`, `VB_Kannada`, etc.) immediately shows `"Stream unavailable for <Station>"` with Console error `TypeError: can't define property "manifestLoadPolicy": Object is not extensible` inside `hls.mjs:mergeConfig`.
+- **Root Cause:**
+  1. `ANDROID_HLS_CONFIG` in `playerResilience.js` was wrapped in `Object.freeze({...})` and passed directly to `new Hls(ANDROID_HLS_CONFIG)`. `hls.js@1.6.13`'s `mergeConfig()` mutates the passed `userConfig` object in-place to migrate legacy retry keys (`manifestLoadingMaxRetry` → `manifestLoadPolicy`), throwing a `TypeError` on the frozen object before any stream request ran.
+  2. `PlayerController.startLive()` also called `liveAudioEl.play()` before `Hls.Events.MANIFEST_PARSED`, and `loadHlsConstructor()` relied exclusively on `cdn.jsdelivr.net`.
+- **Fix ([`static/js/modules/player/playerController.js`](static/js/modules/player/playerController.js), [`static/js/modules/player/playerApi.js`](static/js/modules/player/playerApi.js), [`static/vendor/hls.mjs`](static/vendor/hls.mjs), [`static/sw.js`](static/sw.js)):** Passed a mutable copy `new Hls({ ...ANDROID_HLS_CONFIG })`, awaited `MEDIA_ATTACHED` → `loadSource()` → `MANIFEST_PARSED` before `liveAudioEl.play()`, vendored `hls.js@1.6.13` locally at `static/vendor/hls.mjs` with CDN fallback, and bumped `CACHE_NAME` to `taranga-shell-v9`.
+- **Prevention / Verification:** Never pass an `Object.freeze()` object directly into third-party constructors that normalize/mutate config (`new Hls({ ...config })`). Refresh the browser and verify Live Radio plays across `AIR_Mangaluru`, `AIR_Mysuru`, and `VB_Kannada`.
+
+## Public Site (`https://taranga.siritech.cc/`) Hangs / Times Out While Local Port `8069` Works
+
+- **Symptoms:** `https://taranga.siritech.cc/` completes TLS on `129.225.100.249:443` and then hangs until timeout (`curl: (28)`), while `taranga.service` is `active (running)` on `0.0.0.0:8069`. Locally, `multiapps-oci-tunnel.service` (and `nidhi-tunnel.service`) crash-loop in `activating (auto-restart)` with `Error: remote port forwarding failed for listen port 18169`.
+- **Root Cause:** OCI's `sshd` (`colorcode-vm`) had `ClientAliveInterval 0` (disabled) and neither `/etc/ssh/sshd_config.d/90-multiapps-tunnel.conf` nor `90-nidhi-tunnel.conf` set `ClientAliveInterval`. After a home network drop/IP change, the orphaned `sshd-session` on OCI stayed alive for ~2+ hours waiting on OS TCP keepalive, holding `127.0.0.1:18069`, `18169`, and `19169`. Because `multiapps-oci-tunnel.service` sets `-o ExitOnForwardFailure=yes`, failing to bind `18169` aborted the entire tunnel while Caddy forwarded HTTPS requests into the dead socket.
+- **Fix (OCI `/etc/ssh/sshd_config.d/90-multiapps-tunnel.conf`, `90-nidhi-tunnel.conf`, local `~/.config/systemd/user/multiapps-oci-tunnel.service`):** Added `ClientAliveInterval 15` and `ClientAliveCountMax 2` to both `Match User apps-tunnel` and `Match User nidhi-tunnel` drop-ins on `colorcode-vm` (reaping dead sessions in ~30s), lowered `multiapps-oci-tunnel.service` to `ServerAliveInterval=15` / `ServerAliveCountMax=2`, reloaded `sshd` and `systemd --user`, and killed the stale `sshd-session` processes.
+- **Prevention / Verification:** Confirm `sudo sshd -T -C user=apps-tunnel` on `colorcode-vm` reports `clientaliveinterval 15` and `clientalivecountmax 2`, verify `systemctl --user status multiapps-oci-tunnel.service` is `active (running)`, and verify `curl -sS -o /dev/null -w "%{http_code}\n" https://taranga.siritech.cc/` returns `200`.

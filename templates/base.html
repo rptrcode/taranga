@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="kn" data-theme="dark" data-font-color="indigo" data-carousel-theme="aurora">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d3e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ತರಂಗ — Taranga</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/static/icons/taranga-icon.svg?v=4">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/taranga-192.png?v=4">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/taranga-180.png?v=4">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/carousel.css">
+  <link rel="stylesheet" href="/static/css/mobile.css">
+</head>
+<body>
+  <header id="app-header" class="app-header">
+    <div class="header-top">
+      <div class="header-left">
+        <button
+          id="city-picker-btn"
+          type="button"
+          class="btn city-picker-trigger"
+          aria-haspopup="dialog"
+          aria-controls="city-picker-dialog"
+        >
+          <span id="city-picker-icon" class="station-icon" aria-hidden="true" hidden></span>
+          <span id="city-picker-label" class="city-picker-label">Stations</span>
+          <span class="city-picker-caret" aria-hidden="true">▾</span>
+        </button>
+      </div>
+      <h1 class="brand-title">
+        <span id="brand-stage" class="brand-stage" role="button" tabindex="0" aria-label="Taranga">
+          <svg class="brand-svg" viewBox="0 0 120 40" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="brand-gold-wave" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#f59e0b"></stop>
+                <stop offset="50%" stop-color="#fde68a"></stop>
+                <stop offset="100%" stop-color="#f59e0b"></stop>
+              </linearGradient>
+            </defs>
+            <g class="brand-wave">
+              <path class="brand-wave-secondary" d="M8 21 C 24 36, 40 36, 56 21 S 88 6, 104 21 L 111 25"></path>
+              <path class="brand-wave-primary" d="M8 19 C 24 4, 40 4, 56 19 S 88 34, 104 19 L 112 14" stroke="url(#brand-gold-wave)"></path>
+            </g>
+          </svg>
+          <span class="brand-wordmark" data-i18n="brand_title">ತರಂಗ</span>
+        </span>
+      </h1>
+      <div class="header-right">
+        <button
+          id="header-playback-toggle"
+          type="button"
+          class="btn btn-playback-toggle"
+          aria-pressed="false"
+          aria-label="Resume playback"
+          title="Stop / Resume playback"
+          hidden
+        >
+          <svg class="header-btn-icon icon-play" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+            <polygon points="7 4 19 12 7 20 7 4"></polygon>
+          </svg>
+          <svg class="header-btn-icon icon-playing-eq" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" hidden>
+            <rect class="eq-bar eq-bar-1" x="4" y="6" width="4" height="14" rx="1.5"></rect>
+            <rect class="eq-bar eq-bar-2" x="10" y="3" width="4" height="17" rx="1.5"></rect>
+            <rect class="eq-bar eq-bar-3" x="16" y="8" width="4" height="12" rx="1.5"></rect>
+          </svg>
+          <span class="header-btn-label">Resume</span>
+        </button>
+        <button
+          id="mobile-toolbar-toggle"
+          type="button"
+          class="btn mobile-only-btn"
+          aria-expanded="false"
+          aria-controls="app-toolbar"
+          data-i18n-aria="controls"
+          aria-label="Controls"
+        >☰</button>
+      </div>
+    </div>
+
+    <nav class="header-quickbar" aria-label="Quick tools">
+      <button
+        id="date-picker-btn"
+        type="button"
+        class="btn quickbar-btn"
+        aria-haspopup="dialog"
+        aria-controls="date-picker-dialog"
+        aria-label="Pick schedule date"
+        title="Pick schedule date"
+      >
+        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span id="date-picker-label" class="quickbar-label">Date</span>
+        <span id="date-picker-badge" class="quickbar-badge quickbar-date-badge" aria-hidden="true"></span>
+      </button>
+
+      <button
+        id="favorites-btn"
+        type="button"
+        class="btn quickbar-btn"
+        aria-pressed="false"
+        aria-controls="favorites-panel"
+        data-i18n-aria="favorites"
+        data-i18n-title="favorites"
+        aria-label="Favorites"
+        title="Favorites"
+      >
+        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+        </svg>
+        <span class="quickbar-label" data-i18n="favorites">Favorites</span>
+        <span id="favorites-count" class="quickbar-badge">0</span>
+      </button>
+
+      <button
+        id="regular-programs-btn"
+        type="button"
+        class="btn quickbar-btn"
+        aria-pressed="false"
+        aria-controls="regular-programs-panel"
+        data-i18n-aria="regular_programs"
+        data-i18n-title="regular_programs"
+        aria-label="Regular programs"
+        title="Regular programs"
+      >
+        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="17 1 21 5 17 9"></polyline>
+          <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+          <polyline points="7 23 3 19 7 15"></polyline>
+          <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+        </svg>
+        <span class="quickbar-label" data-i18n="regulars">Regulars</span>
+        <span id="regular-programs-count" class="quickbar-badge">0</span>
+      </button>
+
+      <button
+        id="tags-btn"
+        type="button"
+        class="btn quickbar-btn"
+        aria-pressed="false"
+        aria-controls="tags-panel"
+        data-i18n-aria="tags"
+        data-i18n-title="tags"
+        aria-label="Tags"
+        title="Tags"
+      >
+        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+          <line x1="7" y1="7" x2="7.01" y2="7"></line>
+        </svg>
+        <span class="quickbar-label" data-i18n="tags">Tags</span>
+        <span id="tags-count" class="quickbar-badge">0</span>
+      </button>
+
+      <button
+        id="header-live"
+        type="button"
+        class="btn quickbar-btn btn-live"
+        aria-pressed="false"
+        data-i18n-aria="live"
+        data-i18n-title="live"
+        aria-label="Live radio"
+        title="Live radio"
+        hidden
+      >
+        <svg class="quickbar-icon live-broadcast-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path class="live-wave-outer" d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path>
+          <path class="live-wave-inner" d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path>
+          <circle class="live-wave-core" cx="12" cy="12" r="2" fill="currentColor"></circle>
+          <path class="live-wave-inner" d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path>
+          <path class="live-wave-outer" d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path>
+        </svg>
+        <span class="quickbar-label" data-i18n="live">Live</span>
+      </button>
+
+      <button
+        id="on-now-btn"
+        type="button"
+        class="btn quickbar-btn"
+        aria-pressed="false"
+        aria-controls="on-now-panel"
+        data-i18n-aria="on_now_title"
+        data-i18n-title="on_now_title"
+        aria-label="What's On Now"
+        title="What's On Now"
+      >
+        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+        </svg>
+        <span class="quickbar-label" data-i18n="on_now">On Now</span>
+      </button>
+    </nav>
+
+    <div id="app-toolbar" class="toolbar" role="toolbar" aria-label="Schedule and appearance controls">
+      <div class="toolbar-group">
+        <button
+          id="time-picker-btn"
+          type="button"
+          class="btn time-picker-trigger"
+          aria-haspopup="dialog"
+          aria-controls="time-picker-dialog"
+          aria-label="Filter by time"
+          title="Filter by time"
+        >
+          <svg class="time-picker-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span id="time-picker-label">All times</span>
+        </button>
+
+        <input id="search-input" type="search" class="control search-input" data-i18n-placeholder="search_placeholder" placeholder="Search programs…" aria-label="Search programs">
+        <button id="history-btn" type="button" class="btn" aria-pressed="false" aria-controls="history-panel" data-i18n-title="recently_played" title="Recently Played">
+          <span data-i18n="recent">Recent</span> (<span id="history-count">0</span>)
+        </button>
+        <button id="carousel-theme-toggle" type="button" class="btn" title="Switch carousel theme">Style: Classic</button>
+        <button id="carousel-height-toggle" type="button" class="btn" title="Cycle carousel height">Height: Compact</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button
+          id="lang-toggle"
+          type="button"
+          class="btn btn-lang"
+          aria-pressed="false"
+          aria-label="Switch language to English"
+          title="Switch language (Kannada / English)"
+        >Language: ಕನ್ನಡ</button>
+        <button id="theme-toggle" type="button" class="btn" title="Cycle theme">Theme</button>
+        <button id="color-toggle" type="button" class="btn" title="Cycle text color">Color</button>
+        <button id="zoom-out" type="button" class="btn" aria-label="Zoom out">A−</button>
+        <span id="zoom-label" class="zoom-label">125%</span>
+        <button id="zoom-in" type="button" class="btn" aria-label="Zoom in">A+</button>
+        <button id="shortcuts-btn" type="button" class="btn desktop-only-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+        <button id="pwa-install-btn" type="button" class="btn" data-i18n="install_app" hidden>Install App</button>
+        <button id="username-btn" type="button" class="btn" title="Change your listener name" hidden></button>
+        <button id="auth-btn" type="button" class="btn">🔒 Admin</button>
+        <button id="now-playing-btn" type="button" class="btn admin-only" data-i18n="now_playing" hidden>Now Playing</button>
+        <button id="transcripts-btn" type="button" class="btn admin-only" data-i18n="transcripts" hidden>Transcripts</button>
+        <button id="sync-jobs-btn" type="button" class="btn admin-only" aria-pressed="false" aria-controls="sync-jobs-panel" hidden>⚡ Sync</button>
+        <span id="presence-counts" class="presence-counts" aria-live="polite"></span>
+      </div>
+    </div>
+  </header>
+
+  <div id="offline-banner" class="offline-banner" role="status" data-i18n="offline_notice" hidden>
+    You are offline — reconnect to stream or refresh schedules.
+  </div>
+
+  <div id="pwa-update-banner" class="offline-banner pwa-update-banner" role="status" hidden>
+    <span>Update ready</span>
+    <button id="pwa-update-reload-btn" type="button" class="btn btn-sm">Reload</button>
+  </div>
+
+  <section id="live-player" class="live-panel" hidden>
+    <span id="live-status" class="live-status" role="status"></span>
+    <button id="live-player-action" type="button" class="btn" data-i18n="stop">Stop</button>
+  </section>
+
+  <main id="app-main" class="app-main">
+    <div id="schedule-body" class="schedule-body">
+      <div class="status">Loading stations…</div>
+    </div>
+
+    <section id="favorites-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2 data-i18n="personal_favorites">Personal Favorites</h2>
+        <div class="dialog-actions">
+          <button id="favorites-import-btn" type="button" class="btn" data-i18n="import_shared">Import shared</button>
+        </div>
+      </div>
+      <p id="favorites-status" class="status-inline" role="status"></p>
+      <div id="favorites-list" class="favorites-list"></div>
+    </section>
+
+    <section id="on-now-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2>
+          <span data-i18n="on_now_title">What's On Now Across Stations</span>
+          <span id="on-now-clock" class="on-now-clock"></span>
+        </h2>
+        <div class="dialog-actions">
+          <button id="on-now-refresh-btn" type="button" class="btn" data-i18n="refresh">Refresh</button>
+        </div>
+      </div>
+      <p id="on-now-status" class="status-inline" role="status"></p>
+      <div id="on-now-grid"></div>
+    </section>
+
+    <section id="history-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2 data-i18n="recently_played">Recently Played</h2>
+        <div class="dialog-actions">
+          <button id="history-clear-btn" type="button" class="btn" data-i18n="clear_history">Clear history</button>
+        </div>
+      </div>
+      <p id="history-status" class="status-inline" role="status"></p>
+      <div id="history-list" class="favorites-list"></div>
+    </section>
+
+    <section id="regular-programs-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2><span data-i18n="regular_programs">Regular Programs</span> (<span id="regular-programs-dialog-count">0</span>)</h2>
+      </div>
+      <p id="regular-programs-status" class="status-inline" role="status"></p>
+      <div id="regular-programs-groups" class="regular-programs-groups"></div>
+    </section>
+
+    <section id="tags-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2><span data-i18n="topic_tags">Topic Tags</span> (<span id="tags-dialog-count">0</span>)</h2>
+      </div>
+      <p id="tags-status" class="status-inline" role="status"></p>
+      <div id="tags-pills" class="tags-pills" role="group" aria-label="Topic tags"></div>
+      <div id="tags-programs" class="tags-programs"></div>
+      <section class="admin-only tags-admin-section" hidden>
+        <h3>Auto-Tag Rules</h3>
+        <form id="tag-rule-form" class="tag-rule-form">
+          <input id="tag-rule-tag" type="text" class="control" placeholder="Tag name" required>
+          <input id="tag-rule-keywords" type="text" class="control" placeholder="Keywords (comma-separated)">
+          <input id="tag-rule-station" type="text" class="control" placeholder="Station ID (optional)">
+          <input id="tag-rule-time" type="text" class="control" placeholder="HH:MM (optional)">
+          <button id="tag-rule-preview-btn" type="button" class="btn">Preview</button>
+          <button type="submit" class="btn btn-primary">Add Rule</button>
+        </form>
+        <div id="tags-rules-list" class="tags-rules-list"></div>
+        <div class="dialog-header">
+          <h3>Single-Date Exclusions</h3>
+          <button id="tags-exclusions-cleanup" type="button" class="btn">Clean stale</button>
+        </div>
+        <div id="tags-exclusions-list" class="tags-rules-list"></div>
+      </section>
+    </section>
+
+    <section id="sync-jobs-panel" class="canvas-panel admin-only" hidden>
+      <div class="canvas-panel-header">
+        <h2>⚡ Sync, Colab Quota &amp; Background Jobs</h2>
+      </div>
+      <p id="sync-jobs-status" class="status-inline" role="status"></p>
+      <div id="sync-jobs-body"></div>
+    </section>
+  </main>
+
+  <dialog id="city-picker-dialog" class="app-dialog city-picker-dialog">
+    <div class="dialog-header">
+      <h2 data-i18n="select_station">Select Station</h2>
+      <button id="city-picker-close" type="button" class="btn" data-i18n="close">Close</button>
+    </div>
+    <div id="station-picker" class="station-picker-grid" role="group" aria-label="Stations"></div>
+  </dialog>
+
+  <dialog id="date-picker-dialog" class="app-dialog date-picker-dialog">
+    <div class="dialog-header">
+      <h2 data-i18n="select_date">Select Date</h2>
+      <button id="date-picker-close" type="button" class="btn" data-i18n="close">Close</button>
+    </div>
+    <div class="date-picker-nav">
+      <button id="date-picker-prev-month" type="button" class="btn" aria-label="Previous month">‹</button>
+      <span id="date-picker-month-label" class="date-picker-month-label"></span>
+      <button id="date-picker-next-month" type="button" class="btn" aria-label="Next month">›</button>
+    </div>
+    <div id="date-picker-weekdays" class="date-picker-weekdays" aria-hidden="true">
+      <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+    </div>
+    <div id="date-picker-grid" class="date-picker-grid" role="grid" aria-label="Available schedule dates"></div>
+    <p id="date-picker-status" class="status-inline" role="status"></p>
+  </dialog>
+
+  <dialog id="time-picker-dialog" class="app-dialog time-picker-dialog">
+    <div class="dialog-header">
+      <h2 data-i18n="select_time">Select Time</h2>
+      <button id="time-picker-close" type="button" class="btn" data-i18n="close">Close</button>
+    </div>
+
+    <div id="time-picker-presets" class="time-picker-presets" role="group" aria-label="Time periods">
+      <button type="button" class="time-preset-btn" data-time-reset="true" data-i18n="all_times">All times</button>
+      <button type="button" class="time-preset-btn" data-range-start="05:00" data-range-end="11:59" data-preset-key="time_morning" data-i18n="time_morning">Morning</button>
+      <button type="button" class="time-preset-btn" data-range-start="12:00" data-range-end="16:59" data-preset-key="time_afternoon" data-i18n="time_afternoon">Afternoon</button>
+      <button type="button" class="time-preset-btn" data-range-start="17:00" data-range-end="20:59" data-preset-key="time_evening" data-i18n="time_evening">Evening</button>
+      <button type="button" class="time-preset-btn" data-range-start="21:00" data-range-end="23:59" data-preset-key="time_night" data-i18n="time_night">Night</button>
+    </div>
+
+    <div class="time-picker-section">
+      <h3 class="time-picker-section-title" data-i18n="time_slots">Available Times</h3>
+      <div id="time-picker-grid" class="time-picker-grid" role="group" aria-label="Available broadcast times"></div>
+    </div>
+
+    <div class="time-picker-section time-picker-range-section">
+      <h3 class="time-picker-section-title" data-i18n="custom_range">Custom Range</h3>
+      <div class="time-range-controls">
+        <input id="time-range-start" type="time" class="control" value="06:00" aria-label="Start time">
+        <span>–</span>
+        <input id="time-range-end" type="time" class="control" value="12:00" aria-label="End time">
+        <label class="inline-check">
+          <input id="time-range-all-stations" type="checkbox"> <span data-i18n="all_stations">All stations</span>
+        </label>
+        <button id="time-range-apply" type="button" class="btn btn-primary" data-i18n="apply">Apply</button>
+      </div>
+    </div>
+
+    <p id="time-picker-status" class="status-inline" role="status"></p>
+  </dialog>
+
+  <dialog id="username-dialog" class="app-dialog username-dialog">
+    <form id="username-form" method="dialog" class="dialog-form">
+      <h2 data-i18n="username_title">Welcome to Taranga</h2>
+      <p class="status-inline" data-i18n="username_prompt">Enter your name to continue listening.</p>
+      <label for="username-input" data-i18n="username_label">Your name</label>
+      <input
+        id="username-input"
+        type="text"
+        class="control"
+        maxlength="80"
+        autocomplete="name"
+        data-i18n-placeholder="username_placeholder"
+        placeholder="e.g. Ramesh"
+        required
+      >
+      <p id="username-error" class="error-text" hidden></p>
+      <div class="dialog-actions">
+        <button id="username-cancel-btn" type="button" class="btn" data-i18n="cancel" hidden>Cancel</button>
+        <button type="submit" class="btn btn-primary" data-i18n="username_continue">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="auth-dialog" class="app-dialog">
+    <form id="auth-login-form" method="dialog" class="dialog-form">
+      <h2>Admin Sign In</h2>
+      <label for="admin-password-input">Password</label>
+      <input id="admin-password-input" type="password" class="control" autocomplete="current-password" required>
+      <p id="auth-error" class="error-text" hidden></p>
+      <div class="dialog-actions">
+        <button id="auth-cancel-btn" type="button" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Sign In</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="now-playing-dialog" class="app-dialog">
+    <div class="dialog-header">
+      <h2>Now Playing &amp; Listeners</h2>
+      <button id="now-playing-close" type="button" class="btn">Close</button>
+    </div>
+    <div id="now-playing-body"></div>
+  </dialog>
+
+  <dialog id="transcripts-dialog" class="app-dialog app-dialog-wide">
+    <div class="dialog-header">
+      <h2>Schedule Transcripts</h2>
+      <button id="transcripts-close" type="button" class="btn">Close</button>
+    </div>
+    <div class="transcript-controls">
+      <select id="transcript-date" class="control" aria-label="Transcript date"></select>
+      <select id="transcript-type" class="control" aria-label="Transcript type">
+        <option value="all">All transcripts</option>
+        <option value="vaani">Vaani Medium only</option>
+      </select>
+      <select id="transcript-source" class="control" aria-label="Transcript source"></select>
+      <select id="transcript-version" class="control" aria-label="Transcript version"></select>
+    </div>
+    <p id="transcript-status" role="status"></p>
+    <div id="transcript-text" class="transcript-text-container"></div>
+  </dialog>
+
+  <dialog id="row-tag-dialog" class="app-dialog">
+    <form id="row-tag-form" method="dialog" class="dialog-form">
+      <h2>Add Tag(s)</h2>
+      <p id="row-tag-context" class="status-inline"></p>
+      <label for="row-tag-input">Tag(s) — comma-separated</label>
+      <input id="row-tag-input" type="text" class="control" list="existing-tags-list" placeholder="e.g. Bhakti, Music" required>
+      <datalist id="existing-tags-list"></datalist>
+      <p id="row-tag-error" class="error-text" hidden></p>
+      <div class="dialog-actions">
+        <button id="row-tag-cancel" type="button" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="shortcuts-dialog" class="app-dialog shortcuts-dialog">
+    <div class="dialog-header">
+      <h2 data-i18n="shortcuts_title">Keyboard Shortcuts</h2>
+      <button id="shortcuts-close" type="button" class="btn" data-i18n="close">Close</button>
+    </div>
+    <dl class="shortcuts-list">
+      <div class="shortcut-row"><dt><kbd>Space</kbd> / <kbd>K</kbd></dt><dd>Play / Pause</dd></div>
+      <div class="shortcut-row"><dt><kbd>←</kbd> / <kbd>J</kbd></dt><dd>Rewind</dd></div>
+      <div class="shortcut-row"><dt><kbd>→</kbd> / <kbd>L</kbd></dt><dd>Forward</dd></div>
+      <div class="shortcut-row"><dt><kbd>,</kbd> / <kbd>.</kbd></dt><dd>Previous / Next track or slot</dd></div>
+      <div class="shortcut-row"><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Decrease / Increase speed (0.8×–1.5×)</dd></div>
+      <div class="shortcut-row"><dt><kbd>0</kbd></dt><dd>Reset speed to 1×</dd></div>
+      <div class="shortcut-row"><dt><kbd>A</kbd></dt><dd>Toggle catch-up auto-play</dd></div>
+      <div class="shortcut-row"><dt><kbd>S</kbd></dt><dd>Cycle sleep timer</dd></div>
+      <div class="shortcut-row"><dt><kbd>/</kbd></dt><dd>Focus program search</dd></div>
+      <div class="shortcut-row"><dt><kbd>C</kbd> / <kbd>D</kbd> / <kbd>T</kbd></dt><dd>Station / Date / Time picker</dd></div>
+      <div class="shortcut-row"><dt><kbd>R</kbd></dt><dd>Toggle Live Radio</dd></div>
+      <div class="shortcut-row"><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>What's On Now / Recently Played</dd></div>
+      <div class="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Favorites / Regulars / Tags</dd></div>
+      <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show / Hide shortcuts</dd></div>
+    </dl>
+  </dialog>
+
+  <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
+
+  <audio id="archive-audio" preload="metadata" hidden></audio>
+  <audio id="live-audio" preload="none" hidden></audio>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

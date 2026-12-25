@@ -1,36 +1,37 @@
-# Local personal configuration (copy from *.example.json)
-config.json
-schedule.json
-
-# Python virtual environments & bytecode
+# Virtual environments & Python caches
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 *$py.class
-*.egg-info/
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
+*.egg-info/
 dist/
 build/
 
-# Local transcripts, audio archives & generated schedules
-fm_schedules*/
-FM_Schedules*/
-fm_archive*/
-radio_schedule*.json
-radio_schedule*.csv
-kannada_5min_transcript.txt
-
-# Generated Web UI data, cache & SQLite tag/settings DB
-web/data/
-web/tags.db
-web/tags.db-shm
-web/tags.db-wal
-taranga/web/
-
-# Local logs, temp & editor files
+# Runtime data, databases, logs & pending media
+web/
+logs/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.log
-*.tmp
-.DS_Store
+*.wav
+*.mp3
+*.m4a
+
+# Local secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+session.json
+
+# Editor & agent metadata
+.antigravity/
 .vscode/
 .idea/
+.DS_Store

@@ -1,0 +1,50 @@
+# Regular Programs for Vividh Bharati Kannada / Bengaluru (VB_Kannada)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: VB_Kannada
+
+programs:
+  - time: "07:15"
+    title:
+      kn: "ಶುಭೋದಯ ಕರ್ನಾಟಕ"
+      en: "Shubhodaya Karnataka"
+  - time: ["10:02", "17:02"]
+    title:
+      kn: "ಹೊನ್ನ ತೇರು"
+      en: "Honna Theru"
+  - time: "11:02"
+    title:
+      kn: "ಭಾವನವನವೀನ"
+      en: "Bhavanavanaveena"
+  - time: "11:30"
+    title:
+      kn: "ಕಲಾ ಭಾರತಿ"
+      en: "Kala Bharati"
+  - time: "12:05"
+    title:
+      kn: "ಕರೆಗೊಂದು ಹಾಡು"
+      en: "Karegondu Haadu"
+  - time: "14:40"
+    title:
+      kn: "ಚಿತ್ರತಾನ"
+      en: "Chitratana"
+  - time: "16:00"
+    title:
+      kn: "ಇಂದ್ರಧನುಷ್"
+      en: "Indradhanush"
+  - time: "18:02"
+    title:
+      kn: "ಹ್ಯಾಪಿ ಜರ್ನಿ ಹಾಡಿನ ಸವಾರಿ"
+      en: "Happy Journey Haadina Savari"
+  - time: "22:02"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+    title:
+      kn: "ಪ್ರೇಮನಿನಾದ"
+      en: "Premaninada"

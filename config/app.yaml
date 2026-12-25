@@ -1,0 +1,18 @@
+# Taranga Runtime & Extractor Configuration
+#
+# Precedence for server/paths: CLI flags > TARANGA_* env vars > config/app.yaml > built-in defaults.
+# schedule_extractor settings are read live without restarting the server.
+
+server:
+  host: 0.0.0.0
+  port: 8069
+
+paths:
+  # Relative paths resolve against the project root.
+  # Override via TARANGA_WEB_DIR, TARANGA_ARCHIVE_DIR, TARANGA_TRANSCRIPTS_DIR, TARANGA_DB_PATH, TARANGA_STATE_DIR,
+  # or `python -m app.cli serve --web-dir ... --archive-dir ... --transcripts-dir ...`.
+  web_dir: ./web
+  archive_dir: /home/sptr/code/scraper/fm_archive/
+  transcripts_dir: /home/sptr/code/scraper/transcripts/
+  db_path: ./web/tags.db
+  state_dir: ./web/state

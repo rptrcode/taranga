@@ -1,0 +1,65 @@
+# Regular Programs for AIR Mangaluru (AIR_Mangaluru)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: AIR_Mangaluru
+
+programs:
+  - time: "06:30"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:35"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "06:45"
+    title:
+      kn: "ಕೆಎಂಸಿ ರೇಡಿಯೋ ಡಾಕ್ಟರ್"
+      en: "KMC Radio Doctor"
+  - time: "06:55"
+    title:
+      kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Sanskrit News"
+  - time: "07:05"
+    title:
+      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
+      en: "Pradesha Samachara"
+  - time: "07:35"
+    title:
+      kn: "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
+      en: "Kannada News"
+  - time: "07:45"
+    title:
+      kn: "ರಾಗರಂಜನಿ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Raga Ranjani Kannada Film Songs"
+  - time: "11:30"
+    title:
+      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Carnatic Classical Music"
+  - time: "12:35"
+    title:
+      kn: "ಆರೋಗ್ಯ ಸಂಚಿಕೆ"
+      en: "Arogya Sanchike"
+  - time: "13:00"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "13:30"
+    title:
+      kn: "ಸಂಯೋಜಿತ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "14:15"
+    title:
+      kn: "ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Hindi Film Songs"
+  - time: "17:00"
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"

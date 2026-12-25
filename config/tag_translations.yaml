@@ -1,0 +1,92 @@
+# Taranga Tag Display Translations (Kannada / English)
+#
+# Read live by GET /api/program-catalog (mtime-cached, no restart required).
+# Keys are canonical tag names (matched case-insensitively).
+# In Kannada view (kn), only tags with a `kn` label (or Kannada-script tags) are shown.
+# In English view (en), only tags with an `en` label (or Latin-script tags) are shown.
+
+tags:
+  Bhakti:
+    kn: ಭಕ್ತಿ
+    en: Bhakti
+  Devotional:
+    kn: ಭಕ್ತಿಗೀತೆ
+    en: Devotional
+  Chintana:
+    kn: ಚಿಂತನ
+    en: Chintana
+  News:
+    kn: ವಾರ್ತೆ
+    en: News
+  Music:
+    kn: ಸಂಗೀತ
+    en: Music
+  Classical:
+    kn: ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ
+    en: Classical
+  Carnatic:
+    kn: ಕರ್ನಾಟಕ ಸಂಗೀತ
+    en: Carnatic
+  Hindustani:
+    kn: ಹಿಂದೂಸ್ತಾನಿ ಸಂಗೀತ
+    en: Hindustani
+  Film Songs:
+    kn: ಚಿತ್ರಗೀತೆ
+    en: Film Songs
+  Light Music:
+    kn: ಭಾವಗೀತೆ
+    en: Light Music
+  Folk:
+    kn: ಜಾನಪದ
+    en: Folk
+  Krishi:
+    kn: ಕೃಷಿ
+    en: Krishi
+  Agriculture:
+    kn: ಕೃಷಿ
+    en: Agriculture
+  Youth:
+    kn: ಯುವವಾಣಿ
+    en: Youth
+  Education:
+    kn: ಶಿಕ್ಷಣ
+    en: Education
+  Children:
+    kn: ಮಕ್ಕಳ ಕಾರ್ಯಕ್ರಮ
+    en: Children
+  Literature:
+    kn: ಸಾಹಿತ್ಯ
+    en: Literature
+  Drama:
+    kn: ನಾಟಕ
+    en: Drama
+  Story:
+    kn: ಕಥೆ
+    en: Story
+  Health:
+    kn: ಆರೋಗ್ಯ
+    en: Health
+  Women:
+    kn: ಮಹಿಳಾ
+    en: Women
+  Family:
+    kn: ಕುಟುಂಬ
+    en: Family
+  Morning:
+    kn: ಬೆಳಗಿನ ಕಾರ್ಯಕ್ರಮ
+    en: Morning
+  Evening:
+    kn: ಸಂಜೆಯ ಕಾರ್ಯಕ್ರಮ
+    en: Evening
+  Sports:
+    kn: ಕ್ರೀಡೆ
+    en: Sports
+  Science:
+    kn: ವಿಜ್ಞಾನ
+    en: Science
+  Talk:
+    kn: ಮಾತುಕತೆ
+    en: Talk
+  Interview:
+    kn: ಸಂದರ್ಶನ
+    en: Interview

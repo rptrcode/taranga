@@ -1,0 +1,202 @@
+# Taranga UI Localization Strings (Kannada / English)
+#
+# Read live by GET /api/program-catalog (mtime-cached, no server restart required).
+# Keys map to `data-i18n*` attributes in templates/base.html and dynamic settings labels.
+
+kn:
+  brand_title: ತರಂಗ
+  stations: ನಿಲ್ದಾಣಗಳು
+  select_station: ನಿಲ್ದಾಣ ಆಯ್ಕೆಮಾಡಿ
+  select_date: ದಿನಾಂಕ ಆಯ್ಕೆಮಾಡಿ
+  date: ದಿನಾಂಕ
+  select_time: ಸಮಯ ಆಯ್ಕೆಮಾಡಿ
+  all_times: ಎಲ್ಲಾ ಸಮಯ
+  time_morning: ಬೆಳಿಗ್ಗೆ
+  time_afternoon: ಮಧ್ಯಾಹ್ನ
+  time_evening: ಸಂಜೆ
+  time_night: ರಾತ್ರಿ
+  time_slots: ಲಭ್ಯವಿರುವ ಸಮಯಗಳು
+  custom_range: ಕಸ್ಟಮ್ ಸಮಯದ ಅವಧಿ
+  no_time_slots: ಈ ನಿಲ್ದಾಣಕ್ಕೆ ಸಮಯದ ವಿವರಗಳು ಲಭ್ಯವಿಲ್ಲ.
+  invalid_time_range: ಆರಂಭದ ಸಮಯವು ಅಂತ್ಯದ ಸಮಯಕ್ಕಿಂತ ಮೊದಲೇ ಇರಬೇಕು.
+  favorites: ಮೆಚ್ಚಿನವು
+  personal_favorites: ವೈಯಕ್ತಿಕ ಮೆಚ್ಚಿನವು
+  regulars: ನಿಯಮಿತ
+  regular_programs: ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು
+  tags: ಟ್ಯಾಗ್‌ಗಳು
+  topic_tags: ವಿಷಯ ಟ್ಯಾಗ್‌ಗಳು
+  live: ನೇರ
+  close: ಮುಚ್ಚಿ
+  cancel: ರದ್ದು
+  save: ಉಳಿಸಿ
+  apply: ಅನ್ವಯಿಸಿ
+  all_stations: ಎಲ್ಲಾ ನಿಲ್ದಾಣಗಳು
+  search_placeholder: ಕಾರ್ಯಕ್ರಮಗಳನ್ನು ಹುಡುಕಿ…
+  import_shared: ಹಂಚಿದವುಗಳನ್ನು ಆಮದು ಮಾಡಿ
+  controls: ನಿಯಂತ್ರಣಗಳು
+  admin: ನಿರ್ವಾಹಕ
+  admin_sign_in: ನಿರ್ವಾಹಕ ಲಾಗಿನ್
+  sign_in: ಲಾಗಿನ್
+  password: ಪಾಸ್‌ವರ್ಡ್
+  now_playing: ಈಗ ಪ್ರಸಾರ
+  transcripts: ಲಿಪ್ಯಂತರಗಳು
+  schedule_transcripts: ಕಾರ್ಯಕ್ರಮ ಲಿಪ್ಯಂತರಗಳು
+  install_app: ಆ್ಯಪ್ ಸ್ಥಾಪಿಸಿ
+  offline_notice: ಆಫ್‌ಲೈನ್ ಮೋಡ್ — ನೆಟ್‌ವರ್ಕ್ ಸಂಪರ್ಕವಿಲ್ಲ.
+  stop: ನಿಲ್ಲಿಸಿ
+  pause: ವಿರಾಮ
+  resume: ಮುಂದುವರಿಸಿ
+  theme_label: ಥೀಮ್
+  color_label: ಬಣ್ಣ
+  style_label: ಶೈಲಿ
+  height_label: ಎತ್ತರ
+  language_label: ಭಾಷೆ
+  language_kn: ಕನ್ನಡ
+  language_en: English
+  theme_light: ಬೆಳಕು
+  theme_dark: ಕತ್ತಲು
+  theme_system: ಸಿಸ್ಟಮ್
+  height_compact: ಕಾಂಪ್ಯಾಕ್ಟ್
+  height_medium: "+20%"
+  height_tall: "+40%"
+  style_classic: ಕ್ಲಾಸಿಕ್
+  style_vibrant: ವೈಬ್ರಂಟ್
+  style_editorial: ಸಂಪಾದಕೀಯ
+  style_minimal: ಸರಳ
+  style_retro: ರೆಟ್ರೊ
+  style_vivid: ವಿವಿಡ್
+  style_aurora: ಅರೋರಾ
+  style_pastel: ಪ್ಯಾಸ್ಟೆಲ್
+  back_to_regulars: ← ಎಲ್ಲಾ ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು
+  episodes_label: ಕಂತುಗಳು
+  no_episodes: ಈ ಕಾರ್ಯಕ್ರಮದ ಕಂತುಗಳು ಲಭ್ಯವಿಲ್ಲ.
+  no_recording_present: ರೆಕಾರ್ಡಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ
+  live_no_schedule: ಈ ಸಮಯದಲ್ಲಿ ಕಾರ್ಯಕ್ರಮ ಪಟ್ಟಿ ಲಭ್ಯವಿಲ್ಲ
+  no_schedule_available: ಈ ಸಮಯದಲ್ಲಿ ಕಾರ್ಯಕ್ರಮ ಪಟ್ಟಿ ಲಭ್ಯವಿಲ್ಲ
+  no_recorded_schedules: ರೆಕಾರ್ಡ್ ಮಾಡಿದ ಕಾರ್ಯಕ್ರಮಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.
+  no_programs_found: ಯಾವುದೇ ಕಾರ್ಯಕ್ರಮಗಳು ಕಂಡುಬಂದಿಲ್ಲ.
+  card_text_more: ಹೆಚ್ಚು
+  card_text_less: ಕಡಿಮೆ
+  username_title: ತರಂಗಕ್ಕೆ ಸ್ವಾಗತ
+  username_prompt: ಮುಂದುವರಿಯಲು ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.
+  username_label: ನಿಮ್ಮ ಹೆಸರು
+  username_placeholder: ಉದಾ. ರಮೇಶ್
+  username_continue: ಮುಂದುವರಿಸಿ
+  username_required: ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.
+  share_link: ಲಿಂಕ್ ಹಂಚಿಕೊಳ್ಳಿ
+  link_copied: ಲಿಂಕ್ ನಕಲಿಸಲಾಗಿದೆ
+  playback_speed: ವೇಗ
+  autoplay_next: ಮುಂದಿನದು ಸ್ವಯಂ
+  autoplay_on: ಸ್ವಯಂ ಮುಂದುವರಿಕೆ ಆನ್
+  autoplay_off: ಸ್ವಯಂ ಮುಂದುವರಿಕೆ ಆಫ್
+  shortcuts_title: ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
+  shortcuts_btn: ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
+  on_now: ಈಗ ಪ್ರಸಾರ
+  on_now_title: ಎಲ್ಲಾ ನಿಲ್ದಾಣಗಳಲ್ಲಿ ಈಗ ಪ್ರಸಾರ
+  listen_live: ನೇರ ಕೇಳಿ
+  open_schedule: ಪಟ್ಟಿ ನೋಡಿ
+  up_next: ಮುಂದಿನದು
+  refresh: ರಿಫ್ರೆಶ್
+  recent: ಇತ್ತೀಚಿನವು
+  recently_played: ಇತ್ತೀಚೆಗೆ ಕೇಳಿದವು
+  clear_history: ಇತಿಹಾಸ ಅಳಿಸಿ
+  no_recent_history: ಇತ್ತೀಚೆಗೆ ಕೇಳಿದ ಕಾರ್ಯಕ್ರಮಗಳು ಇನ್ನೂ ಇಲ್ಲ.
+
+en:
+  brand_title: Taranga
+  stations: Stations
+  select_station: Select Station
+  select_date: Select Date
+  date: Date
+  select_time: Select Time
+  all_times: All times
+  time_morning: Morning
+  time_afternoon: Afternoon
+  time_evening: Evening
+  time_night: Night
+  time_slots: Available Times
+  custom_range: Custom Range
+  no_time_slots: No time slots available for this station yet.
+  invalid_time_range: Start time must be earlier than end time.
+  favorites: Favorites
+  personal_favorites: Personal Favorites
+  regulars: Regulars
+  regular_programs: Regular Programs
+  tags: Tags
+  topic_tags: Topic Tags
+  live: Live
+  close: Close
+  cancel: Cancel
+  save: Save
+  apply: Apply
+  all_stations: All stations
+  search_placeholder: Search programs…
+  import_shared: Import shared
+  controls: Controls
+  admin: Admin
+  admin_sign_in: Admin Sign In
+  sign_in: Sign In
+  password: Password
+  now_playing: Now Playing
+  transcripts: Transcripts
+  schedule_transcripts: Schedule Transcripts
+  install_app: Install App
+  offline_notice: You are offline — reconnect to stream or refresh schedules.
+  stop: Stop
+  pause: Pause
+  resume: Resume
+  theme_label: Theme
+  color_label: Color
+  style_label: Style
+  height_label: Height
+  language_label: Language
+  language_kn: ಕನ್ನಡ
+  language_en: English
+  theme_light: Light
+  theme_dark: Dark
+  theme_system: System
+  height_compact: Compact
+  height_medium: "+20%"
+  height_tall: "+40%"
+  style_classic: Classic
+  style_vibrant: Vibrant
+  style_editorial: Editorial
+  style_minimal: Minimal
+  style_retro: Retro
+  style_vivid: Vivid
+  style_aurora: Aurora
+  style_pastel: Pastel
+  back_to_regulars: ← All Regular Programs
+  episodes_label: Episodes
+  no_episodes: No airings found for this show.
+  no_recording_present: No recording present
+  live_no_schedule: No schedule available at this point
+  no_schedule_available: No schedule available at this point
+  no_recorded_schedules: No recorded schedules available yet.
+  no_programs_found: No programs found.
+  card_text_more: More
+  card_text_less: Less
+  username_title: Welcome to Taranga
+  username_prompt: Please enter your name to continue.
+  username_label: Your name
+  username_placeholder: e.g. Ramesh
+  username_continue: Continue
+  username_required: Please enter a valid name.
+  share_link: Share link
+  link_copied: Link copied
+  playback_speed: Speed
+  autoplay_next: Auto-play next
+  autoplay_on: Catch-up auto-play ON
+  autoplay_off: Catch-up auto-play OFF
+  shortcuts_title: Keyboard Shortcuts
+  shortcuts_btn: Shortcuts
+  on_now: On Now
+  on_now_title: What's On Now Across Stations
+  listen_live: Listen Live
+  open_schedule: Schedule
+  up_next: Up next
+  refresh: Refresh
+  recent: Recent
+  recently_played: Recently Played
+  clear_history: Clear history
+  no_recent_history: No recently played programs yet.

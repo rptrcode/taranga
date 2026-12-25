@@ -1,0 +1,113 @@
+"""Terminal presentation helpers for the schedules CLI module."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import click
+
+
+def render_json(payload: Any) -> None:
+    click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def render_stations(payload: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(payload)
+        return
+    stations = payload.get("stations") or []
+    for st in stations:
+        click.echo(f"{st.get('id')} | {st.get('name') or ''} | {st.get('name_kn') or ''}")
+
+
+def render_schedule(
+    payload: dict[str, Any],
+    *,
+    date_filter: str | None = None,
+    as_json: bool = False,
+) -> None:
+    if as_json:
+        render_json(payload)
+        return
+    days = payload.get("days") or payload.get("schedule") or {}
+    dates = [date_filter] if date_filter else sorted(days.keys(), reverse=True)[:1]
+    for day in dates:
+        entry = days.get(day)
+        slots = entry.get("slots", []) if isinstance(entry, dict) else (entry or [])
+        click.echo(f"=== {day} ({len(slots)} slots) ===")
+        for slot in slots:
+            prog = slot.get("program")
+            title = prog.get("kn") or prog.get("en") or "" if isinstance(prog, dict) else str(prog or "")
+            click.echo(f"  {slot.get('time', '')}  {title}")
+
+
+def render_catalog(payload: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(payload)
+        return
+    stations = payload.get("stations") or {}
+    headings = payload.get("headings") or []
+    common = payload.get("common_program_headings") or {}
+    click.echo(
+        f"Stations: {len(stations)} | Headings: {len(headings)} | Common headings: {len(common)}"
+    )
+
+
+def render_transcripts(payload: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(payload)
+        return
+    items = payload.get("transcripts") or []
+    for item in items:
+        variants = ", ".join(sorted((item.get("variants") or {}).keys()))
+        click.echo(f"{item.get('date') or 'unknown'} | {item.get('station_id')} | {item.get('name')} [{variants}]")
+
+
+def render_transcript_text(payload: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(payload)
+        return
+    click.echo(payload.get("text", ""))
+
+
+def render_search_results(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    results = data.get("results") or []
+    click.echo(f"Search {data.get('query', '')!r}: {len(results)} match(es)")
+    for hit in results:
+        title = hit.get("kn") or hit.get("en") or ""
+        en_part = f" | {hit['en']}" if hit.get("en") and hit.get("en") != title else ""
+        rec = f" [{len(hit.get('archive_files') or [])} audio]" if hit.get("archive_files") else ""
+        click.echo(f"  {hit['date']} {hit['time']}  {hit['station_id']:<14}  {title}{en_part}{rec}")
+
+
+def render_deep_link(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(data)
+        return
+    click.echo(data.get("url", ""))
+    meta_parts = [data.get("station_id"), data.get("date"), data.get("time"), data.get("title")]
+    summary = " · ".join(str(p) for p in meta_parts if p)
+    if summary:
+        click.echo(summary)
+
+
+def render_on_now(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(data)
+        return
+    click.echo(f"=== What's On Now ({data.get('date', '')} {data.get('time', '')} IST) ===")
+    for st in data.get("stations") or []:
+        cur = st.get("current") or {}
+        nxt = st.get("next") or {}
+        live_tag = " [LIVE]" if st.get("has_live_stream") else ""
+        cur_title = cur.get("kn") or cur.get("en") or "(no schedule)"
+        cur_time = cur.get("time") or "--:--"
+        nxt_part = ""
+        if nxt:
+            nxt_title = nxt.get("kn") or nxt.get("en") or ""
+            nxt_part = f"  | Next {nxt.get('time', '')}: {nxt_title}"
+        click.echo(f"  {st.get('station_id', ''):<16}{live_tag:<7}  {cur_time}  {cur_title}{nxt_part}")

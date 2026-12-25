@@ -1,0 +1,50 @@
+# Regular Programs for FM Chitradurga (FM_Chitradurga)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: FM_Chitradurga
+
+programs:
+  - time: "06:10"
+    title:
+      kn: "ನಮನ ಭಕ್ತಿ ಗೀತೆಗಳು"
+      en: "Namana Devotional Songs"
+  - time: "06:30"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:45"
+    title:
+      kn: "ರೈತರಿಗೆ ಸಲಹೆ"
+      en: "Advice for Farmers"
+  - time: "07:45"
+    title:
+      kn: "ಆರೋಗ್ಯ ಸಂಜೀವಿನಿ"
+      en: "Arogya Sanjeevini"
+  - time: "11:00"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+    title:
+      kn: "ಜನಪದ ಗೀತೆಗಳು"
+      en: "Folk Songs"
+  - time: "12:05"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+  - time: "13:00"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "17:00"
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "17:25"
+    title:
+      kn: "ಸುದ್ದಿ ಮಾರ್ದನಿ ಸ್ಥಳೀಯ ಸುದ್ದಿಗಳು"
+      en: "Local News"

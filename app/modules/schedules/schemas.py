@@ -1,0 +1,93 @@
+"""Pydantic v2 response schemas for the schedules module."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ProgramCatalogResponse(BaseModel):
+    """Response payload for GET /api/program-catalog."""
+
+    stations: dict[str, dict[str, list[dict[str, Any]]]] = Field(default_factory=dict)
+    headings: list[dict[str, str]] = Field(default_factory=list)
+    common_program_headings: dict[str, list[str]] = Field(default_factory=dict)
+    extra_english_headings: list[str] = Field(default_factory=list)
+    carousel_topics: list[dict[str, Any]] = Field(default_factory=list)
+    tag_translations: dict[str, dict[str, str]] = Field(default_factory=dict)
+    ui_strings: dict[str, dict[str, str]] = Field(default_factory=dict)
+    max_heading_chars: int = 50
+
+
+class TranscriptBulletinResponse(BaseModel):
+    """Single bulletin entry with available transcript variants."""
+
+    station_id: str
+    date: str | None = None
+    name: str
+    variants: dict[str, str] = Field(default_factory=dict)
+
+
+class TranscriptListResponse(BaseModel):
+    """Response payload for GET /api/schedule-transcripts."""
+
+    transcripts: list[TranscriptBulletinResponse] = Field(default_factory=list)
+
+
+class TranscriptTextResponse(BaseModel):
+    """Response payload for GET /api/schedule-transcript."""
+
+    text: str
+
+
+class ScheduleSearchHitResponse(BaseModel):
+    """Single cross-date/cross-station schedule search match."""
+
+    station_id: str
+    station_name: str
+    station_name_kn: str
+    date: str
+    time: str
+    kn: str = ""
+    en: str = ""
+    rom: str = ""
+    configured_program_tag: str = ""
+    archive_files: list[str] = Field(default_factory=list)
+
+
+class ScheduleSearchResponse(BaseModel):
+    """Response payload for GET /api/schedules/search."""
+
+    query: str
+    total: int
+    results: list[ScheduleSearchHitResponse] = Field(default_factory=list)
+
+
+class OnNowSlotResponse(BaseModel):
+    """Current or upcoming broadcast slot summary for a station."""
+
+    time: str
+    kn: str = ""
+    en: str = ""
+    rom: str = ""
+
+
+class OnNowStationResponse(BaseModel):
+    """Single station entry in GET /api/schedules/on-now."""
+
+    station_id: str
+    name: str
+    name_kn: str
+    icon_svg: str = ""
+    has_live_stream: bool = False
+    current: OnNowSlotResponse | None = None
+    next: OnNowSlotResponse | None = None
+
+
+class OnNowResponse(BaseModel):
+    """Response payload for GET /api/schedules/on-now."""
+
+    date: str
+    time: str
+    stations: list[OnNowStationResponse] = Field(default_factory=list)

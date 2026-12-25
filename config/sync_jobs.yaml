@@ -1,0 +1,86 @@
+# Taranga Sync Jobs, Colab Quota & Smart 30-Min Same-Day Live Sync Configuration
+# Read live (mtime-cached) without restarting the server.
+# Never store credentials, tokens, or secrets in this file.
+
+# Directory for background job logs (job_<id>.log) and console logs (cli_*.log).
+# Always kept inside taranga-rewrite so legacy directories remain strictly read-only.
+logs_dir: ./web/logs
+
+# Sync & console log rotation and secret redaction (read live without restart).
+log_retention:
+  max_age_days: 14          # prune job_*.log / cli_*.log older than N days (0 disables age limit)
+  max_job_logs: 40          # keep at most N newest job_*.log files
+  max_console_logs: 20      # keep at most N newest cli_*.log files
+  auto_prune_on_launch: true  # automatically prune old logs when a sync job launches
+  redact_secrets: true      # scrub tokens, passwords & private URLs from streamed/tailed logs
+
+# Directory scanned for pending WAV files awaiting Colab transcription.
+pending_wavs_dir: ./web/pending_wavs
+
+# Display label for the OCI host shown on the System Status card.
+remote_pull:
+  ssh_host: colorcode-vm
+
+# Colab GPU defaults & quota probe settings.
+colab:
+  default_gpu: L4
+  supported_gpus:
+    - T4
+    - L4
+    - A100
+  usage_ttl_seconds: 30
+  usage_command:
+    - colab
+    - usage
+
+# Background sync runner settings (wired to Step 11 `app.pipeline` CLI).
+runner:
+  command:
+    - python
+    - -m
+    - app.pipeline
+    - sync
+  default_stages:
+    - pull
+    - prep
+    - colab
+    - extract
+
+# Recurring schedule background loop poll interval (seconds).
+scheduler:
+  poll_interval_seconds: 15
+
+# Default preset for smart 1-hour same-day live sync (Today files + schedule).
+# - Batches all stations together every 60m (07:00-23:00).
+# - Skips any OCI file captured/modified within the last 60 minutes.
+# - Copies only files missing at destination; NEVER deletes OCI source files (next day's daily job removes them).
+# - Skips `prep` & `colab` unless newly pulled files overlap a station's bulletin time window.
+today_live_sync:
+  name: "Today Live Sync (1h Smart Batch)"
+  cadence: interval
+  window_start_hhmm: "07:00"
+  window_end_hhmm: "23:00"
+  interval_minutes: 60
+  rotate_stations: false
+  today_min_age_min: 60
+  keep_remote: true
+  skip_existing: true
+  colab_only_on_bulletin_overlap: true
+  apply: true
+  stages:
+    - pull
+    - prep
+    - colab
+    - extract
+  stations:
+    - AIR_Mysuru
+    - AIR_Mangaluru
+    - AIR_Dharwad
+    - VB_Kannada
+    - FM_Chitradurga
+    - FM_Hassan
+    - AIR_Bijapur
+    - FM_Amrutvarshini
+    - AIR_Hospet
+    - AIR_Raichur
+    - AIR_Bhadravati

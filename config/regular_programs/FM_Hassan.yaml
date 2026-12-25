@@ -1,0 +1,57 @@
+# Regular Programs for FM Hassan (FM_Hassan)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: FM_Hassan
+
+programs:
+  - time: "06:30"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:45"
+    title:
+      kn: "ರೈತರಿಗೆ ಸಲಹೆ"
+      en: "Advice for Farmers"
+  - time: "11:30"
+    days: [Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+    title:
+      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Classical Music"
+  - time: "12:05"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+  - time: "13:00"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "14:40"
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "17:00"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Sunday]
+    title:
+      kn: "ನಿಮ್ಮ ಸಂದೇಶ ಮೇಲೆ ಸಂಗೀತ"
+      en: "Nimma Sandesha Film Songs"
+  - time: "21:15"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+    title:
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Delhi Spotlight"
+  - time: "22:00"
+    title:
+      kn: "ಮಧುರ ಆಲಾಪ"
+      en: "Madhura Aalapa"
+  - time: "22:30"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday]
+    title:
+      kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Mumbai Vividh Bharati"

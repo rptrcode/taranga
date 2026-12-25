@@ -1,0 +1,235 @@
+"""Click CLI for Taranga data pipeline stages (`sync`, `pull`, `prep`, `extract`, `build-glossary`, `learn-slots`, `completion`)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import click
+import yaml
+
+from app.core.config import AppConfig
+from app.core.exceptions import TarangaError
+from app.modules.pipeline import (
+    ColabCliStageRunner,
+    FfmpegAudioTranscoder,
+    PipelineService,
+    RsyncSshTransfer,
+    YamlOciConfigProvider,
+    YamlPipelineConfigProvider,
+)
+
+
+def _build_service(*, verbose: bool = False, emit_to_stderr: bool = False) -> PipelineService:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    app_cfg = AppConfig.from_env()
+    cfg_provider = YamlPipelineConfigProvider(app_cfg.pipeline_config_path)
+    oci_cfg_provider = YamlOciConfigProvider(app_cfg.oci_config_path)
+    emit_fn = lambda msg: click.echo(msg, err=emit_to_stderr)
+    return PipelineService(
+        config_provider=cfg_provider,
+        transfer=RsyncSshTransfer(emit=emit_fn),
+        transcoder=FfmpegAudioTranscoder(),
+        colab_runner=ColabCliStageRunner(
+            oci_config_provider=oci_cfg_provider,
+            station_config_path=app_cfg.station_config_path,
+            program_headings_path=app_cfg.program_headings_path,
+            pipeline_config_path=app_cfg.pipeline_config_path,
+            regular_programs_dir=app_cfg.regular_programs_dir,
+            glossary_cache_path=app_cfg.state_dir / "glossary_cache.json",
+            emit=emit_fn,
+        ),
+        archive_dir=app_cfg.archive_dir,
+        transcripts_dir=app_cfg.transcripts_dir,
+        web_dir=app_cfg.web_dir,
+        station_config_path=app_cfg.station_config_path,
+        program_headings_path=app_cfg.program_headings_path,
+        regular_programs_dir=app_cfg.regular_programs_dir,
+        emit=emit_fn,
+    )
+
+
+@click.group(name="taranga-pipeline", help="Taranga local/OCI data pipeline CLI.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output JSON.")
+@click.option("-v", "--verbose", is_flag=True, default=False, help="Enable debug logging.")
+@click.pass_context
+def pipeline_cli(ctx: click.Context, as_json: bool, verbose: bool) -> None:
+    ctx.obj = {"as_json": as_json, "verbose": verbose}
+
+
+@pipeline_cli.command("sync")
+@click.option("--stages", default="pull,prep,colab,extract", help="Comma-separated stages.")
+@click.option("--apply", "apply_flag", is_flag=True, default=False, help="Execute changes (default: dry-run).")
+@click.option("--date-mode", type=click.Choice(["all", "last_days", "custom", "today"]), default="all")
+@click.option("--last-days", default=2, type=int)
+@click.option("--date", "dates", multiple=True, help="Custom DDMMYY date(s).")
+@click.option("--station", "stations", multiple=True, help="Filter to specific station ID(s).")
+@click.option("--gpu", default=None)
+@click.option("--allow-t4-fallback", is_flag=True, default=False)
+@click.option("--batch-days", default=None, type=int)
+@click.option("--force", is_flag=True, default=False)
+@click.option("--recheck-archive", is_flag=True, default=False)
+@click.option("--keep-remote", is_flag=True, default=False)
+@click.option("--skip-existing", is_flag=True, default=False)
+@click.option("--include-today", is_flag=True, default=False)
+@click.option("--today-min-age", "today_min_age_min", default=None, type=int)
+@click.option("--colab-only-on-bulletin-overlap", is_flag=True, default=False)
+@click.option("--keep-wav", is_flag=True, default=False)
+@click.option("-v", "--verbose", "cmd_verbose", is_flag=True, default=False)
+@click.pass_obj
+def sync_cmd(
+    obj: dict[str, Any],
+    stages: str,
+    apply_flag: bool,
+    date_mode: str,
+    last_days: int,
+    dates: tuple[str, ...],
+    stations: tuple[str, ...],
+    gpu: str | None,
+    allow_t4_fallback: bool,
+    batch_days: int | None,
+    force: bool,
+    recheck_archive: bool,
+    keep_remote: bool,
+    skip_existing: bool,
+    include_today: bool,
+    today_min_age_min: int | None,
+    colab_only_on_bulletin_overlap: bool,
+    keep_wav: bool,
+    cmd_verbose: bool,
+) -> None:
+    """Run selected pipeline stages with smart bulletin-overlap gating for Colab."""
+    _ = recheck_archive
+    svc = _build_service(verbose=obj["verbose"] or cmd_verbose, emit_to_stderr=bool(obj["as_json"]))
+    try:
+        res = svc.run_sync(
+            stages=[s.strip() for s in stages.split(",") if s.strip()],
+            date_mode=date_mode,
+            dates=list(dates),
+            last_days=last_days,
+            stations=list(stations),
+            gpu=gpu,
+            allow_t4_fallback=True if allow_t4_fallback else None,
+            batch_days=batch_days,
+            keep_wav=True if keep_wav else None,
+            force=force,
+            apply=apply_flag,
+            keep_remote=keep_remote,
+            skip_existing=skip_existing,
+            include_today=include_today,
+            today_min_age_min=today_min_age_min,
+            colab_only_on_bulletin_overlap=colab_only_on_bulletin_overlap,
+        )
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
+    if obj["as_json"]:
+        click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"Sync finished. Executed={res.stages_executed} Skipped={res.stages_skipped}")
+
+
+@pipeline_cli.command("pull")
+@click.option("--apply", "apply_flag", is_flag=True, default=False)
+@click.option("--date-mode", type=click.Choice(["all", "last_days", "custom", "today"]), default="all")
+@click.option("--last-days", default=2, type=int)
+@click.option("--date", "dates", multiple=True)
+@click.option("--station", "stations", multiple=True)
+@click.option("--keep-remote", is_flag=True, default=False)
+@click.option("--skip-existing", is_flag=True, default=False)
+@click.option("--include-today", is_flag=True, default=False)
+@click.option("--today-min-age", "today_min_age_min", default=None, type=int)
+@click.pass_obj
+def pull_cmd(
+    obj: dict[str, Any],
+    apply_flag: bool,
+    date_mode: str,
+    last_days: int,
+    dates: tuple[str, ...],
+    stations: tuple[str, ...],
+    keep_remote: bool,
+    skip_existing: bool,
+    include_today: bool,
+    today_min_age_min: int | None,
+) -> None:
+    """Pull archive recordings from OCI."""
+    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    try:
+        res = svc.run_pull(
+            date_mode=date_mode,
+            dates=list(dates),
+            last_days=last_days,
+            stations=list(stations),
+            apply=apply_flag,
+            keep_remote=keep_remote,
+            skip_existing=skip_existing,
+            include_today=include_today,
+            today_min_age_min=today_min_age_min,
+        )
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
+    click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("prep")
+@click.option("--apply", "apply_flag", is_flag=True, default=False)
+@click.pass_obj
+def prep_cmd(obj: dict[str, Any], apply_flag: bool) -> None:
+    """Prepare 16kHz mono WAVs for bulletin-overlapping archive files."""
+    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    res = svc.run_prep(apply=apply_flag)
+    click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("extract")
+@click.option("--apply", "apply_flag", is_flag=True, default=False)
+@click.option("--station", "stations", multiple=True)
+@click.pass_obj
+def extract_cmd(obj: dict[str, Any], apply_flag: bool, stations: tuple[str, ...]) -> None:
+    """Extract `web/data/*.json` schedules from transcripts + archive files + YAML configs."""
+    svc = _build_service(verbose=obj["verbose"])
+    try:
+        res = svc.run_extract(stations=list(stations), apply=apply_flag)
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
+    click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("build-glossary")
+@click.option("--out", "out_path", default=None, type=click.Path(path_type=Path), help="Optional YAML output file.")
+@click.pass_obj
+def build_glossary_cmd(obj: dict[str, Any], out_path: Path | None) -> None:
+    """Build canonical Kannada/English heading glossary from YAML configs."""
+    svc = _build_service(verbose=obj["verbose"])
+    glossary = svc.run_build_glossary()
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(yaml.safe_dump(glossary, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    click.echo(json.dumps(glossary, ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("learn-slots")
+@click.option("--min-days", default=3, type=int, help="Minimum days a slot must appear.")
+@click.pass_obj
+def learn_slots_cmd(obj: dict[str, Any], min_days: int) -> None:
+    """Discover recurring time slots from extracted `web/data/*.json` files."""
+    svc = _build_service(verbose=obj["verbose"])
+    learned = svc.run_learn_slots(min_days=min_days)
+    click.echo(json.dumps(learned, ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("completion")
+@click.argument("shell", type=click.Choice(["bash", "zsh", "fish"]), default="bash")
+def completion_cmd(shell: str) -> None:
+    """Print shell completion activation snippet for `taranga-pipeline`."""
+    env_var = "_TARANGA_PIPELINE_COMPLETE"
+    snippets = {
+        "bash": f'eval "$({env_var}=bash_source python -m app.pipeline)"',
+        "zsh": f'eval "$({env_var}=zsh_source python -m app.pipeline)"',
+        "fish": f"eval (env {env_var}=fish_source python -m app.pipeline)",
+    }
+    click.echo(snippets[shell])

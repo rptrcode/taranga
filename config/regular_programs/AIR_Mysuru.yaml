@@ -1,0 +1,82 @@
+# Regular Programs for AIR Mysuru (AIR_Mysuru)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: AIR_Mysuru
+
+programs:
+  - time: "06:00"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "06:30"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:55"
+    title:
+      kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Sanskrit News"
+  - time: ["07:05", "12:00", "14:30", "18:40"]  # 10 mins (12:00 is 5 mins)
+    title:
+      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
+      en: "Pradesha Samachara"
+  - time: ["07:35", "13:10", "19:35"]  # 10 mins each
+    title:
+      kn: "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
+      en: "Kannada News"
+  - time: ["08:00", "14:15", "20:45"]  # 08:00/20:45: 15 mins, 14:15: 10-15 mins
+    title:
+      kn: "ಹಿಂದಿ ಸಮಾಚಾರ"
+      en: "Hindi News"
+  - time: ["08:15", "14:00", "21:00", "23:05"]  # 08:15/21:00: 15 mins, 14:00: 10-15 mins, 23:05: 5 mins
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+  - time: "12:35"
+    title:
+      kn: "ಭಕ್ತಿ ಗೀತೆಗಳು"
+      en: "Devotional Songs"
+  - time: "13:00"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "13:20"
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
+  - time: "13:30"
+    title:
+      kn: "ಶ್ರೋತೃಗಳ ಮೆಚ್ಚಿನ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Listener Request Film Songs"
+  - time: "15:30"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Sunday]
+    title:
+      kn: "ಉಮಂಗ್"
+      en: "Umang"
+  - time: "18:30"
+    title:
+      kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
+      en: "Jilla Vartha Patra"
+  - time: "18:50"
+    title:
+      kn: "ಕೃಷಿರಂಗ"
+      en: "Krishiranga"
+  - time: "19:45"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
+  - time: "21:15"
+    title:
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Spotlight from Delhi"
+  - time: "21:30"
+    title:
+      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Carnatic Classical Music"

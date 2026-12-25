@@ -1,0 +1,502 @@
+"""Pure pipeline service orchestrating pull, smart bulletin-overlap gate, prep, colab, and extract."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+import logging
+from pathlib import Path
+from typing import Any, Callable
+
+from app.core.exceptions import ValidationError
+
+from .extract_stage import extract_schedules
+from .glossary_stage import build_glossary, learn_recurring_slots
+from .interfaces import (
+    AudioTranscoderProtocol,
+    ColabStageRunnerProtocol,
+    PipelineConfigProviderProtocol,
+    RemoteTransferProtocol,
+)
+from .models import (
+    ExtractResult,
+    PrepResult,
+    PullResult,
+    PulledAudioFile,
+    SUPPORTED_AUDIO_SUFFIXES,
+    SyncRunResult,
+    day_dir_name,
+    overlaps_bulletin_windows,
+    parse_chunk_time_minutes,
+    parse_date_dir,
+    week_dir_name,
+)
+
+_LOG = logging.getLogger(__name__)
+VALID_STAGES = ("pull", "prep", "colab", "extract")
+
+
+class PipelineService:
+    """Pure orchestrator for local/OCI pipeline stages with injected I/O Protocols."""
+
+    def __init__(
+        self,
+        *,
+        config_provider: PipelineConfigProviderProtocol,
+        transfer: RemoteTransferProtocol,
+        transcoder: AudioTranscoderProtocol,
+        colab_runner: ColabStageRunnerProtocol,
+        archive_dir: Path,
+        transcripts_dir: Path,
+        web_dir: Path,
+        station_config_path: Path,
+        program_headings_path: Path,
+        regular_programs_dir: Path | None = None,
+        emit: Callable[[str], None] | None = None,
+    ) -> None:
+        self._config_provider = config_provider
+        self._transfer = transfer
+        self._transcoder = transcoder
+        self._colab_runner = colab_runner
+        self._archive_dir = Path(archive_dir)
+        self._transcripts_dir = Path(transcripts_dir)
+        self._web_dir = Path(web_dir)
+        self._station_config_path = Path(station_config_path)
+        self._program_headings_path = Path(program_headings_path)
+        self._regular_programs_dir = (
+            Path(regular_programs_dir)
+            if regular_programs_dir is not None
+            else self._station_config_path.resolve().parent / "regular_programs"
+        )
+        self._emit = emit or (lambda msg: _LOG.info("%s", msg))
+
+    def run_pull(
+        self,
+        *,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        stations: list[str] | None = None,
+        apply: bool = False,
+        keep_remote: bool = False,
+        skip_existing: bool = False,
+        include_today: bool = False,
+        today_min_age_min: int | None = None,
+        local_today: date | None = None,
+    ) -> PullResult:
+        """Pull archive recordings from OCI enforcing 1-hr age floor and copy-only safety for today."""
+        cfg = self._config_provider.get_config()
+        today = local_today or date.today()
+        remote_today = self._transfer.get_remote_today(cfg)
+        cutoff = min(remote_today, today)
+
+        is_today_mode = date_mode == "today"
+        eff_keep_remote = True if is_today_mode else bool(keep_remote)
+        eff_skip_existing = True if is_today_mode else bool(skip_existing)
+        eff_include_today = True if is_today_mode else bool(include_today)
+        min_age_floor = max(1, cfg.today_min_age_min)
+        if is_today_mode:
+            eff_min_age = max(min_age_floor, int(today_min_age_min or min_age_floor))
+        else:
+            eff_min_age = max(0, int(today_min_age_min if today_min_age_min is not None else min_age_floor))
+
+        remote_dirs = self._transfer.list_remote_date_dirs(cfg)
+        target_dates = _resolve_target_dates(
+            remote_dirs=remote_dirs,
+            date_mode=date_mode,
+            dates=dates or [],
+            last_days=last_days,
+            cutoff=cutoff,
+            include_today=eff_include_today,
+        )
+
+        result = PullResult(
+            apply=apply,
+            date_mode=date_mode,
+            keep_remote=eff_keep_remote,
+            skip_existing=eff_skip_existing,
+            today_min_age_min=eff_min_age,
+        )
+        station_list = list(stations or [])
+
+        for remote_name, rec_date in target_dates:
+            is_today_dir = rec_date >= cutoff
+            day_keep_remote = True if is_today_dir else eff_keep_remote
+            day_skip_existing = True if is_today_dir else eff_skip_existing
+            age_filter = eff_min_age if is_today_dir else None
+
+            rel_files = self._transfer.list_eligible_remote_files(
+                cfg,
+                remote_day_dir=remote_name,
+                min_age_minutes=age_filter,
+                stations=station_list,
+            )
+            if not rel_files:
+                result.skipped_reasons.append(f"{remote_name}: no eligible files")
+                continue
+
+            station_count = len({Path(r).parts[0] for r in rel_files if Path(r).parts})
+            streams = max(1, min(cfg.parallel_streams, max(1, station_count)))
+            self._emit(
+                f"pull {remote_name}: {len(rel_files)} file(s) across {station_count} station(s) (streams={streams})"
+            )
+
+            local_day_dir = self._archive_dir / week_dir_name(rec_date) / day_dir_name(rec_date)
+            transferred_paths = self._transfer.sync_day(
+                cfg,
+                remote_day_dir=remote_name,
+                local_day_dir=local_day_dir,
+                rel_files=rel_files,
+                apply=apply,
+                keep_remote=day_keep_remote,
+                skip_existing=day_skip_existing,
+            )
+
+            for local_path in transferred_paths:
+                station_id = _infer_station_from_path(local_path, local_day_dir)
+                chunk_min = parse_chunk_time_minutes(local_path.name)
+                overlaps = overlaps_bulletin_windows(
+                    chunk_min,
+                    cfg.windows_for_station(station_id),
+                    chunk_duration_min=cfg.chunk_duration_min,
+                )
+                result.pulled_files.append(
+                    PulledAudioFile(
+                        station_id=station_id,
+                        recording_date=rec_date,
+                        local_path=local_path,
+                        chunk_start_min=chunk_min,
+                        overlaps_bulletin=overlaps,
+                    )
+                )
+
+            if apply and not day_keep_remote and not is_today_dir:
+                if self._transfer.prune_empty_remote_day(cfg, remote_day_dir=remote_name):
+                    result.deleted_remote_dirs.append(remote_name)
+
+        return result
+
+    def run_prep(
+        self,
+        *,
+        pulled_files: list[PulledAudioFile] | None = None,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        stations: list[str] | None = None,
+        force: bool = False,
+        local_today: date | None = None,
+        apply: bool = False,
+    ) -> PrepResult:
+        """Convert bulletin-overlapping audio files into 16kHz mono WAVs in `pending_wavs_dir`."""
+        cfg = self._config_provider.get_config()
+        pulled_overlaps = [f for f in (pulled_files or []) if f.overlaps_bulletin]
+        if pulled_overlaps:
+            candidates = pulled_overlaps
+        else:
+            candidates = self._discover_local_bulletin_files(
+                cfg,
+                date_mode=date_mode,
+                dates=dates or [],
+                last_days=last_days,
+                stations=stations or [],
+                force=force,
+                local_today=local_today,
+            )
+        res = PrepResult(apply=apply)
+        total_candidates = len(candidates)
+        for idx, item in enumerate(candidates, start=1):
+            wav_name = f"{item.recording_date.strftime('%d%m%y')}_{item.local_path.stem}_16k.wav"
+            dst = cfg.pending_wavs_dir / item.station_id / wav_name
+            if dst.is_file() and not force:
+                res.skipped_existing += 1
+                continue
+            if not apply:
+                res.created_wavs.append(dst)
+                continue
+            if self._transcoder.convert_to_wav(
+                item.local_path,
+                dst,
+                sample_rate=cfg.wav_sample_rate,
+                channels=cfg.wav_channels,
+            ):
+                res.created_wavs.append(dst)
+                self._emit(f"prep [{idx}/{total_candidates}] {item.station_id}/{wav_name}")
+        return res
+
+    def run_extract(
+        self,
+        *,
+        stations: list[str] | None = None,
+        apply: bool = False,
+    ) -> ExtractResult:
+        """Rebuild `web/data/*.json` from transcripts + archive files + YAML configs."""
+        cfg = self._config_provider.get_config()
+        return extract_schedules(
+            transcripts_dir=self._transcripts_dir,
+            archive_dir=self._archive_dir,
+            output_web_dir=self._web_dir,
+            station_config_path=self._station_config_path,
+            program_headings_path=self._program_headings_path,
+            readonly_legacy_prefix=cfg.readonly_legacy_prefix,
+            regular_programs_dir=self._regular_programs_dir,
+            bulletin_windows_by_station=cfg.bulletin_windows,
+            bulletin_tolerance_minutes=cfg.bulletin_tolerance_minutes,
+            chunk_duration_min=cfg.chunk_duration_min,
+            stations_filter=stations or None,
+            apply=apply,
+        )
+
+    def run_sync(
+        self,
+        *,
+        stages: list[str] | None = None,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        stations: list[str] | None = None,
+        gpu: str | None = None,
+        allow_t4_fallback: bool | None = None,
+        batch_days: int | None = None,
+        keep_wav: bool | None = None,
+        force: bool = False,
+        apply: bool = False,
+        keep_remote: bool = False,
+        skip_existing: bool = False,
+        include_today: bool = False,
+        today_min_age_min: int | None = None,
+        colab_only_on_bulletin_overlap: bool = False,
+        local_today: date | None = None,
+    ) -> SyncRunResult:
+        """Run selected pipeline stages with smart bulletin-overlap gating for `prep` and `colab`."""
+        requested = [s for s in (stages or list(VALID_STAGES)) if s in VALID_STAGES]
+        if not requested:
+            raise ValidationError(f"No valid stages selected ({', '.join(VALID_STAGES)})")
+
+        run_result = SyncRunResult(stages_requested=requested, stages_executed=[])
+        pulled_files: list[PulledAudioFile] | None = None
+
+        if "pull" in requested:
+            self._emit("stage: pull")
+            pull_res = self.run_pull(
+                date_mode=date_mode,
+                dates=dates,
+                last_days=last_days,
+                stations=stations,
+                apply=apply,
+                keep_remote=keep_remote,
+                skip_existing=skip_existing,
+                include_today=include_today,
+                today_min_age_min=today_min_age_min,
+                local_today=local_today,
+            )
+            run_result.pull = pull_res
+            run_result.stages_executed.append("pull")
+            pulled_files = pull_res.pulled_files
+            self._emit(
+                f"pull complete: {len(pull_res.pulled_files)} files "
+                f"({len(pull_res.bulletin_overlapping_files)} overlapping bulletin windows)"
+            )
+
+        skip_colab_for_no_overlap = (
+            colab_only_on_bulletin_overlap
+            and pulled_files is not None
+            and not any(f.overlaps_bulletin for f in pulled_files)
+        )
+
+        if "prep" in requested:
+            if skip_colab_for_no_overlap:
+                reason = "no newly pulled files overlap configured bulletin windows"
+                run_result.stages_skipped["prep"] = reason
+                self._emit(f"skipping prep: {reason}")
+            else:
+                self._emit("stage: prep")
+                prep_res = self.run_prep(
+                    pulled_files=pulled_files,
+                    date_mode=date_mode,
+                    dates=dates,
+                    last_days=last_days,
+                    stations=stations,
+                    force=force,
+                    local_today=local_today,
+                    apply=apply,
+                )
+                run_result.prep = prep_res
+                run_result.stages_executed.append("prep")
+                self._emit(f"prep complete: {len(prep_res.created_wavs)} WAV(s) prepared")
+
+        if "colab" in requested:
+            if skip_colab_for_no_overlap:
+                reason = "no newly pulled files overlap configured bulletin windows"
+                run_result.stages_skipped["colab"] = reason
+                self._emit(f"skipping colab: {reason}")
+            else:
+                self._emit("stage: colab")
+                cfg = self._config_provider.get_config()
+                run_result.colab = self._colab_runner.run_colab(
+                    pending_wavs_dir=cfg.pending_wavs_dir,
+                    transcripts_dir=self._transcripts_dir,
+                    gpu=gpu,
+                    apply=apply,
+                    allow_t4_fallback=allow_t4_fallback,
+                    batch_days=batch_days,
+                    keep_wav=keep_wav,
+                    stations=stations,
+                    date_mode=date_mode,
+                    dates=dates,
+                    last_days=last_days,
+                    local_today=local_today,
+                )
+                run_result.stages_executed.append("colab")
+                self._emit(f"colab stage status: {run_result.colab.get('status')}")
+
+        if "extract" in requested:
+            self._emit("stage: extract")
+            ext_res = self.run_extract(stations=stations, apply=apply)
+            run_result.extract = ext_res
+            run_result.stages_executed.append("extract")
+            self._emit(
+                f"extract complete: {len(ext_res.stations_written)} stations, "
+                f"{ext_res.total_days} days, {ext_res.total_slots} slots"
+            )
+
+        return run_result
+
+    def run_build_glossary(self) -> dict[str, Any]:
+        return build_glossary(
+            program_headings_path=self._program_headings_path,
+            station_config_path=self._station_config_path,
+        )
+
+    def run_learn_slots(self, *, min_days: int = 3) -> dict[str, list[dict[str, Any]]]:
+        return learn_recurring_slots(web_dir=self._web_dir, min_days=min_days)
+
+    def _has_combined_transcript(self, station_id: str, rec_date: date) -> bool:
+        ddmm = rec_date.strftime("%d%m%y")
+        st_dir = self._transcripts_dir / station_id
+        return (st_dir / f"{ddmm}_combined_clean_kannada.txt").is_file()
+
+    def _discover_local_bulletin_files(
+        self,
+        cfg: Any,
+        *,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        stations: list[str] | None = None,
+        force: bool = False,
+        local_today: date | None = None,
+    ) -> list[PulledAudioFile]:
+        found: list[PulledAudioFile] = []
+        if not self._archive_dir.is_dir():
+            return found
+
+        allowed_stations = set(stations) if stations else None
+        today = local_today or date.today()
+        requested_ddmmyy = {d.strip() for d in (dates or []) if d.strip()}
+
+        grouped_raw: dict[tuple[str, date], list[tuple[int | None, Path]]] = {}
+        for path in sorted(self._archive_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES:
+                continue
+            rel = path.relative_to(self._archive_dir)
+            rec_date = None
+            station_id = None
+            for idx, part in enumerate(rel.parts[:-1]):
+                parsed = parse_date_dir(part)
+                if parsed is not None:
+                    rec_date = parsed
+                    if idx + 1 < len(rel.parts) - 1:
+                        station_id = rel.parts[idx + 1]
+                    break
+            if rec_date is None or not station_id:
+                continue
+            if allowed_stations is not None and station_id not in allowed_stations:
+                continue
+            chunk_min = parse_chunk_time_minutes(path.name)
+            grouped_raw.setdefault((station_id, rec_date), []).append((chunk_min, path))
+
+        raw_items: list[PulledAudioFile] = []
+        for (station_id, rec_date), entries in sorted(grouped_raw.items()):
+            entries.sort(key=lambda item: (item[0] if item[0] is not None else -1, item[1].name))
+            windows = cfg.windows_for_station(station_id)
+            for idx, (chunk_min, path) in enumerate(entries):
+                eff_dur = cfg.chunk_duration_min
+                if chunk_min is not None and idx + 1 < len(entries):
+                    next_min = entries[idx + 1][0]
+                    if next_min is not None and next_min > chunk_min:
+                        eff_dur = min(eff_dur, next_min - chunk_min)
+                if overlaps_bulletin_windows(chunk_min, windows, chunk_duration_min=eff_dur):
+                    raw_items.append(
+                        PulledAudioFile(
+                            station_id=station_id,
+                            recording_date=rec_date,
+                            local_path=path,
+                            chunk_start_min=chunk_min,
+                            overlaps_bulletin=True,
+                        )
+                    )
+
+        if not raw_items:
+            return []
+
+        if date_mode == "today":
+            allowed_dates: set[date] | None = {today}
+        elif date_mode == "custom":
+            allowed_dates = {
+                item.recording_date
+                for item in raw_items
+                if item.recording_date.strftime("%d%m%y") in requested_ddmmyy
+            }
+        elif date_mode == "last_days":
+            completed_dates = sorted({item.recording_date for item in raw_items if item.recording_date < today})
+            allowed_dates = set(completed_dates[-max(1, last_days) :])
+        else:
+            allowed_dates = None
+
+        for item in raw_items:
+            if allowed_dates is not None and item.recording_date not in allowed_dates:
+                continue
+            if not force and self._has_combined_transcript(item.station_id, item.recording_date):
+                continue
+            found.append(item)
+        return found
+
+
+def _resolve_target_dates(
+    *,
+    remote_dirs: list[str],
+    date_mode: str,
+    dates: list[str],
+    last_days: int,
+    cutoff: date,
+    include_today: bool,
+) -> list[tuple[str, date]]:
+    parsed_dirs: list[tuple[str, date]] = []
+    for name in remote_dirs:
+        d = parse_date_dir(name)
+        if d is not None:
+            parsed_dirs.append((name, d))
+    parsed_dirs.sort(key=lambda pair: pair[1])
+
+    if date_mode == "today":
+        return [(n, d) for n, d in parsed_dirs if d == cutoff]
+
+    if date_mode == "custom":
+        wanted = {parse_date_dir(tok) for tok in dates}
+        return [(n, d) for n, d in parsed_dirs if d in wanted and (d < cutoff or include_today)]
+
+    eligible = [(n, d) for n, d in parsed_dirs if d < cutoff or (include_today and d == cutoff)]
+    if date_mode == "last_days":
+        min_date = cutoff - timedelta(days=max(1, last_days))
+        return [(n, d) for n, d in eligible if d >= min_date]
+    return eligible
+
+
+def _infer_station_from_path(local_path: Path, local_day_dir: Path) -> str:
+    try:
+        rel = local_path.resolve().relative_to(local_day_dir.resolve())
+        if len(rel.parts) >= 2:
+            return rel.parts[0]
+    except ValueError:
+        pass
+    return local_path.parent.name

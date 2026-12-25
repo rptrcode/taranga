@@ -1,0 +1,67 @@
+# Taranga Local Data Pipeline Configuration (Step 11: cli_pipeline)
+# Read live (mtime-cached) without restarting the server.
+# Never store credentials, API keys, or secrets in this file.
+
+remote_pull:
+  ssh_host: colorcode-vm
+  remote_archive_dir: /data/hdd/code/scraper/fm_archive
+  ssh_connect_timeout_sec: 15
+  ssh_ciphers: aes128-gcm@openssh.com,chacha20-poly1305@openssh.com
+  parallel_streams: 4
+  today_min_age_min: 60
+
+# Bulletin broadcast time windows (HH:MM-HH:MM local time) per station,
+# matching legacy schedule.yaml. Used by:
+#   - `pull` / `prep`: only convert audio chunks overlapping a bulletin window to 16k WAV.
+#   - `extract`: only extract per-bulletin transcripts matching a bulletin window (±tolerance).
+# Set a station's list to [] when it has no schedule bulletins.
+bulletin_defaults:
+  tolerance_minutes: 20
+  chunk_duration_min: 15
+
+bulletin_windows:
+  AIR_Mysuru:
+    - window: "06:00-06:05"
+      includes_next_day: false
+    - window: "18:00-18:05"
+      includes_next_day: true
+    - window: "23:00-23:05"
+      includes_next_day: true
+  VB_Kannada:
+    - window: "06:04-06:10"
+      includes_next_day: false
+  AIR_Dharwad:
+    - window: "06:50-06:55"
+      includes_next_day: false
+    - window: "23:00-23:05"
+      includes_next_day: true
+  AIR_Mangaluru:
+    - window: "06:35-06:40"
+      includes_next_day: false
+  FM_Chitradurga:
+    - window: "06:00-06:05"
+      includes_next_day: false
+  FM_Hassan:
+    - window: "06:00-06:05"
+      includes_next_day: false
+  AIR_Bijapur:
+    - window: "06:00-06:05"
+      includes_next_day: false
+  AIR_Raichur:
+    - window: "18:00-18:05"
+      includes_next_day: true
+  AIR_Bhadravati:
+    - window: "06:00-06:05"
+      includes_next_day: false
+  AIR_Hospet: []
+  FM_Amrutvarshini: []
+  FM_Rainbow: []
+
+prep:
+  pending_wavs_dir: ./web/pending_wavs
+  wav_sample_rate: 16000
+  wav_channels: 1
+
+extract:
+  # Read-only legacy directory guard (never write extracted JSON into legacy repo).
+  readonly_legacy_prefix: /home/sptr/code/scraper/kannada_translate_schedule

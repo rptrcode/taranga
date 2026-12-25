@@ -1,0 +1,30 @@
+# Schedule Program Title Cleanup Rules
+# Read live by app/modules/schedules/title_normalizer.py (mtime-cached, no server restart required).
+#
+# Each rule is a regex applied in order to strip past/future broadcast tense phrasing
+# so schedule tiles show concise, neutral/timeless program titles.
+# Empty results automatically fall back to the original trimmed title.
+
+kn_patterns:
+  # Trailing Kannada broadcast tense verbs (future, past, present habitual, listen-invitations)
+  - pattern: '\s*(?:ಪ್ರಸಾರವಾಗಲಿದೆ|ಪ್ರಸಾರವಾಯಿತು|ಪ್ರಸಾರವಾಗುತ್ತದೆ|ಪ್ರಸಾರಗೊಳ್ಳಲಿದೆ|ಪ್ರಸಾರಗೊಳ್ಳುತ್ತದೆ|ಪ್ರಸಾರಗೊಂಡಿತು|ಪ್ರಸಾರ\s+ಮಾಡಲಾಗುವುದು|ಪ್ರಸಾರ\s+ಮಾಡಲಾಯಿತು|ಆಲಿಸಬಹುದು|ಕೇಳಬಹುದು)\s*[.।,;:!]*\s*$'
+    replacement: ""
+  # Trailing standalone "ಪ್ರಸಾರ." when it's just a broadcast filler suffix
+  - pattern: '\s+ಪ್ರಸಾರ\s*[.।,;:!]*\s*$'
+    replacement: ""
+  # Clean up trailing punctuation left behind after stripping
+  - pattern: '\s*[.।,;:\-–—]+\s*$'
+    replacement: ""
+
+en_patterns:
+  # Trailing English broadcast tense phrases (future & past)
+  - pattern: '\s*(?:will\s+be\s+broadcast(?:ed)?|was\s+broadcast(?:ed)?|is\s+being\s+broadcast(?:ed)?|will\s+be\s+aired|was\s+aired|will\s+air|was\s+presented|will\s+be\s+presented)\s*[.,;:!]*\s*$'
+    replacement: ""
+    ignore_case: true
+  # Leading filler announcements ("You can listen to ...", "Listen to ...")
+  - pattern: '^(?:you\s+can\s+listen\s+to|listen\s+to)\s+'
+    replacement: ""
+    ignore_case: true
+  # Clean up trailing punctuation left behind after stripping
+  - pattern: '\s*[.,;:\-–—]+\s*$'
+    replacement: ""

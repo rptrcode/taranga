@@ -1,0 +1,342 @@
+"""Pure read-only domain service for YAML-driven recurring shows and automatic episode tags."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .interfaces import (
+    RegularCatalogProviderProtocol,
+    RegularScheduleProviderProtocol,
+)
+from .models import (
+    RegularScheduleCorpus,
+    RegularScheduleSlot,
+    apply_regular_title_parts,
+    cleanup_title_matches,
+    normalize_tag,
+    regular_titles_match,
+)
+
+
+def _merge_unique_tags(*tag_groups: tuple[str, ...] | list[str]) -> list[str]:
+    """Merge multiple tag iterables preserving order and first-seen casing."""
+    deduped: dict[str, str] = {}
+    for group in tag_groups:
+        for raw in group:
+            clean = normalize_tag(raw)
+            if clean:
+                deduped.setdefault(clean.lower(), clean)
+    return list(deduped.values())
+
+
+def _catalog_entry_matches_slot(entry: dict[str, Any], slot: RegularScheduleSlot) -> bool:
+    """Return True when a station's YAML catalog entry matches a broadcast slot."""
+    if entry["slot_time"] != slot.slot_time:
+        return False
+    weekdays: set[str] = entry["weekdays"]
+    if weekdays and slot.weekday not in weekdays:
+        return False
+    if cleanup_title_matches(
+        {"program_kn": slot.program_kn, "program_en": slot.program_en},
+        entry,
+    ):
+        return True
+    return regular_titles_match(slot.program_dict, entry["program"])
+
+
+def _suggestion_program(suggestion: dict[str, Any]) -> dict[str, str]:
+    """Extract normalized `{kn, en, rom}` dict from a regular_programs cluster (`program` or `title`)."""
+    raw = suggestion.get("program")
+    if not isinstance(raw, dict) or not any(str(raw.get(k) or "").strip() for k in ("kn", "en", "rom")):
+        raw = suggestion.get("title")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        "kn": str(raw.get("kn") or "").strip(),
+        "en": str(raw.get("en") or "").strip(),
+        "rom": str(raw.get("rom") or "").strip(),
+    }
+
+
+def _catalog_entry_matches_suggestion(entry: dict[str, Any], suggestion: dict[str, Any]) -> bool:
+    """Return True when a YAML catalog entry covers an auto-detected regular_programs cluster."""
+    if entry["slot_time"] != str(suggestion.get("time") or ""):
+        return False
+    prog = _suggestion_program(suggestion)
+    if cleanup_title_matches(
+        {"program_kn": prog.get("kn", ""), "program_en": prog.get("en", "")},
+        entry,
+    ):
+        return True
+    return regular_titles_match(prog, entry["program"])
+
+
+class RegularProgramsService:
+    """Resolves recurring shows and automatic episode tags declaratively from YAML + schedules."""
+
+    def __init__(
+        self,
+        schedule_provider: RegularScheduleProviderProtocol,
+        catalog_provider: RegularCatalogProviderProtocol,
+    ) -> None:
+        self._schedule = schedule_provider
+        self._catalog = catalog_provider
+
+    @staticmethod
+    def _build_catalog_groups(
+        catalog: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Collapse daily + multi-weekday YAML slot items into one logical show per (time, title)."""
+        by_station: dict[str, list[dict[str, Any]]] = {}
+        for station_id, (daily, weekly) in catalog.items():
+            grouped: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+            for raw_item in daily + weekly:
+                clock = str(raw_item.get("slot_time") or "")
+                kn = str(raw_item.get("kn") or "").strip()
+                en = str(raw_item.get("en") or "").strip()
+                rom = str(raw_item.get("rom") or "").strip()
+                if not clock or not (kn or en or rom):
+                    continue
+                key = (clock, kn, en, rom)
+                entry = grouped.get(key)
+                if entry is None:
+                    entry = {
+                        "station_id": station_id,
+                        "slot_time": clock,
+                        "kn": kn,
+                        "en": en,
+                        "rom": rom,
+                        "program": {"kn": kn, "en": en, "rom": rom},
+                        "cleanup_kn_prefixes": set(raw_item.get("cleanup_kn_prefixes") or ()),
+                        "weekdays": set(),
+                        "has_daily": False,
+                        "tags": [],
+                        "matched_dates": set(),
+                        "recorded_dates": set(),
+                    }
+                    grouped[key] = entry
+                else:
+                    entry["cleanup_kn_prefixes"].update(raw_item.get("cleanup_kn_prefixes") or ())
+
+                wday = str(raw_item.get("weekday") or "").strip()
+                if wday:
+                    entry["weekdays"].add(wday)
+                else:
+                    entry["has_daily"] = True
+
+                raw_tags = raw_item.get("tags") or ()
+                entry["tags"] = _merge_unique_tags(entry["tags"], raw_tags)
+
+            station_entries: list[dict[str, Any]] = []
+            for entry in grouped.values():
+                if entry["has_daily"]:
+                    entry["weekdays"] = set()
+                entry["cleanup_kn_prefixes"] = tuple(sorted(entry["cleanup_kn_prefixes"]))
+                station_entries.append(entry)
+            if station_entries:
+                by_station[station_id] = station_entries
+        return by_station
+
+    def _resolve_all(
+        self,
+        corpus: RegularScheduleCorpus,
+    ) -> tuple[
+        dict[str, list[dict[str, Any]]],
+        dict[str, dict[str, str]],
+        dict[str, dict[str, dict[str, str]]],
+        dict[str, list[str]],
+    ]:
+        """Resolve YAML catalog shows, unmatched detected clusters, episode overrides, and tags."""
+        catalog = self._catalog.load_station_slots()
+        catalog_by_station = self._build_catalog_groups(catalog)
+
+        regular_episodes: dict[str, dict[str, str]] = {}
+        regular_episode_title_parts: dict[str, dict[str, dict[str, str]]] = {}
+        episode_tags: dict[str, list[str]] = {}
+        yaml_covered_dates: dict[tuple[str, str], set[str]] = {}
+
+        # 1. Match broadcast slots against each station's YAML catalog entries.
+        for slot in corpus.slots_by_key.values():
+            station_entries = catalog_by_station.get(slot.station_id)
+            if not station_entries:
+                continue
+            for entry in station_entries:
+                if not _catalog_entry_matches_slot(entry, slot):
+                    continue
+                entry["matched_dates"].add(slot.schedule_date)
+                if slot.archive_files:
+                    entry["recorded_dates"].add(slot.schedule_date)
+                yaml_covered_dates.setdefault((slot.station_id, slot.slot_time), set()).add(
+                    slot.schedule_date
+                )
+                title_parts = {
+                    lang: {"heading": val}
+                    for lang, val in entry["program"].items()
+                    if val
+                }
+                if title_parts and slot.key not in regular_episodes:
+                    regular_episodes[slot.key] = apply_regular_title_parts(
+                        slot.program_dict, title_parts
+                    )
+                    regular_episode_title_parts[slot.key] = title_parts
+                elif slot.key not in regular_episodes:
+                    regular_episodes[slot.key] = {}
+
+                if entry["tags"]:
+                    merged = _merge_unique_tags(episode_tags.get(slot.key, []), entry["tags"])
+                    if merged:
+                        episode_tags[slot.key] = merged
+
+        # 2. Build per-station regular program items: YAML entries first, then unmatched detected clusters.
+        items_by_station: dict[str, list[dict[str, Any]]] = {}
+        all_stations = sorted(set(catalog_by_station.keys()) | set(corpus.regular_programs.keys()))
+
+        for station_id in all_stations:
+            station_items: list[dict[str, Any]] = []
+            station_catalog = catalog_by_station.get(station_id, [])
+
+            for entry in station_catalog:
+                dates = sorted(entry["matched_dates"])
+                recorded_dates = sorted(entry["recorded_dates"])
+                title_parts = {
+                    lang: {"heading": val}
+                    for lang, val in entry["program"].items()
+                    if val
+                }
+                station_items.append(
+                    {
+                        "station_id": station_id,
+                        "time": entry["slot_time"],
+                        "source_program": dict(entry["program"]),
+                        "program": dict(entry["program"]),
+                        "title_parts": title_parts,
+                        "tags": list(entry["tags"]),
+                        "dates": dates,
+                        "days_count": len(dates),
+                        "recorded_dates": recorded_dates,
+                        "recorded_days_count": len(recorded_dates),
+                        "yaml_configured": True,
+                    }
+                )
+
+            for suggestion in corpus.regular_programs.get(station_id, []):
+                clock = str(suggestion.get("time") or "")
+                sugg_dates = list(suggestion.get("dates") or [])
+                covered = yaml_covered_dates.get((station_id, clock), set())
+                if any(_catalog_entry_matches_suggestion(entry, suggestion) for entry in station_catalog):
+                    continue
+                if sugg_dates and all(day in covered for day in sugg_dates):
+                    continue
+
+                source_prog = _suggestion_program(suggestion)
+                if not any(source_prog.values()):
+                    continue
+                recorded_dates = [
+                    day
+                    for day in sugg_dates
+                    if (slot := corpus.slots_by_key.get(f"{station_id}|{day}|{clock}")) is not None
+                    and bool(slot.archive_files)
+                ]
+                station_items.append(
+                    {
+                        "station_id": station_id,
+                        "time": clock,
+                        "source_program": source_prog,
+                        "program": dict(source_prog),
+                        "title_parts": {},
+                        "tags": [],
+                        "dates": sugg_dates,
+                        "days_count": int(
+                            suggestion.get("days_count")
+                            or suggestion.get("count")
+                            or len(sugg_dates)
+                        ),
+                        "recorded_dates": recorded_dates,
+                        "recorded_days_count": len(recorded_dates),
+                        "yaml_configured": False,
+                    }
+                )
+                for day in sugg_dates:
+                    slot_key = f"{station_id}|{day}|{clock}"
+                    if slot_key in corpus.slots_by_key and slot_key not in regular_episodes:
+                        regular_episodes[slot_key] = {}
+
+            if station_items:
+                items_by_station[station_id] = station_items
+
+        return items_by_station, regular_episodes, regular_episode_title_parts, episode_tags
+
+    def get_resolved_snapshot(self, *, hidden_tags: set[str] | None = None) -> dict[str, Any]:
+        """Return resolved regular-program metadata and YAML episode tags for TagsService."""
+        hidden = {normalize_tag(t).lower() for t in (hidden_tags or set()) if normalize_tag(t)}
+        corpus = self._schedule.load_corpus()
+        _, regular_episodes, regular_episode_title_parts, episode_tags = self._resolve_all(corpus)
+
+        if hidden:
+            redacted_episode_tags: dict[str, list[str]] = {}
+            for key, tags in episode_tags.items():
+                visible = [t for t in tags if t.lower() not in hidden]
+                if visible:
+                    redacted_episode_tags[key] = visible
+            episode_tags = redacted_episode_tags
+
+        return {
+            "cleaned_regular_programs": {},
+            "regular_edits": {},
+            "saved_regular_programs": {},
+            "regular_episodes": regular_episodes,
+            "regular_episode_title_parts": regular_episode_title_parts,
+            "episode_tags": episode_tags,
+        }
+
+    def list_regular_programs(
+        self,
+        *,
+        station_id: str | None = None,
+        hidden_tags: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Return recurring programs grouped by start time for Web UI and CLI."""
+        hidden = {normalize_tag(t).lower() for t in (hidden_tags or set()) if normalize_tag(t)}
+        corpus = self._schedule.load_corpus()
+        items_by_station, regular_episodes, regular_episode_title_parts, _ = self._resolve_all(
+            corpus
+        )
+
+        target_stations = (
+            [station_id.strip()]
+            if station_id and station_id.strip()
+            else sorted(items_by_station.keys())
+        )
+
+        items: list[dict[str, Any]] = []
+        for st_id in target_stations:
+            for item in items_by_station.get(st_id, []):
+                tags = (
+                    [t for t in item["tags"] if t.lower() not in hidden]
+                    if hidden
+                    else list(item["tags"])
+                )
+                items.append({**item, "tags": tags})
+
+        items.sort(
+            key=lambda item: (
+                item["time"],
+                item["station_id"],
+                (item["program"].get("kn") or item["program"].get("en") or "").lower(),
+            )
+        )
+
+        grouped_by_time: dict[str, list[dict[str, Any]]] = {}
+        for item in items:
+            grouped_by_time.setdefault(item["time"], []).append(item)
+
+        return {
+            "station_id": station_id.strip() if station_id else "",
+            "programs": items,
+            "groups": [
+                {"time": clock, "programs": progs}
+                for clock, progs in sorted(grouped_by_time.items())
+            ],
+            "regular_episodes": regular_episodes,
+            "regular_episode_title_parts": regular_episode_title_parts,
+        }

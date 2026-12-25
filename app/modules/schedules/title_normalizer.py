@@ -1,0 +1,131 @@
+"""Live mtime-cached normalizer that strips past/future broadcast tense phrasing from schedule titles."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+from typing import Any
+
+import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+DEFAULT_TITLE_CLEANUP_YAML = PROJECT_ROOT / "config" / "title_cleanup.yaml"
+
+_WS_RE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True)
+class _CompiledRule:
+    regex: re.Pattern[str]
+    replacement: str
+
+
+@dataclass(frozen=True)
+class _RuleSet:
+    kn: tuple[_CompiledRule, ...]
+    en: tuple[_CompiledRule, ...]
+
+
+_CACHE_MTIME: float | None = None
+_CACHE_PATH: Path | None = None
+_CACHE_RULES: _RuleSet = _RuleSet(kn=(), en=())
+
+
+def _compile_list(raw_items: Any) -> tuple[_CompiledRule, ...]:
+    if not isinstance(raw_items, list):
+        return ()
+    compiled: list[_CompiledRule] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        pat = item.get("pattern")
+        if not isinstance(pat, str) or not pat:
+            continue
+        repl = str(item.get("replacement", ""))
+        flags = re.IGNORECASE if item.get("ignore_case") else 0
+        try:
+            compiled.append(_CompiledRule(regex=re.compile(pat, flags), replacement=repl))
+        except re.error:
+            continue
+    return tuple(compiled)
+
+
+def load_cleanup_rules(yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML) -> _RuleSet:
+    """Load and mtime-cache cleanup regex rules from config/title_cleanup.yaml."""
+    global _CACHE_MTIME, _CACHE_PATH, _CACHE_RULES
+
+    if not yaml_path.exists():
+        return _RuleSet(kn=(), en=())
+
+    mtime = yaml_path.stat().st_mtime
+    if _CACHE_PATH == yaml_path and _CACHE_MTIME == mtime:
+        return _CACHE_RULES
+
+    data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+    rules = _RuleSet(
+        kn=_compile_list(data.get("kn_patterns")),
+        en=_compile_list(data.get("en_patterns")),
+    )
+    _CACHE_PATH = yaml_path
+    _CACHE_MTIME = mtime
+    _CACHE_RULES = rules
+    return rules
+
+
+def normalize_program_title(
+    text: str,
+    lang: str,
+    *,
+    yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML,
+) -> str:
+    """Strip tense-inflected broadcast phrasing from a single program title with safe fallback."""
+    if not isinstance(text, str):
+        return text
+    original = _WS_RE.sub(" ", text).strip()
+    if not original:
+        return original
+
+    rules = load_cleanup_rules(yaml_path)
+    lang_rules = rules.kn if lang == "kn" else rules.en
+    result = original
+    for rule in lang_rules:
+        result = rule.regex.sub(rule.replacement, result).strip()
+    result = _WS_RE.sub(" ", result).strip()
+    return result if result else original
+
+
+def normalize_schedule_payload(
+    payload: dict[str, Any],
+    *,
+    yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML,
+) -> dict[str, Any]:
+    """Normalize Kannada and English program titles across a station schedule JSON payload."""
+    days = payload.get("days")
+    if not isinstance(days, list):
+        return payload
+
+    for day in days:
+        if not isinstance(day, dict):
+            continue
+        slots = day.get("slots")
+        if not isinstance(slots, list):
+            continue
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            prog = slot.get("program")
+            if isinstance(prog, dict):
+                if isinstance(prog.get("kn"), str) and prog["kn"].strip():
+                    prog["kn"] = normalize_program_title(prog["kn"], "kn", yaml_path=yaml_path)
+                if isinstance(prog.get("en"), str) and prog["en"].strip():
+                    prog["en"] = normalize_program_title(prog["en"], "en", yaml_path=yaml_path)
+            for key in ("kn", "program_kn", "title_kn"):
+                val = slot.get(key)
+                if isinstance(val, str) and val.strip():
+                    slot[key] = normalize_program_title(val, "kn", yaml_path=yaml_path)
+            for key in ("en", "program_en", "title_en"):
+                val = slot.get(key)
+                if isinstance(val, str) and val.strip():
+                    slot[key] = normalize_program_title(val, "en", yaml_path=yaml_path)
+    return payload

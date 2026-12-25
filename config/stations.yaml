@@ -1,0 +1,103 @@
+# Taranga Stations Directory
+# Read live by GET /data/stations.json and auth presence validation.
+
+stations:
+  AIR_Mysuru:
+    display_name: Mysuru
+    name_kn: ಮೈಸೂರು
+    city: Mysuru
+    city_kn: ಮೈಸೂರು
+    icon: MYS
+    icon_kn: ಮೈ
+    icon_svg: /static/icons/cities/mysuru.svg
+    live_stream_url: https://radio.wavespb.com/live/9d18e57ddfb1d4b4/9d18e57ddfb1d4b4.m3u8
+  AIR_Dharwad:
+    display_name: Dharwad
+    name_kn: ಧಾರವಾಡ
+    city: Dharwad
+    city_kn: ಧಾರವಾಡ
+    icon: DWR
+    icon_kn: ಧಾ
+    icon_svg: /static/icons/cities/dharwad.svg
+    live_stream_url: https://radio.wavespb.com/live/449dcf0b33491e65/449dcf0b33491e65.m3u8
+  AIR_Mangaluru:
+    display_name: Mangaluru
+    name_kn: ಮಂಗಳೂರು
+    city: Mangaluru
+    city_kn: ಮಂಗಳೂರು
+    icon: MNG
+    icon_kn: ಮಂ
+    icon_svg: /static/icons/cities/mangaluru.svg
+    live_stream_url: https://radio.wavespb.com/live/3c522579906d4dcb/3c522579906d4dcb.m3u8
+  VB_Kannada:
+    display_name: VB Kannada
+    name_kn: ವಿವಿಧ ಭಾರತಿ
+    city: Bengaluru
+    city_kn: ಬೆಂಗಳೂರು
+    icon: BLR
+    icon_kn: ಬೆ
+    icon_svg: /static/icons/cities/bengaluru.svg
+    live_stream_url: https://airhlspush.pc.cdn.bitgravity.com/httppush/hlspbaudio026/hlspbaudio026_Auto.m3u8
+  FM_Chitradurga:
+    display_name: Chitradurga
+    name_kn: ಚಿತ್ರದುರ್ಗ
+    city: Chitradurga
+    city_kn: ಚಿತ್ರದುರ್ಗ
+    icon: CTR
+    icon_kn: ಚಿತ್ರ
+    icon_svg: /static/icons/cities/chitradurga.svg
+    live_stream_url: https://radio.wavespb.com/live/c0b739e6443d99be/c0b739e6443d99be.m3u8
+  FM_Hassan:
+    display_name: Hassan
+    name_kn: ಹಾಸನ
+    city: Hassan
+    city_kn: ಹಾಸನ
+    icon: HAS
+    icon_kn: ಹಾ
+    icon_svg: /static/icons/cities/hassan.svg
+    live_stream_url: https://radio.wavespb.com/live/9b1044084099f01c/9b1044084099f01c.m3u8
+  AIR_Bijapur:
+    display_name: Bijapur
+    name_kn: ವಿಜಯಪುರ
+    city: Bijapur
+    city_kn: ವಿಜಯಪುರ
+    icon: BIJ
+    icon_kn: ವಿ
+    icon_svg: /static/icons/cities/bijapur.svg
+    live_stream_url: https://radio.wavespb.com/live/8a8894314ac7be31/8a8894314ac7be31.m3u8
+  FM_Amrutvarshini:
+    display_name: Amrutvarshini
+    name_kn: ಅಮೃತವರ್ಷಿಣಿ
+    city: Amrutvarshini
+    city_kn: ಅಮೃತವರ್ಷಿಣಿ
+    icon: AMR
+    icon_kn: ಅ
+    icon_svg: /static/icons/cities/amrutvarshini.svg
+    live_stream_url: https://airhlspush.pc.cdn.bitgravity.com/httppush/hlspbaudio028/hlspbaudio028_Auto.m3u8
+  AIR_Hospet:
+    display_name: Hospet
+    name_kn: ಹೊಸಪೇಟೆ
+    city: Hospet
+    city_kn: ಹೊಸಪೇಟೆ
+    icon: HOS
+    icon_kn: ಹೊ
+    icon_svg: /static/icons/cities/hospet.svg
+    live_stream_url: https://radio.wavespb.com/live/113d144f4ecf1dd5/113d144f4ecf1dd5.m3u8
+  AIR_Raichur:
+    display_name: Raichur
+    name_kn: ರಾಯಚೂರು
+    city: Raichur
+    city_kn: ರಾಯಚೂರು
+    icon: RAI
+    icon_kn: ರಾ
+    icon_svg: /static/icons/cities/raichur.svg
+    live_stream_url: https://radio.wavespb.com/live/e39bab8a1a843e9e/e39bab8a1a843e9e.m3u8
+  AIR_Bhadravati:
+    display_name: Bhadravati
+    name_kn: ಭದ್ರಾವತಿ
+    city: Bhadravati
+    city_kn: ಭದ್ರಾವತಿ
+    icon: BHA
+    icon_kn: ಭ
+    icon_svg: /static/icons/cities/bhadravati.svg
+    live_stream_url: https://radio.wavespb.com/live/ad5b1f0e1fd2e000/ad5b1f0e1fd2e000.m3u8
