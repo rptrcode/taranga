@@ -91,6 +91,13 @@ export function createPlayerIcon(name, className = "player-svg-icon") {
     addSvgEl(svg, "polygon", { points: "10 13 16 16.5 10 20 10 13", fill: "currentColor" });
     return svg;
   }
+  if (name === "download") {
+    const svg = createSvg("0 0 24 24", className, strokeAttrs);
+    addSvgEl(svg, "path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" });
+    addSvgEl(svg, "polyline", { points: "7 10 12 15 17 10" });
+    addSvgEl(svg, "line", { x1: "12", y1: "15", x2: "12", y2: "3" });
+    return svg;
+  }
   // sleep (moon)
   const svg = createSvg("0 0 24 24", className, strokeAttrs);
   addSvgEl(svg, "path", { d: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" });
@@ -242,6 +249,15 @@ export function buildInlineCardPlayer(snap) {
   autoPlayBtn.dataset.inlinePlayerAction = "autoplay";
   renderAutoPlayButtonContent(autoPlayBtn, snap.autoPlayNext);
   controls.appendChild(autoPlayBtn);
+
+  const dlBtn = document.createElement("button");
+  dlBtn.type = "button";
+  dlBtn.className = "btn inline-player-btn inline-player-download";
+  dlBtn.dataset.inlinePlayerAction = "download";
+  dlBtn.setAttribute("aria-label", "Download with metadata");
+  dlBtn.title = "Download with metadata";
+  dlBtn.appendChild(createPlayerIcon("download"));
+  controls.appendChild(dlBtn);
 
   const seekRow = document.createElement("div");
   seekRow.className = "inline-player-seek-row";

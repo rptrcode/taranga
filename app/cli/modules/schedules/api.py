@@ -106,3 +106,30 @@ class SchedulesCliApi:
         if time_str:
             params["time"] = time_str
         return self._client.get("/api/schedules/on-now", params=params or None)
+
+    def run_archive_maintenance(
+        self,
+        *,
+        station_id: str | None = None,
+        date_str: str | None = None,
+        cleanup: bool = True,
+        combine: bool = True,
+        tag: bool = True,
+        dry_run: bool = True,
+        force_tag: bool = False,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "cleanup": str(cleanup).lower(),
+            "combine": str(combine).lower(),
+            "tag": str(tag).lower(),
+            "dry_run": str(dry_run).lower(),
+            "force_tag": str(force_tag).lower(),
+        }
+        if station_id:
+            params["station_id"] = station_id
+        if date_str:
+            params["date"] = date_str
+        if limit is not None:
+            params["limit"] = limit
+        return self._client.post("/api/schedules/archive-maintenance", params=params)

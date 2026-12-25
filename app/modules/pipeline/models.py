@@ -11,6 +11,7 @@ from typing import Any
 SUPPORTED_AUDIO_SUFFIXES: frozenset[str] = frozenset({".mp3", ".m4a", ".wav", ".ogg", ".aac"})
 _DATE_DIR_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})(?:_[A-Za-z]+)?$")
 _CHUNK_TIME_RE = re.compile(r"(?:^|[_-])(\d{2})(\d{2})(?:[_.-]|$)")
+_CHUNK_DUR_RE = re.compile(r"_(\d{2,3})m(?:\.[A-Za-z0-9]+)?$", re.IGNORECASE)
 _WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -210,6 +211,16 @@ def parse_chunk_time_minutes(filename: str) -> int | None:
         if 0 <= hh <= 23 and 0 <= mm <= 59:
             return hh * 60 + mm
     return None
+
+
+def parse_chunk_duration_minutes(filename: str, default_min: int = 15) -> int:
+    """Extract combined chunk duration suffix (`_60m`, `_45m`, `_30m`) or fall back to `default_min`."""
+    m = _CHUNK_DUR_RE.search(Path(filename).name)
+    if m:
+        val = int(m.group(1))
+        if 1 <= val <= 240:
+            return val
+    return max(1, default_min)
 
 
 def overlaps_bulletin_windows(

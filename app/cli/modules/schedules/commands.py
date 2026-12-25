@@ -8,6 +8,7 @@ from app.cli.core import CliApiError
 
 from .api import SchedulesCliApi
 from .view import (
+    render_archive_maintenance,
     render_catalog,
     render_deep_link,
     render_on_now,
@@ -146,5 +147,43 @@ def schedules_on_now(
     try:
         data = SchedulesCliApi(ctx["client"]).get_on_now(date_str=date_str, time_str=time_str)
         render_on_now(data, as_json=ctx["as_json"])
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@schedules_group.command("archive-maintenance")
+@click.option("--station", "station_id", default=None, help="Limit to one station ID.")
+@click.option("--date", "date_str", default=None, help="Limit to one date (YYYY-MM-DD).")
+@click.option("--no-cleanup", is_flag=True, default=False, help="Skip bad/corrupt/silent file cleanup.")
+@click.option("--no-combine", is_flag=True, default=False, help="Skip 15-min -> 1-hour combining.")
+@click.option("--no-tag", is_flag=True, default=False, help="Skip ID3/MP4 metadata tagging.")
+@click.option("--force-tag", is_flag=True, default=False, help="Rewrite tags even when existing tags match.")
+@click.option("--limit", default=None, type=int, help="Cap number of files/groups processed.")
+@click.option("--apply", "apply_changes", is_flag=True, default=False, help="Apply changes (default is dry-run).")
+@click.pass_obj
+def schedules_archive_maintenance(
+    ctx: dict,
+    station_id: str | None,
+    date_str: str | None,
+    no_cleanup: bool,
+    no_combine: bool,
+    no_tag: bool,
+    force_tag: bool,
+    limit: int | None,
+    apply_changes: bool,
+) -> None:
+    """Run archive cleanup (#44), :00-aligned 1-hour combining, and ID3/MP4 tagging (#47) (admin-only)."""
+    try:
+        data = SchedulesCliApi(ctx["client"]).run_archive_maintenance(
+            station_id=station_id,
+            date_str=date_str,
+            cleanup=not no_cleanup,
+            combine=not no_combine,
+            tag=not no_tag,
+            dry_run=not apply_changes,
+            force_tag=force_tag,
+            limit=limit,
+        )
+        render_archive_maintenance(data, as_json=ctx["as_json"])
     except CliApiError as exc:
         raise click.ClickException(str(exc)) from exc

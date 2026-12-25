@@ -266,6 +266,28 @@ async function bootstrap() {
           enabled ? "Catch-up auto-play ON" : "Catch-up auto-play OFF",
         ),
       );
+    } else if (action === "download") {
+      const snap = playerController.getPlaybackSnapshot();
+      const track = snap.queue?.[snap.trackIndex];
+      if (track?.relPath) {
+        const encodedPath = track.relPath
+          .split("/")
+          .filter(Boolean)
+          .map((seg) => encodeURIComponent(seg))
+          .join("/");
+        const qs = new URLSearchParams();
+        if (snap.slotContext?.station_id) qs.set("station", snap.slotContext.station_id);
+        if (snap.slotContext?.schedule_date) qs.set("date", snap.slotContext.schedule_date);
+        if (snap.slotContext?.slot_time) qs.set("time", snap.slotContext.slot_time);
+        if (playerController.programHeading) qs.set("title", playerController.programHeading);
+        qs.set("lang", getLang());
+        const a = document.createElement("a");
+        a.href = `/archive/download/${encodedPath}?${qs.toString()}`;
+        a.download = "";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
     } else if (action === "select-track" && trackIndex !== undefined) {
       playerController.selectTrack(trackIndex);
     } else if (action === "seek") {

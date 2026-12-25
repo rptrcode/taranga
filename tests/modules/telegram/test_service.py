@@ -42,6 +42,7 @@ class _FakePresence:
 class _FakeTransport:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str]] = []
+        self.silent_flags: list[bool] = []
 
     def send_message(
         self,
@@ -51,8 +52,10 @@ class _FakeTransport:
         text: str,
         api_base_url: str,
         timeout_seconds: float,
+        disable_notification: bool = False,
     ) -> None:
         self.sent.append((chat_id, text))
+        self.silent_flags.append(bool(disable_notification))
 
 
 class TestTelegramReporterService(unittest.TestCase):
@@ -126,6 +129,118 @@ class TestTelegramReporterService(unittest.TestCase):
             res = service.send_update(force=True)
             self.assertFalse(res.sent)
             self.assertEqual(res.reason, "not_configured")
+
+    def test_proactive_ops_alerts_batching_cooldown_recovery_and_quiet_hours(self) -> None:
+        from datetime import datetime, timezone
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive_dir = root / "fm_archive"
+            (archive_dir / "Week52" / "251226_Thursday" / "AIR_Mysuru").mkdir(parents=True)
+            stale_file = archive_dir / "Week52" / "251226_Thursday" / "AIR_Mysuru" / "0600_251226.m4a"
+            stale_file.write_bytes(b"audio")
+
+            pending_dir = root / "pending_wavs"
+            pending_dir.mkdir(parents=True)
+            for idx in range(3):
+                (pending_dir / f"clip_{idx}.wav").write_bytes(b"wav")
+
+            # 10:00 IST (04:30 UTC) — outside quiet hours, past 08:00 IST digest
+            cur_time = [datetime(2026, 12, 26, 4, 30, tzinfo=timezone.utc)]
+            old_ts = cur_time[0].timestamp() - (30 * 3600)
+            os.utime(stale_file, (old_ts, old_ts))
+
+            cfg_path = root / "telegram.yaml"
+            cfg_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "enabled": True,
+                        "ops_alerts": {
+                            "enabled": True,
+                            "cooldown_seconds": 3600,
+                            "quiet_hours_ist": "23:00-07:00",
+                            "quiet_hours_mode": "silent",
+                            "min_disk_free_gb": 0,
+                            "max_disk_used_pct": 0,
+                            "stale_station_hours": 24,
+                            "ignored_stations": ["FM_Amrutvarshini"],
+                            "min_colab_cu": 10.0,
+                            "max_pending_wavs": 2,
+                            "corrupt_audio_spike_threshold": 3,
+                            "check_live_streams": True,
+                            "daily_digest_enabled": True,
+                            "daily_digest_time_ist": "08:00",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            transport = _FakeTransport()
+            stream_ok = [False]
+            service = TelegramReporterService(
+                presence_provider=_FakePresence(_FakeSnapshot(profiles=(), recordings=())),
+                config_provider=YamlTelegramConfigProvider(cfg_path),
+                transport=transport,
+                bot_token="fake-token",
+                chat_ids=("1001",),
+                now_provider=lambda: cur_time[0],
+                archive_dir=archive_dir,
+                pending_wavs_dir=pending_dir,
+                stations_manifest_provider=lambda: [
+                    {"id": "AIR_Mysuru", "live_stream_url": "https://example.test/mysuru.m3u8"},
+                    {"id": "FM_Amrutvarshini", "live_stream_url": ""},
+                ],
+                colab_usage_provider=lambda: {"available": True, "balance_cu": 4.5},
+                stream_probe_fn=lambda _u, _t: (stream_ok[0], "HTTP 200" if stream_ok[0] else "HTTP 403"),
+            )
+
+            # 1. Periodic ops check batches stale station + pending WAVs + low Colab CU + broken stream into 1 alert + 1 silent daily digest
+            res1 = service.run_ops_check()
+            self.assertEqual(res1["finding_count"], 4)
+            self.assertTrue(res1["alert"]["sent"])
+            self.assertTrue(res1["daily_digest"]["sent"])
+            self.assertIn("AIR_Mysuru", res1["alert"]["message"])
+            self.assertNotIn("FM_Amrutvarshini", res1["alert"]["message"])
+            self.assertIn("Pending WAV backlog: 3", res1["alert"]["message"])
+            self.assertIn("4.5 CU", res1["alert"]["message"])
+            self.assertIn("HTTP 403", res1["alert"]["message"])
+
+            # 2. Immediate repeat is suppressed by cooldown (no spam) and digest is already sent today
+            sent_before = len(transport.sent)
+            res2 = service.run_ops_check()
+            self.assertFalse(res2["alert"]["sent"])
+            self.assertFalse(res2["daily_digest"]["sent"])
+            self.assertEqual(len(transport.sent), sent_before)
+
+            # 3. Fix stream & pending WAVs -> sends silent recovery notice
+            stream_ok[0] = True
+            for p in pending_dir.glob("*.wav"):
+                p.unlink()
+            res3 = service.run_ops_check()
+            self.assertIsNotNone(res3["recovery"])
+            self.assertTrue(res3["recovery"]["sent"])
+            self.assertIn("live_streams", res3["recovery"]["keys"])
+            self.assertIn("pending_wavs", res3["recovery"]["keys"])
+            self.assertTrue(transport.silent_flags[-1])
+
+            # 4. Immediate failed sync job + corrupt audio spike + silent startup
+            fail_res = service.notify_sync_job_failed(
+                job_id=77, title="Daily Sync", exit_code=1, summary_text="SSH timeout"
+            )
+            self.assertTrue(fail_res["sent"])
+            self.assertIn("Job #77 Failed", fail_res["message"])
+
+            spike_res = service.notify_corrupt_audio_spike(
+                bad_count=4, action="delete", sample_files=["0600_251226.m4a"]
+            )
+            self.assertTrue(spike_res["sent"])
+            self.assertIn("4 corrupt/silent", spike_res["message"])
+
+            start_res = service.notify_service_startup()
+            self.assertTrue(start_res["sent"])
+            self.assertTrue(start_res["silent"])
 
 
 if __name__ == "__main__":

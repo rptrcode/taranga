@@ -182,6 +182,20 @@ def create_app(
         console_log_provider=FileSystemConsoleLogProvider(),
         config_provider=sync_config_provider,
     )
+    telegram_service.set_ops_providers(
+        archive_dir=resolved_config.archive_dir,
+        pending_wavs_dir=sync_config_provider.get_config().pending_wavs_dir,
+        stations_manifest_provider=schedules_service.get_stations_manifest,
+        colab_usage_provider=lambda: sync_jobs_service.get_colab_usage(refresh=False),
+    )
+    sync_jobs_service.set_on_job_failed(
+        lambda job: telegram_service.notify_sync_job_failed(
+            job_id=int(job.get("id") or 0),
+            title=str(job.get("title") or "Sync Job"),
+            exit_code=job.get("exit_code"),
+            summary_text=job.get("summary_text"),
+        )
+    )
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -228,9 +242,21 @@ def create_app(
                         continue
                 await asyncio.to_thread(sync_jobs_service.tick_due_schedules)
 
+        async def _ops_alerts_loop() -> None:
+            # Brief silent service startup notice, then periodic disk/stale/WAV/Colab/stream checks.
+            await asyncio.to_thread(telegram_service.notify_service_startup)
+            while True:
+                interval = telegram_service.get_ops_check_interval_seconds()
+                await asyncio.sleep(interval)
+                try:
+                    await asyncio.to_thread(telegram_service.run_ops_check, force=False)
+                except Exception:  # noqa: BLE001
+                    pass
+
         tasks = [asyncio.create_task(_telegram_loop())]
         if enable_scheduler:
             tasks.append(asyncio.create_task(_sync_scheduler_loop()))
+            tasks.append(asyncio.create_task(_ops_alerts_loop()))
         try:
             yield
         finally:
@@ -321,6 +347,74 @@ def create_app(
             media_type="application/manifest+json",
             headers={"Cache-Control": "no-cache"},
         )
+
+    @app.get("/archive/download/{rel_path:path}", tags=["archive"])
+    def download_tagged_archive_file(
+        rel_path: str,
+        station: str | None = None,
+        date: str | None = None,
+        time: str | None = None,
+        title: str | None = None,
+        lang: str = "kn",
+    ) -> FileResponse:
+        """Download an archive audio file with lossless ID3/MP4 metadata tags embedded on-the-fly."""
+        import tempfile
+        from starlette.background import BackgroundTask
+
+        from app.modules.schedules.audio_maintenance import (
+            FfmpegAudioBackend,
+            build_tags_for_file,
+            load_audio_maintenance_config,
+            sanitize_download_filename,
+        )
+
+        target = resolve_archive_file(resolved_config.archive_dir, rel_path)
+        content_type = (
+            _EXPLICIT_AUDIO_MIME.get(target.suffix.lower())
+            or mimetypes.guess_type(str(target))[0]
+            or "audio/mpeg"
+        )
+        cfg_dir = resolved_config.station_config_path.parent
+        cfg = load_audio_maintenance_config(
+            cfg_dir / "audio_metadata.yaml",
+            base_dir=cfg_dir.parent,
+        )
+        station_label = (station or "").strip() or "Taranga"
+        iso_date = (date or "").strip()
+        slot_time = (time or "").strip()
+        program_title = (title or "").strip()
+        if station:
+            manifest = schedules_service.get_stations_manifest()
+            st_meta = next((s for s in manifest if s.get("id") == station), None)
+            if st_meta:
+                station_label = str(
+                    (st_meta.get("name_kn") if lang == "kn" else st_meta.get("name"))
+                    or st_meta.get("name")
+                    or station
+                )
+
+        tags = build_tags_for_file(
+            station_label=station_label,
+            iso_date=iso_date or "unknown",
+            slot_time=slot_time,
+            program_titles=[program_title] if program_title else [],
+            cfg=cfg,
+        )
+        dl_name = sanitize_download_filename(program_title or slot_time, station or "taranga", iso_date, target.suffix)
+
+        fd, tmp_name = tempfile.mkstemp(prefix="taranga_dl_", suffix=target.suffix)
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        backend = FfmpegAudioBackend(cfg)
+        if backend.write_tags_lossless(target, tmp_path, tags):
+            return FileResponse(
+                path=tmp_path,
+                media_type=content_type,
+                filename=dl_name,
+                background=BackgroundTask(lambda: tmp_path.unlink(missing_ok=True)),
+            )
+        tmp_path.unlink(missing_ok=True)
+        return FileResponse(path=target, media_type=content_type, filename=dl_name)
 
     @app.api_route("/archive/{rel_path:path}", methods=["GET", "HEAD"], tags=["archive"])
     def serve_archive_file(rel_path: str) -> FileResponse:

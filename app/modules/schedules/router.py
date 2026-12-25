@@ -102,6 +102,75 @@ def get_schedules_on_now(
     return OnNowResponse(**data)
 
 
+@router.post(
+    "/api/schedules/archive-maintenance",
+    tags=["schedule"],
+    dependencies=[Depends(require_admin)],
+)
+def run_archive_maintenance_endpoint(
+    request: Request,
+    schedules_service: SchedulesServiceDep,
+    station_id: str | None = Query(default=None, pattern=TRANSCRIPT_STATION_PATTERN, max_length=128),
+    date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    cleanup: bool = Query(default=True),
+    combine: bool = Query(default=True),
+    tag: bool = Query(default=True),
+    dry_run: bool = Query(default=True),
+    force_tag: bool = Query(default=False),
+    limit: int | None = Query(default=None, ge=1, le=500),
+) -> JSONResponse:
+    """Run archive quality cleanup (#44), 1-hour combining, and ID3/MP4 tagging (#47)."""
+    from .audio_maintenance import load_audio_maintenance_config, run_archive_maintenance
+
+    app_cfg = request.app.state.config
+    cfg_dir = app_cfg.station_config_path.parent
+    maint_cfg = load_audio_maintenance_config(
+        cfg_dir / "audio_metadata.yaml",
+        base_dir=cfg_dir.parent,
+    )
+    manifest = schedules_service.get_stations_manifest()
+    labels = {
+        str(st["id"]): str(
+            (st.get("name_kn") if maint_cfg.default_language == "kn" else st.get("name"))
+            or st.get("name")
+            or st["id"]
+        )
+        for st in manifest
+    }
+
+    def _load_sched(st_id: str):
+        try:
+            return schedules_service.load_normalized_schedule_json(f"{st_id}.json")
+        except Exception:
+            return None
+
+    res = run_archive_maintenance(
+        app_cfg.archive_dir,
+        cfg=maint_cfg,
+        schedules_loader=_load_sched,
+        station_labels=labels,
+        station_id=station_id,
+        date_str=date,
+        do_cleanup=cleanup,
+        do_combine=combine,
+        do_tag=tag,
+        dry_run=dry_run,
+        force_tag=force_tag,
+        limit=limit,
+    )
+    if not dry_run and isinstance(res.get("cleanup"), dict):
+        bad_count = int(res["cleanup"].get("bad_count") or 0)
+        tg = getattr(request.app.state, "telegram_service", None)
+        if tg is not None and bad_count > 0:
+            samples = [f.get("rel_path", "") for f in (res["cleanup"].get("files") or [])[:5]]
+            tg.notify_corrupt_audio_spike(
+                bad_count=bad_count,
+                action=str(res["cleanup"].get("action") or "delete"),
+                sample_files=samples,
+            )
+    return JSONResponse(content={"ok": True, **res})
+
+
 @router.get("/data/{filename}", tags=["schedule"], response_model=None)
 def get_schedule_data_file(
     filename: str,

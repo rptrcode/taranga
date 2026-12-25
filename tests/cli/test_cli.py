@@ -257,6 +257,16 @@ class TestTarangaCliFrontend(unittest.TestCase):
         self.assertTrue(prune_payload["ok"])
         self.assertTrue(prune_payload["dry_run"])
 
+        maint_dry = self._invoke("--json", "schedules", "archive-maintenance", "--station", "mysuru")
+        self.assertEqual(maint_dry.exit_code, 0, maint_dry.output)
+        maint_payload = json.loads(maint_dry.output)
+        self.assertTrue(maint_payload["ok"])
+        self.assertTrue(maint_payload["dry_run"])
+
+        tg_ops = self._invoke("--json", "telegram", "ops-check", "--no-streams")
+        self.assertEqual(tg_ops.exit_code, 0, tg_ops.output)
+        self.assertTrue(json.loads(tg_ops.output)["ok"])
+
         # Logout clears persisted session
         logout = self._invoke("--json", "auth", "logout")
         self.assertEqual(logout.exit_code, 0, logout.output)

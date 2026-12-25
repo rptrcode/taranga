@@ -6,7 +6,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..models import SUPPORTED_AUDIO_SUFFIXES, parse_chunk_time_minutes, parse_date_dir
+from ..models import (
+    SUPPORTED_AUDIO_SUFFIXES,
+    parse_chunk_duration_minutes,
+    parse_chunk_time_minutes,
+    parse_date_dir,
+)
 from .time_parser import hhmm_to_minutes
 
 
@@ -91,7 +96,8 @@ def attach_archive_coverage(
         for c_min, rel_path in recordings:
             if c_min is None:
                 continue
-            c_end = c_min + dur
+            file_dur = parse_chunk_duration_minutes(rel_path, default_min=dur)
+            c_end = c_min + file_dur
             ov_s = max(start_m, c_min)
             ov_e = min(end_m, c_end)
             if ov_e > ov_s:

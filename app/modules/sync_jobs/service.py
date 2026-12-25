@@ -60,10 +60,15 @@ class SyncJobsService:
         self._colab_cache_ts: float = 0.0
         self._colab_cache_data: dict[str, Any] | None = None
         self._launch_lock = threading.Lock()
+        self._on_job_failed: Callable[[dict[str, Any]], None] | None = None
 
     def set_on_schedule_change(self, callback: Callable[[], None] | None) -> None:
         """Register or clear the callback invoked whenever recurring schedules change."""
         self._on_schedule_change = callback
+
+    def set_on_job_failed(self, callback: Callable[[dict[str, Any]], None] | None) -> None:
+        """Register or clear the callback invoked immediately when a background sync job fails."""
+        self._on_job_failed = callback
 
     def subscribe_job_logs(self, job_id: int, loop: Any, queue: Any) -> bool:
         """Subscribe to live stdout/stderr chunks for an active job if the runner supports push."""
@@ -216,7 +221,13 @@ class SyncJobsService:
             updated = self._repo.update_job(record.id, log_path=str(final_log)) or record
 
             def _on_update(jid: int, fields: dict[str, Any]) -> None:
-                self._repo.update_job(jid, **fields)
+                updated_rec = self._repo.update_job(jid, **fields)
+                if fields.get("status") == "failed" and self._on_job_failed is not None:
+                    try:
+                        payload = updated_rec.to_dict() if updated_rec is not None else {"id": jid, **fields}
+                        self._on_job_failed(payload)
+                    except Exception:
+                        _LOG.debug("on_job_failed callback raised", exc_info=True)
 
             self._runner.launch(
                 job_id=updated.id,

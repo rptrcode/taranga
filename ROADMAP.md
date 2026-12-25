@@ -23,8 +23,8 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 | **K** | [Easy — PWA Automatic Updates](#group-k--easy--pwa-automatic-updates--x-done) | **Easy** | **Completed** | 28. Automatic PWA Asset Updates — Network-First JS/CSS & Idle Auto-Reload *(Completed)* |
 | **L** | [Easy – Medium — Discovery, Sharing & Playback UX](#group-l--easy--medium--discovery-sharing--playback-ux--x-done) | **Easy – Medium** | **Completed** | 29. Shareable Program Deep Links *(Completed)*<br>30. Playback Speed Control & Recently Played History *(Completed)*<br>31. Continuous Catch-Up Auto-Play *(Completed)*<br>32. Desktop Keyboard Shortcuts *(Completed)*<br>33. Cross-Date / Cross-Station Full-Text Search *(Completed)*<br>34. Multi-Station "What's On Now" Live Overview Grid *(Completed)* |
 | **M** | [Medium – Difficult — Offline PWA, Reminders & Audio Polish](#group-m--medium--difficult--offline-pwa-reminders--audio-polish) | **Medium – Difficult** | **Planned** | 35. Offline Episode Pinning / Downloads in PWA *(Planned)*<br>36. Program Reminders (Telegram / Browser) *(Planned)*<br>37. Volume Leveling / Loudness Normalization *(Planned)* |
-| **N** | [Easy – Medium — Operations, Retention & Listening Insights](#group-n--easy--medium--operations-retention--listening-insights) | **Easy – Medium** | **Planned** | 38. Proactive Telegram Ops Alerts *(Planned)*<br>39. Smart Archive Retention Policy *(Planned)*<br>40. Automated OCI Deploy Health Verification *(Planned)*<br>41. Admin Listening Insights Dashboard *(Planned)* |
-| **O** | [Easy – Difficult — Feeds, Stream Failover, Audio Quality & Log Hygiene](#group-o--easy--difficult--feeds-stream-failover-audio-quality--log-hygiene) | **Easy – Difficult** | **In Progress** | 42. Podcast / RSS Feed Export *(Completed)*<br>43. Backup Live Stream URL & Domain Allowlist *(Planned)*<br>44. Audio Quality Checks & Silence/Corrupt-File Quarantine *(Planned)*<br>45. Sync/Console Log Rotation & Secret Redaction *(Completed)*<br>46. Program-Boundary Offset Detection *(Planned)*<br>47. ID3 Metadata Tagging for Archive Files *(Planned)* |
+| **N** | [Easy – Medium — Operations, Retention & Listening Insights](#group-n--easy--medium--operations-retention--listening-insights) | **Easy – Medium** | **In Progress** | 38. Proactive Telegram Ops Alerts *(Completed)*<br>39. Smart Archive Retention Policy *(Planned)*<br>40. Automated OCI Deploy Health Verification *(Planned)*<br>41. Admin Listening Insights Dashboard *(Planned)* |
+| **O** | [Easy – Difficult — Feeds, Stream Failover, Audio Quality & Log Hygiene](#group-o--easy--difficult--feeds-stream-failover-audio-quality--log-hygiene) | **Easy – Difficult** | **In Progress** | 42. Podcast / RSS Feed Export *(Completed)*<br>43. Backup Live Stream URL & Domain Allowlist *(Planned)*<br>44. Audio Quality Checks, Corrupt/Silent Cleanup & 1-Hour Combining *(Completed)*<br>45. Sync/Console Log Rotation & Secret Redaction *(Completed)*<br>46. Program-Boundary Offset Detection *(Planned)*<br>47. ID3 / MP4 Metadata Tagging for Archive Files *(Completed)*<br>48. Program Chapter Markers in Combined `.m4a` Hour Files *(Planned)* |
 
 ---
 
@@ -420,10 +420,11 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 ## Group N — Easy – Medium — Operations, Retention & Listening Insights
 
 ### 38. Proactive Telegram Ops Alerts
-- **Status:** Planned
+- **Status:** Completed
 - **Difficulty:** Easy
-- **Requirements:**
-  - Reuse the Telegram module to send concise alerts on failed sync jobs, low disk space thresholds (YAML-configured), or any station missing recordings for >24 hours.
+- **Implemented:**
+  - Added `ops_alerts` live YAML config in `config/telegram.yaml` and pure health evaluators in `app/modules/telegram/ops_alerts.py` covering failed sync jobs (immediate), low disk space, stale stations (>24h), pending WAV backlog spikes, low Colab CU balance, `#44` corrupt/silent audio spikes, live `.m3u8` stream probes, silent service startup notices, and 1×/day silent morning health digests.
+  - Built anti-spam guardrails: batched single-message periodic alerts, per-key cooldown, edge-triggered `✅ Recovered` notices, IST quiet hours (`silent` / `defer`), and Telegram `disable_notification` support; wired `POST /api/telegram/ops-check`, `POST /api/telegram/daily-digest`, periodic lifespan task, and HTTP-only CLI `telegram ops-check` / `telegram daily-digest`.
 
 ### 39. Smart Archive Retention Policy
 - **Status:** Planned
@@ -460,11 +461,12 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 - **Requirements:**
   - Support an optional `fallback_live_stream_url` per station in `config/stations.yaml` for automatic player failover when the primary `.m3u8` fails, plus trusted-domain validation when #27 (Playwright capture) updates URLs.
 
-### 44. Audio Quality Checks & Silence/Corrupt-File Quarantine
-- **Status:** Planned
+### 44. Audio Quality Checks, Corrupt/Silent Cleanup & 1-Hour Combining
+- **Status:** Completed
 - **Difficulty:** Medium
-- **Requirements:**
-  - Detect 0-byte, truncated, corrupt, or mostly-silent archive recordings and flag/quarantine them for admin review so listeners do not encounter dead or silent archive tiles.
+- **Implemented:**
+  - Added `app/modules/schedules/audio_maintenance.py` and `config/audio_metadata.yaml` (live `mtime`-cached) with automatic post-`extract` hook in `app/modules/pipeline/service.py`.
+  - Detects and deletes (or quarantines) 0-byte, corrupt/unreadable, truncated, and mostly-silent (`<= -60 dB`) audio files, then losslessly merges contiguous same-hour 15-min chunks on completed past days (`date < today IST`) into `:00`-aligned `_60m`/`_45m`/`_30m` files (Option A) with updated duration matching in `archive_matcher.py` and auto-seek support in `playerController.js`.
 
 ### 45. Sync/Console Log Rotation & Secret Redaction
 - **Status:** Completed
@@ -479,8 +481,15 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 - **Requirements:**
   - When broadcasts run slightly early or late relative to the announced schedule, analyze silence or speech/music transitions near boundaries to suggest accurate start offsets without modifying original recordings.
 
-### 47. ID3 Metadata Tagging for Archive Files
+### 47. ID3 / MP4 Metadata Tagging for Archive Files
+- **Status:** Completed
+- **Difficulty:** Easy – Medium
+- **Implemented:**
+  - Losslessly embeds `artist` (station), `date`, `album`, `title` (program title), `genre`, and `comment` via `ffmpeg -c copy` (ID3v2.3 for `.mp3`, MP4 atoms for `.m4a`) in `audio_maintenance.py`, skipping already-matching files.
+  - Added on-the-fly tagged download endpoint `GET /archive/download/{rel_path}` with an inline player Download button, admin `POST /api/schedules/archive-maintenance`, HTTP-only CLI `schedules archive-maintenance`, and tests in `tests/modules/schedules/test_audio_maintenance.py`.
+
+### 48. Program Chapter Markers in Combined `.m4a` Hour Files
 - **Status:** Planned
 - **Difficulty:** Easy – Medium
 - **Requirements:**
-  - Embed station name, broadcast date, and program title ID3 tags into archive MP3s or downloaded clips so external media players display clean metadata.
+  - Embed FFmpeg `FFMETADATA1` chapter markers for each program airing inside combined 1-hour `.m4a` files (`1000_..._60m.m4a`) so external players (VLC, Apple, Android) display clickable program chapters.

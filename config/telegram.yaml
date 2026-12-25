@@ -11,3 +11,28 @@ suppress_when_idle: true       # true | false (skip sending when 0 active listen
 deduplicate_unchanged: true    # true | false (skip sending if active listener snapshot has not changed)
 api_base_url: https://api.telegram.org
 request_timeout_seconds: 10    # HTTP timeout for Telegram Bot API requests
+
+# ── Proactive Ops Alerts (#38) ────────────────────────────────────────────────
+# Anti-spam: findings are batched into 1 message, edge-triggered with cooldown,
+# quiet-hours aware, and routine/info updates use silent Telegram delivery.
+ops_alerts:
+  enabled: true
+  check_interval_seconds: 1800    # periodic check cadence (30 min; min: 60)
+  cooldown_seconds: 21600         # suppress duplicate alerts per key for 6 hours
+  quiet_hours_ist: "23:00-07:00"  # non-critical alerts during sleep hours ("" disables)
+  quiet_hours_mode: silent        # silent (disable_notification) | defer
+  send_recovery_notices: true     # send a brief silent "✅ Recovered" when an alert clears
+  alert_on_failed_sync_job: true  # immediate alert when a background sync job fails
+  alert_on_service_startup: true  # silent notice when taranga.service starts/restarts
+  min_disk_free_gb: 5.0           # alert if free disk space drops below N GB (0 disables)
+  max_disk_used_pct: 90.0         # alert if disk usage >= N% (0 disables)
+  stale_station_hours: 24         # alert if a station has no new recording for > N hours (0 disables)
+  ignored_stations:               # stations excluded from stale-recording checks (e.g. live-only)
+    - FM_Amrutvarshini
+  min_colab_cu: 10.0              # alert if Colab compute units drop below N CU (0 disables)
+  max_pending_wavs: 25            # alert if web/pending_wavs exceeds N files (0 disables)
+  corrupt_audio_spike_threshold: 5  # alert if #44 cleanup removes >= N bad files in one run (0 disables)
+  check_live_streams: true        # probe station .m3u8 URLs for 403/404/unreachable failures
+  live_stream_timeout_seconds: 8.0
+  daily_digest_enabled: true      # 1x/day silent morning health summary
+  daily_digest_time_ist: "08:00"  # HH:MM in IST (Asia/Kolkata)

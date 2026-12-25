@@ -32,5 +32,6 @@ class TelegramTransportProtocol(Protocol):
         text: str,
         api_base_url: str,
         timeout_seconds: float,
+        disable_notification: bool = False,
     ) -> None:
         ...

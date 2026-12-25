@@ -111,3 +111,29 @@ def render_on_now(data: dict[str, Any], *, as_json: bool = False) -> None:
             nxt_title = nxt.get("kn") or nxt.get("en") or ""
             nxt_part = f"  | Next {nxt.get('time', '')}: {nxt_title}"
         click.echo(f"  {st.get('station_id', ''):<16}{live_tag:<7}  {cur_time}  {cur_title}{nxt_part}")
+
+
+def render_archive_maintenance(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        render_json(data)
+        return
+    mode = "[dry-run]" if data.get("dry_run") else "[applied]"
+    click.echo(f"Archive Maintenance {mode}")
+    cleanup = data.get("cleanup")
+    if isinstance(cleanup, dict):
+        click.echo(
+            f"  Cleanup ({cleanup.get('action')}): {cleanup.get('bad_count', 0)} bad / "
+            f"{cleanup.get('scanned', 0)} scanned ({cleanup.get('freed_bytes', 0)} bytes)"
+        )
+    combine = data.get("combine")
+    if isinstance(combine, dict):
+        click.echo(
+            f"  Combine (1h): {combine.get('combined_count', 0)} group(s), "
+            f"{combine.get('sources_removed', 0)} chunk(s) merged"
+        )
+    tagging = data.get("tagging")
+    if isinstance(tagging, dict):
+        click.echo(
+            f"  Tagging (ID3/MP4): {tagging.get('tagged_count', 0)} tagged, "
+            f"{tagging.get('skipped_count', 0)} skipped"
+        )

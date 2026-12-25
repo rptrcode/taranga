@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import json
 import logging
 from pathlib import Path
 from typing import Any, Callable
 
+from app.core.config import load_yaml_mapping
 from app.core.exceptions import ValidationError
 
 from .extract_stage import extract_schedules
@@ -231,20 +233,75 @@ class PipelineService:
     ) -> ExtractResult:
         """Rebuild `web/data/*.json` from transcripts + archive files + YAML configs."""
         cfg = self._config_provider.get_config()
-        return extract_schedules(
-            transcripts_dir=self._transcripts_dir,
-            archive_dir=self._archive_dir,
-            output_web_dir=self._web_dir,
-            station_config_path=self._station_config_path,
-            program_headings_path=self._program_headings_path,
-            readonly_legacy_prefix=cfg.readonly_legacy_prefix,
-            regular_programs_dir=self._regular_programs_dir,
-            bulletin_windows_by_station=cfg.bulletin_windows,
-            bulletin_tolerance_minutes=cfg.bulletin_tolerance_minutes,
-            chunk_duration_min=cfg.chunk_duration_min,
-            stations_filter=stations or None,
-            apply=apply,
-        )
+
+        def _do_extract() -> ExtractResult:
+            return extract_schedules(
+                transcripts_dir=self._transcripts_dir,
+                archive_dir=self._archive_dir,
+                output_web_dir=self._web_dir,
+                station_config_path=self._station_config_path,
+                program_headings_path=self._program_headings_path,
+                readonly_legacy_prefix=cfg.readonly_legacy_prefix,
+                regular_programs_dir=self._regular_programs_dir,
+                bulletin_windows_by_station=cfg.bulletin_windows,
+                bulletin_tolerance_minutes=cfg.bulletin_tolerance_minutes,
+                chunk_duration_min=cfg.chunk_duration_min,
+                stations_filter=stations or None,
+                apply=apply,
+            )
+
+        result = _do_extract()
+
+        # Post-extract maintenance hook (#44 cleanup + Option A 1-hour combine + #47 ID3/MP4 tagging).
+        if apply:
+            audio_cfg_path = self._station_config_path.parent / "audio_metadata.yaml"
+            if audio_cfg_path.is_file():
+                try:
+                    from app.modules.schedules.audio_maintenance import (
+                        load_audio_maintenance_config,
+                        run_archive_maintenance,
+                    )
+
+                    maint_cfg = load_audio_maintenance_config(
+                        audio_cfg_path,
+                        base_dir=self._station_config_path.parent.parent,
+                    )
+                    if maint_cfg.auto_run_after_extract:
+                        stations_raw = load_yaml_mapping(self._station_config_path).get("stations") or {}
+                        labels = {
+                            str(st_id): str(
+                                (meta.get("name_kn") if maint_cfg.default_language == "kn" else meta.get("display_name"))
+                                or meta.get("display_name")
+                                or st_id
+                            )
+                            for st_id, meta in stations_raw.items()
+                            if isinstance(meta, dict)
+                        }
+
+                        def _load_sched(st_id: str) -> dict[str, Any] | None:
+                            p = self._web_dir / "data" / f"{st_id}.json"
+                            if not p.is_file():
+                                return None
+                            try:
+                                return json.loads(p.read_text(encoding="utf-8"))
+                            except (OSError, ValueError):
+                                return None
+
+                        target_stations = list(stations) if stations else [None]
+                        for st_filter in target_stations:
+                            run_archive_maintenance(
+                                self._archive_dir,
+                                cfg=maint_cfg,
+                                schedules_loader=_load_sched,
+                                station_labels=labels,
+                                reextract_callback=lambda: _do_extract(),
+                                station_id=st_filter,
+                                dry_run=False,
+                            )
+                except Exception as exc:
+                    _LOG.warning("Post-extract archive maintenance hook failed: %s", exc)
+
+        return result
 
     def run_sync(
         self,

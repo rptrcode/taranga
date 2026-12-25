@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse
 
 from app.modules.auth import require_admin, require_same_origin
 
@@ -46,3 +47,28 @@ def send_telegram_update_now(
         recipients=result.recipients,
         message=result.message,
     )
+
+
+@router.post("/ops-check")
+def run_telegram_ops_check(
+    service: TelegramServiceDep,
+    force: bool = Query(default=False),
+    check_streams: bool = Query(default=True),
+    _: None = Depends(require_admin),
+    __: None = Depends(require_same_origin),
+) -> JSONResponse:
+    """Run proactive ops health checks (disk, stale stations, pending WAVs, Colab CU, live streams)."""
+    result = service.run_ops_check(force=force, include_live_streams=check_streams)
+    return JSONResponse(content={"ok": True, **result})
+
+
+@router.post("/daily-digest")
+def send_telegram_daily_digest(
+    service: TelegramServiceDep,
+    force: bool = Query(default=True),
+    _: None = Depends(require_admin),
+    __: None = Depends(require_same_origin),
+) -> JSONResponse:
+    """Send the silent daily health digest immediately to configured Telegram chats."""
+    result = service.send_daily_digest(force=force)
+    return JSONResponse(content={"ok": True, **result})

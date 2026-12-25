@@ -33,7 +33,7 @@ import { playStationSwitchTone } from "./playerTone.js";
 const DEFAULT_SEEK_STEP_SECONDS = 30;
 const PERSIST_THROTTLE_MS = 10_000;
 const MAX_AUTO_SEEK_OFFSET_SECONDS = 2 * 3600;
-const ARCHIVE_FILENAME_RE = /(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:\.[a-z0-9]+)?$/i;
+const ARCHIVE_FILENAME_RE = /(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:_\d{2,3}m)?(?:\.[a-z0-9]+)?$/i;
 const HHMM_RE = /^(\d{1,2}):(\d{2})$/;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

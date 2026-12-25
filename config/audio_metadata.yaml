@@ -1,0 +1,37 @@
+# Taranga Audio Maintenance, Quality Cleanup, 1-Hour Combining & ID3/MP4 Tagging
+#
+# Read live (mtime-cached) without restarting the server.
+# Never store credentials, tokens, or secrets in this file.
+
+ffmpeg_binary: ffmpeg
+ffprobe_binary: ffprobe
+timeout_seconds: 60
+
+# Automatically run cleanup + 1-hour combine + tagging after `extract --apply`
+auto_run_after_extract: true
+
+# ── Stage 1: Audio Quality Cleanup (#44) ──────────────────────────────────────
+cleanup:
+  enabled: true
+  bad_file_action: delete          # delete | quarantine
+  quarantine_dir: ./web/quarantine
+  min_duration_seconds: 10         # files shorter than this are treated as corrupt/truncated
+  check_silence: true              # run ffmpeg volumedetect to catch dead/silent recordings
+  silence_db_threshold: -60.0      # mean_volume <= threshold (dB) is treated as silent
+  skip_today: true                 # leave today's in-progress recordings untouched during cleanup
+
+# ── Stage 2: 15-Min -> 1-Hour Contiguous Combining (Option A) ─────────────────
+combine:
+  enabled: true
+  chunk_duration_minutes: 15       # source chunk length in minutes
+  only_past_days: true             # ONLY combine dates < today IST (prevents hourly sync re-downloads)
+  min_duration_ratio: 0.75         # verified merged duration must be >= ratio * sum(source durations)
+
+# ── Stage 3: ID3 / MP4 Metadata Tagging (#47) ─────────────────────────────────
+tagging:
+  enabled: true
+  default_language: kn             # kn | en | both
+  album_template: "{station} — {date}"
+  genre: "Radio"
+  comment_tag: "Taranga FM Archive"
+  batch_default_limit: 50
