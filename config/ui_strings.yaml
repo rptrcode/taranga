@@ -101,6 +101,16 @@ kn:
   recently_played: ಇತ್ತೀಚೆಗೆ ಕೇಳಿದವು
   clear_history: ಇತಿಹಾಸ ಅಳಿಸಿ
   no_recent_history: ಇತ್ತೀಚೆಗೆ ಕೇಳಿದ ಕಾರ್ಯಕ್ರಮಗಳು ಇನ್ನೂ ಇಲ್ಲ.
+  reminders: ಜ್ಞಾಪನೆಗಳು
+  reminders_title: ಕಾರ್ಯಕ್ರಮ ಜ್ಞಾಪನೆಗಳು
+  add_reminder: + ಜ್ಞಾಪನೆ ಸೇರಿಸಿ
+  set_reminder: ಜ್ಞಾಪನೆ ಹೊಂದಿಸಿ
+  edit_reminder: ಜ್ಞಾಪನೆ ಸಂಪಾದಿಸಿ
+  android_calendar_sync: ಆಂಡ್ರಾಯ್ಡ್ ಕ್ಯಾಲೆಂಡರ್ ಸಿಂಕ್
+  android_calendar_sync_desc: ICSx⁵ (ಪ್ರತಿ 30 ನಿಮಿಷಕ್ಕೊಮ್ಮೆ ಸ್ವಯಂ ಸಿಂಕ್) ಅಥವಾ Google Calendar ("Add by URL") ಮೂಲಕ ಚಂದಾದಾರರಾಗಿ, ಅಥವಾ ಕೆಳಗಿನ ಯಾವುದೇ ಜ್ಞಾಪನೆಯಲ್ಲಿ .ics ಒತ್ತಿ.
+  copy_feed_url: ಲಿಂಕ್ ನಕಲಿಸಿ
+  subscribe_calendar: ಚಂದಾದಾರರಾಗಿ (webcal://)
+  download_all_ics: ಎಲ್ಲವನ್ನೂ ಡೌನ್‌ಲೋಡ್ (.ics)
 
 en:
   brand_title: Taranga
@@ -200,3 +210,13 @@ en:
   recently_played: Recently Played
   clear_history: Clear history
   no_recent_history: No recently played programs yet.
+  reminders: Reminders
+  reminders_title: Program Reminders
+  add_reminder: + Add Reminder
+  set_reminder: Set reminder
+  edit_reminder: Edit reminder
+  android_calendar_sync: Sync to Native Android Calendar
+  android_calendar_sync_desc: Subscribe once via ICSx⁵ (auto-syncs every 30 min with alerts into Android Calendar) or Google Calendar ("Add by URL"), or tap "Add to Calendar (.ics)" on any reminder below.
+  copy_feed_url: Copy URL
+  subscribe_calendar: Subscribe (webcal://)
+  download_all_ics: Download All (.ics)

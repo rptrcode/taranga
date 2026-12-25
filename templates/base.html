@@ -224,6 +224,9 @@
         <button id="history-btn" type="button" class="btn" aria-pressed="false" aria-controls="history-panel" data-i18n-title="recently_played" title="Recently Played">
           <span data-i18n="recent">Recent</span> (<span id="history-count">0</span>)
         </button>
+        <button id="reminders-btn" type="button" class="btn" aria-pressed="false" aria-controls="reminders-panel" data-i18n-title="reminders" title="Program Reminders">
+          <span data-i18n="reminders">Reminders</span> (<span id="reminders-count">0</span>)
+        </button>
         <button id="carousel-theme-toggle" type="button" class="btn" title="Switch carousel theme">Style: Classic</button>
         <button id="carousel-height-toggle" type="button" class="btn" title="Cycle carousel height">Height: Compact</button>
       </div>
@@ -307,6 +310,30 @@
       </div>
       <p id="history-status" class="status-inline" role="status"></p>
       <div id="history-list" class="favorites-list"></div>
+    </section>
+
+    <section id="reminders-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2 data-i18n="reminders_title">Program Reminders</h2>
+        <div class="dialog-actions">
+          <button id="reminders-add-custom-btn" type="button" class="btn btn-primary" data-i18n="add_reminder">+ Add Reminder</button>
+        </div>
+      </div>
+      <div class="reminder-sync-card">
+        <div class="reminder-sync-head">
+          <strong data-i18n="android_calendar_sync">Sync to Native Android Calendar</strong>
+          <p class="reminder-sync-desc" data-i18n="android_calendar_sync_desc">
+            Subscribe once via ICSx⁵ (auto-syncs every 30 min with alerts into Android Calendar) or Google Calendar ("Add by URL"), or tap "Add to Calendar (.ics)" on any reminder below.
+          </p>
+        </div>
+        <div class="reminder-sync-controls">
+          <input id="reminders-feed-url" type="text" class="control reminder-feed-input" readonly aria-label="Calendar feed URL">
+          <button id="reminders-copy-feed-btn" type="button" class="btn" data-i18n="copy_feed_url">Copy URL</button>
+          <a id="reminders-webcal-link" class="btn btn-primary" href="/feeds/reminders.ics" data-i18n="subscribe_calendar">Subscribe (webcal://)</a>
+          <a id="reminders-download-all-ics" class="btn" href="/feeds/reminders.ics" download="taranga-reminders.ics" data-i18n="download_all_ics">Download All (.ics)</a>
+        </div>
+      </div>
+      <div id="reminders-list" class="reminders-list"></div>
     </section>
 
     <section id="regular-programs-panel" class="canvas-panel" hidden>
@@ -485,6 +512,77 @@
       <div class="dialog-actions">
         <button id="row-tag-cancel" type="button" class="btn">Cancel</button>
         <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="reminder-dialog" class="app-dialog reminder-dialog">
+    <div class="dialog-header">
+      <h2 id="reminder-dialog-title">Set Program Reminder</h2>
+      <button id="reminder-dialog-close" type="button" class="btn" data-i18n="close">Close</button>
+    </div>
+    <p id="reminder-dialog-summary" class="status-inline" hidden></p>
+    <form id="reminder-form" class="dialog-form reminder-form">
+      <input id="reminder-id-input" type="hidden">
+      <input id="reminder-station-id-input" type="hidden">
+      <input id="reminder-station-name-input" type="hidden">
+      <input id="reminder-program-kn-input" type="hidden">
+      <input id="reminder-program-en-input" type="hidden">
+      <input id="reminder-program-rom-input" type="hidden">
+
+      <label for="reminder-title-input">Program Title</label>
+      <input id="reminder-title-input" type="text" class="control" placeholder="Program name" required>
+
+      <div class="reminder-form-grid">
+        <div class="reminder-field">
+          <label for="reminder-date-input">Date</label>
+          <input id="reminder-date-input" type="date" class="control" required>
+        </div>
+        <div class="reminder-field">
+          <label for="reminder-time-input">Time (IST)</label>
+          <input id="reminder-time-input" type="time" class="control" required>
+        </div>
+        <div class="reminder-field">
+          <label for="reminder-duration-input">Duration (min)</label>
+          <input id="reminder-duration-input" type="number" class="control" min="5" max="240" step="5" value="30" required>
+        </div>
+      </div>
+
+      <div class="reminder-form-grid">
+        <div class="reminder-field">
+          <label for="reminder-repeat-select">Repeat</label>
+          <select id="reminder-repeat-select" class="control"></select>
+        </div>
+        <div class="reminder-field">
+          <label for="reminder-lead-select">Alert Before</label>
+          <select id="reminder-lead-select" class="control"></select>
+        </div>
+      </div>
+
+      <div id="reminder-weekdays-row" class="reminder-field" hidden>
+        <label>Repeat on Days</label>
+        <div id="reminder-weekdays-group" class="reminder-weekdays-group" role="group" aria-label="Repeat weekdays"></div>
+      </div>
+
+      <div id="reminder-until-row" class="reminder-field" hidden>
+        <label for="reminder-until-input">Repeat Until (optional)</label>
+        <input id="reminder-until-input" type="date" class="control">
+      </div>
+
+      <label for="reminder-notes-input">Notes (optional)</label>
+      <input id="reminder-notes-input" type="text" class="control" maxlength="500" placeholder="Optional note for calendar event">
+
+      <p id="reminder-error" class="error-text" hidden></p>
+
+      <div class="dialog-actions">
+        <button id="reminder-delete-btn" type="button" class="btn btn-danger" hidden>Delete</button>
+        <button id="reminder-submit-btn" type="submit" class="btn btn-primary">Save Reminder</button>
+      </div>
+
+      <div id="reminder-export-row" class="reminder-export-row" hidden>
+        <span class="reminder-export-label">Sync to Android Calendar:</span>
+        <a id="reminder-export-ics-link" class="btn btn-sm btn-accent" href="#" download>Add to Calendar (.ics)</a>
+        <a id="reminder-export-google-link" class="btn btn-sm" href="#" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>
       </div>
     </form>
   </dialog>

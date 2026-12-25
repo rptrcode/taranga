@@ -144,6 +144,7 @@ export class SchedulesController {
     this.getNowIst = options.getNowIst || getNowIst;
     this.getTagsForProgram = options.getTagsForProgram || (() => []);
     this.isFavorited = options.isFavorited || (() => false);
+    this.hasReminder = options.hasReminder || (() => false);
     this.isRegularEpisode = options.isRegularEpisode || (() => false);
     this.onLocationChange = options.onLocationChange || null;
     this.splitter = new ProgramHeadingSplitter(options.splitterHooks);
@@ -1245,6 +1246,10 @@ export class SchedulesController {
             tags: rawTags,
             displayTags,
             isFavorited: this.isFavorited(stationId, dateStr, slotTime),
+            hasReminder: this.hasReminder(stationId, slotTime, dateStr),
+            reminderLabel: this.hasReminder(stationId, slotTime, dateStr)
+              ? translateUi(this.uiStrings, this.lang, "edit_reminder", "Edit reminder")
+              : translateUi(this.uiStrings, this.lang, "set_reminder", "Set reminder"),
             isRegular: this.isRegularEpisode(stationId, dateStr, slotTime),
             shareLabel: translateUi(this.uiStrings, this.lang, "share_link", "Share link"),
             isAdmin: this.isAdmin(),

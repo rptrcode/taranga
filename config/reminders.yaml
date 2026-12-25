@@ -1,0 +1,39 @@
+# Taranga Program Reminders & Native Android Calendar Sync Configuration
+#
+# Read live (mtime-cached) without restarting the server.
+# Used by app/modules/reminders/ and exposed to the Web UI via GET /api/reminders.
+
+timezone: Asia/Kolkata
+calendar_name: Taranga Radio Reminders
+calendar_description: Program reminders from Taranga (All India Radio / Akashvani)
+calendar_refresh_minutes: 30
+
+# Default event duration (minutes) when a program slot's end time cannot be inferred.
+default_duration_minutes: 30
+min_duration_minutes: 5
+max_duration_minutes: 240
+
+# Default alert lead time (minutes before broadcast) and UI presets.
+default_lead_minutes: 10
+lead_minutes_presets:
+  - 0
+  - 5
+  - 10
+  - 15
+  - 30
+  - 60
+
+# Supported recurrence modes.
+repeat_types:
+  - once
+  - daily
+  - weekdays
+  - weekends
+  - weekly
+  - monthly
+
+# Optional canonical public URL used in calendar deep links (falls back to request base URL).
+public_base_url: ""
+
+# Safety cap on total stored reminders.
+max_reminders: 200

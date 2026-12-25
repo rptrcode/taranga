@@ -37,6 +37,12 @@ from app.modules.regular_programs import (
     YamlRegularCatalogProvider,
     router as regular_programs_router,
 )
+from app.modules.reminders import (
+    RemindersRepository,
+    RemindersService,
+    YamlRemindersConfigProvider,
+    router as reminders_router,
+)
 from app.modules.schedules import (
     FileSystemScheduleDataRepository,
     FileSystemTranscriptRepository,
@@ -147,6 +153,10 @@ def create_app(
     favorites_service = FavoritesService(
         repository=FavoritesRepository(database),
         schedule_lookup=FileSystemScheduleLookup(resolved_config.web_dir),
+    )
+    reminders_service = RemindersService(
+        repository=RemindersRepository(database),
+        config_provider=YamlRemindersConfigProvider(resolved_config.reminders_config_path),
     )
     regular_programs_service = RegularProgramsService(
         schedule_provider=FileSystemRegularScheduleProvider(resolved_config.web_dir),
@@ -276,6 +286,7 @@ def create_app(
     app.state.settings_service = settings_service
     app.state.schedules_service = schedules_service
     app.state.favorites_service = favorites_service
+    app.state.reminders_service = reminders_service
     app.state.regular_programs_service = regular_programs_service
     app.state.tags_service = tags_service
     app.state.telegram_service = telegram_service
@@ -307,6 +318,7 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(schedules_router)
     app.include_router(favorites_router)
+    app.include_router(reminders_router)
     app.include_router(regular_programs_router)
     app.include_router(tags_router)
     app.include_router(telegram_router)

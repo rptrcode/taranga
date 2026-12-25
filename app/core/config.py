@@ -35,6 +35,7 @@ class AppConfig:
     sync_jobs_config_path: Path = Path("config/sync_jobs.yaml")
     pipeline_config_path: Path = Path("config/pipeline.yaml")
     oci_config_path: Path = Path("config/oci.yaml")
+    reminders_config_path: Path = Path("config/reminders.yaml")
     regular_programs_dir: Path = Path("config/regular_programs")
     state_dir: Path = Path("web/state")
     host: str = DEFAULT_HOST
@@ -61,6 +62,7 @@ class AppConfig:
         sync_jobs_config_path: Path | None = None,
         pipeline_config_path: Path | None = None,
         oci_config_path: Path | None = None,
+        reminders_config_path: Path | None = None,
         regular_programs_dir: Path | None = None,
         host: str | None = None,
         port: int | None = None,
@@ -154,6 +156,11 @@ class AppConfig:
             "TARANGA_OCI_CONFIG_PATH",
             config_dir / "oci.yaml",
         )
+        resolved_reminders_cfg = _resolve_path(
+            reminders_config_path,
+            "TARANGA_REMINDERS_CONFIG_PATH",
+            config_dir / "reminders.yaml",
+        )
         resolved_regular_programs_dir = _resolve_path(
             regular_programs_dir,
             "TARANGA_REGULAR_PROGRAMS_DIR",
@@ -184,6 +191,7 @@ class AppConfig:
             sync_jobs_config_path=resolved_sync_jobs_cfg,
             pipeline_config_path=resolved_pipeline_cfg,
             oci_config_path=resolved_oci_cfg,
+            reminders_config_path=resolved_reminders_cfg,
             regular_programs_dir=resolved_regular_programs_dir,
             state_dir=resolved_state_dir,
             host=resolved_host,

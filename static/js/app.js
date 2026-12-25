@@ -31,6 +31,8 @@ import { playStationSwitchTone } from "./modules/player/playerTone.js";
 import { PlayerView } from "./modules/player/playerView.js";
 import { RegularProgramsController } from "./modules/regular_programs/regularProgramsController.js";
 import { RegularProgramsView } from "./modules/regular_programs/regularProgramsView.js";
+import { RemindersController } from "./modules/reminders/remindersController.js";
+import { RemindersView } from "./modules/reminders/remindersView.js";
 import { SchedulesController, getArchiveFilesForSlot } from "./modules/schedules/schedulesController.js";
 import { SchedulesView } from "./modules/schedules/schedulesView.js";
 import { SettingsController } from "./modules/settings/settingsController.js";
@@ -49,6 +51,7 @@ async function bootstrap() {
   let onNowController = null;
   let historyController = null;
   let favoritesController = null;
+  let remindersController = null;
   let tagsController = null;
   let regularProgramsController = null;
   let syncJobsController = null;
@@ -69,6 +72,7 @@ async function bootstrap() {
     regulars: byId("regular-programs-panel"),
     tags: byId("tags-panel"),
     history: byId("history-panel"),
+    reminders: byId("reminders-panel"),
     sync: byId("sync-jobs-panel"),
   };
   const canvasToggleBtns = {
@@ -77,6 +81,7 @@ async function bootstrap() {
     regulars: byId("regular-programs-btn"),
     tags: byId("tags-btn"),
     history: byId("history-btn"),
+    reminders: byId("reminders-btn"),
     sync: byId("sync-jobs-btn"),
   };
 
@@ -418,6 +423,55 @@ async function bootstrap() {
     },
   );
 
+  remindersController = new RemindersController(
+    new RemindersView({
+      countEl: byId("reminders-count"),
+      panelEl: byId("reminders-panel"),
+      listEl: byId("reminders-list"),
+      feedUrlInput: byId("reminders-feed-url"),
+      webcalLinkEl: byId("reminders-webcal-link"),
+      copyFeedBtn: byId("reminders-copy-feed-btn"),
+      downloadAllIcsLink: byId("reminders-download-all-ics"),
+      addCustomBtn: byId("reminders-add-custom-btn"),
+      dialogEl: byId("reminder-dialog"),
+      dialogTitleEl: byId("reminder-dialog-title"),
+      formEl: byId("reminder-form"),
+      idInput: byId("reminder-id-input"),
+      stationIdInput: byId("reminder-station-id-input"),
+      stationNameInput: byId("reminder-station-name-input"),
+      programKnInput: byId("reminder-program-kn-input"),
+      programEnInput: byId("reminder-program-en-input"),
+      programRomInput: byId("reminder-program-rom-input"),
+      summaryEl: byId("reminder-dialog-summary"),
+      titleInput: byId("reminder-title-input"),
+      dateInput: byId("reminder-date-input"),
+      timeInput: byId("reminder-time-input"),
+      durationInput: byId("reminder-duration-input"),
+      repeatSelect: byId("reminder-repeat-select"),
+      weekdaysRowEl: byId("reminder-weekdays-row"),
+      weekdaysGroupEl: byId("reminder-weekdays-group"),
+      untilRowEl: byId("reminder-until-row"),
+      untilInput: byId("reminder-until-input"),
+      leadSelect: byId("reminder-lead-select"),
+      notesInput: byId("reminder-notes-input"),
+      errorEl: byId("reminder-error"),
+      submitBtn: byId("reminder-submit-btn"),
+      deleteBtn: byId("reminder-delete-btn"),
+      exportRowEl: byId("reminder-export-row"),
+      exportIcsLinkEl: byId("reminder-export-ics-link"),
+      exportGoogleLinkEl: byId("reminder-export-google-link"),
+    }),
+    {
+      getLang,
+      getStationLabel,
+      getActiveStation: () => ({
+        id: schedulesController?.activeStationId || "mysuru",
+        name: getStationLabel(schedulesController?.activeStationId || "mysuru", getLang()),
+      }),
+      onChange: rerenderSchedules,
+    },
+  );
+
   schedulesController = new SchedulesController(schedulesView, {
     isAdmin: () => authController.authenticated,
     isLiveActive: () => playerController.isLiveActive(),
@@ -425,6 +479,7 @@ async function bootstrap() {
     getPlaybackSnapshot: () => playerController.getPlaybackSnapshot(),
     getTagsForProgram: (stationId, date, time) => tagsController.getTagsForProgram(stationId, date, time),
     isFavorited: (stationId, date, time) => favoritesController.has(makeFavoriteKey(stationId, date, time)),
+    hasReminder: (stationId, time, date) => remindersController.hasReminderForSlot(stationId, time, date),
     isRegularEpisode: (stationId, date, time) =>
       regularProgramsController.isRegularEpisode(stationId, date, time),
     onLocationChange: ({ stationId, date, time }) => {
@@ -754,7 +809,9 @@ async function bootstrap() {
       },
       onInlinePlayerAction: handleInlinePlayerAction,
       onRowAction: ({ action, tagName, meta }) => {
-        if (action === "share") {
+        if (action === "reminder") {
+          remindersController.openForSlot(meta);
+        } else if (action === "share") {
           const url = buildDeepLinkUrl({
             stationId: meta.stationId,
             date: meta.date,
@@ -945,6 +1002,14 @@ async function bootstrap() {
     },
   });
 
+  remindersController.bindEvents({ dialogCloseBtn: byId("reminder-dialog-close") });
+  byId("reminders-btn")?.addEventListener("click", () => {
+    const opened = toggleCanvasMode("reminders");
+    if (opened) {
+      remindersController.refresh().catch((err) => console.warn("Failed to refresh reminders:", err));
+    }
+  });
+
   // --- Initial Load ---
   const initialDeepLink = parseDeepLinkParams();
   const hasDeepLink = Boolean(initialDeepLink.station || initialDeepLink.date || initialDeepLink.time);
@@ -953,6 +1018,7 @@ async function bootstrap() {
   syncAdminControls();
   favoritesController.init();
   historyController.init();
+  remindersController.init();
   tagsController.init().catch((err) => console.warn("Initial tags load failed:", err));
   const effSettings = settingsController.effectiveSettings;
   playerController.init({
@@ -985,6 +1051,7 @@ async function bootstrap() {
   settingsController.refreshView();
   favoritesController.refreshView();
   historyController.refreshView();
+  remindersController.render();
   tagsController.refreshView();
   playerApi.setLiveStreams(schedulesController.stations);
   if (schedulesController.activeStationId) {

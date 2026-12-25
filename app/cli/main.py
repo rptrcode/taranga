@@ -14,6 +14,7 @@ from app.cli.modules.auth import auth_group
 from app.cli.modules.favorites import favorites_group
 from app.cli.modules.player import player_group
 from app.cli.modules.regular_programs import regular_programs_group
+from app.cli.modules.reminders import reminders_group
 from app.cli.modules.schedules import schedules_group
 from app.cli.modules.settings import settings_group
 from app.cli.modules.sync_jobs import sync_jobs_group
@@ -108,6 +109,7 @@ def create_cli(
     cli.add_command(schedules_group)
     cli.add_command(player_group)
     cli.add_command(favorites_group)
+    cli.add_command(reminders_group)
     cli.add_command(regular_programs_group)
     cli.add_command(tags_group)
     cli.add_command(telegram_group)

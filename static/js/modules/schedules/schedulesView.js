@@ -27,6 +27,33 @@ function buildFavoriteStarButton(isFavorited) {
   return favBtn;
 }
 
+function buildReminderBellButton(hasReminder = false, label = "Set reminder") {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "card-reminder-btn";
+  if (hasReminder) btn.classList.add("is-active");
+  btn.dataset.rowAction = "reminder";
+  btn.setAttribute("aria-pressed", String(Boolean(hasReminder)));
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "card-reminder-icon");
+  svg.setAttribute("fill", hasReminder ? "currentColor" : "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path1 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path1.setAttribute("d", "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9");
+  const path2 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path2.setAttribute("d", "M13.73 21a2 2 0 0 1-3.46 0");
+  svg.append(path1, path2);
+  btn.appendChild(svg);
+  return btn;
+}
+
 function buildShareLinkButton(label = "Share link") {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -504,7 +531,12 @@ export class SchedulesView {
         liveBadge.textContent = "Live";
         timeEl.append(" ", liveBadge);
       }
-      topRight.append(timeEl, buildShareLinkButton(row.shareLabel || "Share link"), buildFavoriteStarButton(row.isFavorited));
+      topRight.append(
+        timeEl,
+        buildReminderBellButton(row.hasReminder, row.reminderLabel || "Set reminder"),
+        buildShareLinkButton(row.shareLabel || "Share link"),
+        buildFavoriteStarButton(row.isFavorited),
+      );
       topRow.appendChild(topRight);
 
       const bodyRow = document.createElement("div");

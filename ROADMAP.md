@@ -22,7 +22,7 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 | **J** | [Medium — Automated Daily Live Stream Discovery](#group-j--medium--automated-daily-live-stream-discovery) | **Medium** | **Planned** | 27. Daily Playwright Live Stream URL Capture & Sync *(Planned)* |
 | **K** | [Easy — PWA Automatic Updates](#group-k--easy--pwa-automatic-updates--x-done) | **Easy** | **Completed** | 28. Automatic PWA Asset Updates — Network-First JS/CSS & Idle Auto-Reload *(Completed)* |
 | **L** | [Easy – Medium — Discovery, Sharing & Playback UX](#group-l--easy--medium--discovery-sharing--playback-ux--x-done) | **Easy – Medium** | **Completed** | 29. Shareable Program Deep Links *(Completed)*<br>30. Playback Speed Control & Recently Played History *(Completed)*<br>31. Continuous Catch-Up Auto-Play *(Completed)*<br>32. Desktop Keyboard Shortcuts *(Completed)*<br>33. Cross-Date / Cross-Station Full-Text Search *(Completed)*<br>34. Multi-Station "What's On Now" Live Overview Grid *(Completed)* |
-| **M** | [Medium – Difficult — Offline PWA, Reminders & Audio Polish](#group-m--medium--difficult--offline-pwa-reminders--audio-polish) | **Medium – Difficult** | **Planned** | 35. Offline Episode Pinning / Downloads in PWA *(Planned)*<br>36. Program Reminders (Telegram / Browser) *(Planned)*<br>37. Volume Leveling / Loudness Normalization *(Planned)* |
+| **M** | [Medium – Difficult — Offline PWA, Reminders & Audio Polish](#group-m--medium--difficult--offline-pwa-reminders--audio-polish) | **Medium – Difficult** | **In Progress** | 35. Offline Episode Pinning / Downloads in PWA *(Planned)*<br>36. Program Reminders & Native Android Calendar Sync *(Completed)*<br>37. Volume Leveling / Loudness Normalization *(Planned)* |
 | **N** | [Easy – Medium — Operations, Retention & Listening Insights](#group-n--easy--medium--operations-retention--listening-insights) | **Easy – Medium** | **In Progress** | 38. Proactive Telegram Ops Alerts *(Completed)*<br>39. Smart Archive Retention Policy *(Planned)*<br>40. Automated OCI Deploy Health Verification *(Planned)*<br>41. Admin Listening Insights Dashboard *(Planned)* |
 | **O** | [Easy – Difficult — Feeds, Stream Failover, Audio Quality & Log Hygiene](#group-o--easy--difficult--feeds-stream-failover-audio-quality--log-hygiene) | **Easy – Difficult** | **In Progress** | 42. Podcast / RSS Feed Export *(Completed)*<br>43. Backup Live Stream URL & Domain Allowlist *(Planned)*<br>44. Audio Quality Checks, Corrupt/Silent Cleanup & 1-Hour Combining *(Completed)*<br>45. Sync/Console Log Rotation & Secret Redaction *(Completed)*<br>46. Program-Boundary Offset Detection *(Planned)*<br>47. ID3 / MP4 Metadata Tagging for Archive Files *(Completed)*<br>48. Program Chapter Markers in Combined `.m4a` Hour Files *(Planned)* |
 
@@ -403,11 +403,14 @@ Planned UX, PWA, integration, and storage enhancements queued beyond the core pa
 - **Requirements:**
   - Let listeners pin/cache specific recorded episodes via Cache Storage / IndexedDB for offline commute playback, with clear storage-quota indicators and one-tap removal.
 
-### 36. Program Reminders (Telegram / Browser)
-- **Status:** Planned
+### 36. Program Reminders & Native Android Calendar Sync
+- **Status:** Completed
 - **Difficulty:** Medium – Difficult
-- **Requirements:**
-  - Allow tapping a reminder icon on an upcoming regular or special show to trigger a 5-minute heads-up notification before it airs live (via Telegram or Browser Notifications).
+- **Implemented:**
+  - Added live `mtime`-cached `config/reminders.yaml`, SQLite `program_reminders` repository, pure RFC 5545 `.ics` / Google Calendar URL builder (`app/modules/reminders/ics_builder.py`), and FastAPI endpoints (`GET/POST/PUT/DELETE /api/reminders`, live subscribable `GET /feeds/reminders.ics`, and one-tap `GET /api/reminders/{id}.ics`).
+  - Supports **Once**, **Daily**, **Weekdays**, **Weekends**, **Weekly (custom days)**, and **Monthly** repeat rules with optional end dates, `Asia/Kolkata` `VTIMEZONE`, `VALARM` lead-time presets, and `SEQUENCE` bumping on edits.
+  - Wired into the Web UI (`static/js/modules/reminders/`, card bell button on schedule cards, `#reminder-dialog`, `#reminders-panel` with `webcal://` subscribe, copy feed URL, `.ics` download, and Google Calendar quick-add) and HTTP-only CLI (`reminders list|add|update|delete|feed-url|export-ics`).
+  - Added unit, API, and CLI tests in `tests/modules/reminders/`.
 
 ### 37. Volume Leveling / Loudness Normalization
 - **Status:** Planned
