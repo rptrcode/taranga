@@ -142,21 +142,73 @@
     max-width: 9.5rem;
   }
 
-  /* Expanded sticky app bar: icon-only quick tools row on mobile (auto-fits 4 or 5 visible buttons) */
+  /* Expanded sticky app bar: compact in-bar fan-out pill + contextual Date + Live + On Now */
   .header-quickbar {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
     gap: 0.35rem;
     margin-top: 0.35rem;
     padding-top: 0.35rem;
+  }
+
+  .header-quickbar > .quickbar-btn,
+  .header-quickbar > .view-fan-group {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .view-fan-group .view-fan-toggle {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .header-quickbar.is-fan-open > .quickbar-secondary {
+    flex: 0 0 0;
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-width: 0;
+    margin: 0;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .header-quickbar > .quickbar-secondary {
+    transition:
+      flex var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+      max-width var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+      opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+  }
+
+  .header-quickbar.is-fan-open .view-fan-group {
+    flex: 1 1 100%;
+    gap: 0;
+  }
+
+  .header-quickbar.is-fan-open .view-fan-toggle {
+    flex: 0 0 2.5rem;
+    width: 2.5rem;
+    padding: 0.35rem 0.25rem;
+  }
+
+  .header-quickbar.is-fan-open .view-fan-tray {
+    flex: 1 1 auto;
+  }
+
+  .header-quickbar.is-fan-open .view-fan-tray-inner {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+    width: 100%;
   }
 
   .quickbar-btn {
     width: 100%;
     min-height: 44px;
     padding: 0.35rem;
-    gap: 0;
+    gap: 0.15rem;
   }
 
   .quickbar-label {

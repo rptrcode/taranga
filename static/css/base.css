@@ -423,6 +423,94 @@ body {
   display: none;
 }
 
+/* ── In-Bar Expanding View Fan-Out (Schedule / Favorites / Regulars / Tags) ── */
+.view-fan-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.view-fan-caret {
+  font-size: 0.72rem;
+  opacity: 0.78;
+  transition: transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+}
+
+.view-fan-group.is-open .view-fan-caret {
+  transform: rotate(180deg);
+}
+
+.view-fan-tray {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-left: 0;
+  pointer-events: none;
+  transform: translateX(-0.6rem);
+  transform-origin: left center;
+  transition:
+    grid-template-columns var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    margin-left var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+}
+
+:root[data-ui-anim="zoom"] .view-fan-tray {
+  transform: scale(0.9);
+}
+
+:root[data-ui-anim="unfold"] .view-fan-tray {
+  transform: translateX(-0.35rem) scaleX(0.94);
+}
+
+.view-fan-tray-inner {
+  overflow: hidden;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.view-fan-group.is-open .view-fan-tray {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-left: 0.4rem;
+  pointer-events: auto;
+  transform: translate(0, 0) scale(1);
+}
+
+@keyframes taranga-fan-icon-morph {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) rotate(-18deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.view-fan-toggle.is-morphing .view-fan-icon:not([hidden]) {
+  animation: taranga-fan-icon-morph min(var(--ui-anim-duration, 3s), 0.65s) var(--ui-anim-ease) both;
+}
+
+:root[data-ui-anim="none"] .view-fan-tray,
+:root[data-ui-anim="none"] .view-fan-caret,
+:root[data-ui-anim="none"] .view-fan-toggle.is-morphing .view-fan-icon {
+  transition-duration: 0ms !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-fan-tray,
+  .view-fan-caret,
+  .view-fan-toggle.is-morphing .view-fan-icon {
+    transition-duration: 0ms !important;
+    animation: none !important;
+  }
+}
+
 .date-picker-dialog {
   max-width: 22rem;
 }

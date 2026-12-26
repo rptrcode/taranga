@@ -80,6 +80,7 @@ async function bootstrap() {
     sync: byId("sync-jobs-panel"),
   };
   const canvasToggleBtns = {
+    schedule: byId("schedule-view-btn"),
     "on-now": byId("on-now-btn"),
     favorites: byId("favorites-btn"),
     regulars: byId("regular-programs-btn"),
@@ -89,6 +90,88 @@ async function bootstrap() {
     "transcript-search": byId("transcript-search-btn"),
     sync: byId("sync-jobs-btn"),
   };
+
+  const quickbarEl = byId("header-quickbar");
+  const viewFanGroupEl = byId("view-fan-group");
+  const viewFanToggleBtn = byId("view-fan-toggle");
+  const viewFanTrayEl = byId("view-fan-tray");
+  const viewFanLabelEl = byId("view-fan-label");
+  const viewFanBadgeEl = byId("view-fan-badge");
+  const datePickerBtnEl = byId("date-picker-btn");
+  const FAN_VIEW_MODES = new Set(["schedule", "favorites", "regulars", "tags"]);
+  let lastFanMode = "schedule";
+
+  const setViewFanOpen = (open) => {
+    const next = Boolean(open);
+    viewFanGroupEl?.classList.toggle("is-open", next);
+    quickbarEl?.classList.toggle("is-fan-open", next);
+    viewFanToggleBtn?.setAttribute("aria-expanded", String(next));
+    viewFanTrayEl?.setAttribute("aria-hidden", String(!next));
+  };
+
+  const syncViewFanTrigger = ({ morph = false } = {}) => {
+    const mode = FAN_VIEW_MODES.has(activeCanvasMode) ? activeCanvasMode : "schedule";
+    if (viewFanToggleBtn) {
+      viewFanToggleBtn.classList.toggle("is-active", FAN_VIEW_MODES.has(activeCanvasMode));
+      for (const svg of viewFanToggleBtn.querySelectorAll("[data-fan-icon]")) {
+        svg.toggleAttribute("hidden", svg.dataset.fanIcon !== mode);
+      }
+      if (morph && mode !== lastFanMode) {
+        viewFanToggleBtn.classList.remove("is-morphing");
+        void viewFanToggleBtn.offsetWidth;
+        viewFanToggleBtn.classList.add("is-morphing");
+      }
+    }
+    lastFanMode = mode;
+
+    const labelMap = {
+      schedule: translateUi(getUiStrings(), getLang(), "schedule", "Schedule"),
+      favorites: translateUi(getUiStrings(), getLang(), "favorites", "Favorites"),
+      regulars: translateUi(getUiStrings(), getLang(), "regulars", "Regulars"),
+      tags: translateUi(getUiStrings(), getLang(), "tags", "Tags"),
+    };
+    if (viewFanLabelEl) {
+      viewFanLabelEl.textContent = labelMap[mode] || "Schedule";
+    }
+    if (viewFanBadgeEl) {
+      const countSourceId =
+        mode === "favorites"
+          ? "favorites-count"
+          : mode === "regulars"
+            ? "regular-programs-count"
+            : mode === "tags"
+              ? "tags-count"
+              : "";
+      const countText = countSourceId ? (byId(countSourceId)?.textContent || "").trim() : "";
+      viewFanBadgeEl.textContent = countText;
+      viewFanBadgeEl.hidden = !countText;
+    }
+    if (datePickerBtnEl) {
+      datePickerBtnEl.hidden = activeCanvasMode !== "schedule";
+    }
+  };
+
+  viewFanToggleBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setViewFanOpen(!viewFanGroupEl?.classList.contains("is-open"));
+  });
+
+  byId("schedule-view-btn")?.addEventListener("click", () => {
+    setCanvasMode("schedule");
+    setViewFanOpen(false);
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!viewFanGroupEl?.classList.contains("is-open")) return;
+    if (event.target instanceof Node && viewFanGroupEl.contains(event.target)) return;
+    setViewFanOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && viewFanGroupEl?.classList.contains("is-open")) {
+      setViewFanOpen(false);
+    }
+  });
 
   const setCanvasMode = (nextMode) => {
     if (activeCanvasMode === "sync" && nextMode !== "sync") {
@@ -111,6 +194,8 @@ async function bootstrap() {
       btnEl.classList.toggle("is-active", active);
       btnEl.setAttribute("aria-pressed", String(active));
     }
+    setViewFanOpen(false);
+    syncViewFanTrigger({ morph: prevMode !== nextMode });
     if (nextMode === "schedule" && schedulesController?.activeStationId) {
       schedulesController.renderCurrentView({ scrollToLive: Boolean(playerController?.isLiveActive()) });
     }
@@ -166,6 +251,7 @@ async function bootstrap() {
         tagsController?.refreshView();
         regularProgramsController?.refreshView();
         playerController?.refreshMediaSession();
+        syncViewFanTrigger();
       },
     },
   );
@@ -356,6 +442,7 @@ async function bootstrap() {
       rerenderSchedules();
       tagsController?.refreshView();
       regularProgramsController?.refreshView();
+      syncViewFanTrigger();
     },
     getLang,
     getStationLabel,
@@ -1274,11 +1361,13 @@ async function bootstrap() {
   remindersController.render();
   transcriptSearchController.refreshView();
   tagsController.refreshView();
+  syncViewFanTrigger();
   playerApi.setLiveStreams(schedulesController.stations);
   if (schedulesController.activeStationId) {
     playerController.updateLiveAvailability(schedulesController.activeStationId);
     regularProgramsController
       .refresh(schedulesController.activeStationId)
+      .then(() => syncViewFanTrigger())
       .catch((err) => console.warn("Initial regular programs load failed:", err));
   }
   if (deepLinkMeta?.stationId && deepLinkMeta?.date && deepLinkMeta?.time) {
