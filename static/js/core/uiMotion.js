@@ -257,13 +257,14 @@ export function bindAnimatedDialog(
 export function bindAnimatedDrawer(
   buttonEl,
   targetEl,
-  { closeOnScroll = false, closeOnOutsideClick = true } = {},
+  { closeOnScroll = false, closeOnOutsideClick = true, scrollGraceMs = 350 } = {},
 ) {
   if (!buttonEl || !targetEl) {
     return { setOpen: () => {}, isOpen: () => false };
   }
 
   let openedScrollY = 0;
+  let openedAt = 0;
 
   const isOpen = () => targetEl.classList.contains("is-mobile-open");
 
@@ -272,7 +273,10 @@ export function bindAnimatedDrawer(
     if (isOpen() === next) return;
     targetEl.classList.toggle("is-mobile-open", next);
     buttonEl.setAttribute("aria-expanded", String(next));
-    if (next) openedScrollY = window.scrollY || 0;
+    if (next) {
+      openedScrollY = window.scrollY || 0;
+      openedAt = Date.now();
+    }
   };
 
   buttonEl.addEventListener("click", (event) => {
@@ -302,7 +306,12 @@ export function bindAnimatedDrawer(
       "scroll",
       () => {
         if (!isOpen()) return;
-        if (Math.abs((window.scrollY || 0) - openedScrollY) > 16) setOpen(false);
+        const currentY = window.scrollY || 0;
+        if (Date.now() - openedAt < scrollGraceMs) {
+          openedScrollY = currentY;
+          return;
+        }
+        if (Math.abs(currentY - openedScrollY) > 40) setOpen(false);
       },
       { passive: true },
     );
