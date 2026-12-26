@@ -317,6 +317,7 @@
         <button id="now-playing-btn" type="button" class="btn admin-only" data-i18n="now_playing" hidden>Now Playing</button>
         <button id="transcripts-btn" type="button" class="btn admin-only" data-i18n="transcripts" hidden>Transcripts</button>
         <button id="sync-jobs-btn" type="button" class="btn admin-only" aria-pressed="false" aria-controls="sync-jobs-panel" hidden>⚡ Sync</button>
+        <button id="admin-settings-btn" type="button" class="btn admin-only" aria-pressed="false" aria-controls="admin-settings-panel" hidden>⚙ Settings</button>
         <span id="presence-counts" class="presence-counts" aria-live="polite"></span>
       </div>
     </div>
@@ -476,6 +477,201 @@
       </div>
       <p id="sync-jobs-status" class="status-inline" role="status"></p>
       <div id="sync-jobs-body"></div>
+    </section>
+
+    <section id="admin-settings-panel" class="canvas-panel admin-only" hidden>
+      <div class="canvas-panel-header">
+        <h2>⚙ Shared App Settings (Admin)</h2>
+        <div class="dialog-actions">
+          <button id="admin-settings-reset-btn" type="button" class="btn">Reset to Defaults</button>
+        </div>
+      </div>
+      <p id="admin-settings-status" class="status-inline" role="status"></p>
+      <form id="admin-settings-form" class="admin-settings-form">
+        <div class="admin-settings-section">
+          <h3>Motion &amp; Transitions</h3>
+          <div class="admin-settings-grid">
+            <label class="admin-setting-field">
+              <span>Transition Style</span>
+              <select class="control" data-setting-key="ui_transition_style">
+                <option value="unfold">Unfold (Curtain)</option>
+                <option value="slide">Slide</option>
+                <option value="zoom">Zoom</option>
+                <option value="none">None (Instant)</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Transition Duration (seconds)</span>
+              <input type="number" class="control" data-setting-key="ui_transition_seconds" min="0.1" max="10" step="0.1" value="1.0">
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-settings-section">
+          <h3>Appearance &amp; Typography</h3>
+          <div class="admin-settings-grid">
+            <label class="admin-setting-field">
+              <span>Theme</span>
+              <select class="control" data-setting-key="theme">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Text Color</span>
+              <select class="control" data-setting-key="font_color">
+                <option value="default">Default</option>
+                <option value="indigo">Indigo</option>
+                <option value="teal">Teal</option>
+                <option value="blue">Blue</option>
+                <option value="gold">Gold</option>
+                <option value="purple">Purple</option>
+                <option value="burgundy">Burgundy</option>
+                <option value="forest">Forest</option>
+                <option value="rust">Rust</option>
+                <option value="magenta">Magenta</option>
+                <option value="charcoal">Charcoal</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Zoom / Font Size</span>
+              <select class="control" data-setting-key="font_size">
+                <option value="small">Small (93%)</option>
+                <option value="medium">Medium (100%)</option>
+                <option value="large">Large (107%)</option>
+                <option value="125">125%</option>
+                <option value="150">150%</option>
+                <option value="175">175%</option>
+                <option value="200">200%</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>UI Font Family</span>
+              <select class="control" data-setting-key="ui_font_family">
+                <option value="system">System</option>
+                <option value="noto-kannada">Noto Kannada</option>
+                <option value="kannada-serif">Kannada Serif</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Default Language</span>
+              <select class="control" data-setting-key="station_name_language">
+                <option value="kannada">ಕನ್ನಡ (Kannada)</option>
+                <option value="english">English</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-settings-section">
+          <h3>Carousel &amp; Cards</h3>
+          <div class="admin-settings-grid">
+            <label class="admin-setting-field">
+              <span>Default Station</span>
+              <select id="admin-setting-default-station" class="control" data-setting-key="default_station"></select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Carousel Style</span>
+              <select class="control" data-setting-key="carousel_theme">
+                <option value="aurora">Aurora</option>
+                <option value="classic">Classic</option>
+                <option value="vibrant">Vibrant</option>
+                <option value="editorial">Editorial</option>
+                <option value="minimal">Minimal</option>
+                <option value="retro">Retro</option>
+                <option value="vivid">Vivid</option>
+                <option value="pastel">Pastel</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Carousel Height</span>
+              <select class="control" data-setting-key="carousel_height_preset">
+                <option value="compact">Compact</option>
+                <option value="medium">+20% (Medium)</option>
+                <option value="tall">+40% (Tall)</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Title Max Chars (20–200)</span>
+              <input type="number" class="control" data-setting-key="card_title_max_chars" min="20" max="200" step="5">
+            </label>
+            <label class="admin-setting-field">
+              <span>Subheading Max Chars (40–500)</span>
+              <input type="number" class="control" data-setting-key="card_subheading_max_chars" min="40" max="500" step="10">
+            </label>
+            <label class="admin-setting-field">
+              <span>Title Max Lines (1–6)</span>
+              <input type="number" class="control" data-setting-key="card_title_max_lines" min="1" max="6" step="1">
+            </label>
+            <label class="admin-setting-field">
+              <span>Subheading Max Lines (1–10)</span>
+              <input type="number" class="control" data-setting-key="card_subheading_max_lines" min="1" max="10" step="1">
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-settings-section">
+          <h3>Audio, Playback &amp; Live Chime</h3>
+          <div class="admin-settings-grid">
+            <label class="admin-setting-field">
+              <span>Seek Step (seconds)</span>
+              <input type="number" class="control" data-setting-key="player_seek_step_seconds" min="1" max="600" step="5">
+            </label>
+            <label class="admin-setting-field">
+              <span>Sleep Timer Presets (min, CSV)</span>
+              <input type="text" class="control" data-setting-key="sleep_timer_presets_minutes" placeholder="30,60,90">
+            </label>
+            <label class="admin-setting-field">
+              <span>Speed Presets (CSV)</span>
+              <input type="text" class="control" data-setting-key="playback_speed_presets" placeholder="0.8,0.9,1,1.15,1.25,1.5">
+            </label>
+            <label class="admin-setting-field">
+              <span>Default Speed</span>
+              <input type="number" class="control" data-setting-key="default_playback_speed" min="0.5" max="2.0" step="0.05">
+            </label>
+            <label class="admin-setting-field">
+              <span>Recently Played Max (5–100)</span>
+              <input type="number" class="control" data-setting-key="recently_played_max_items" min="5" max="100" step="5">
+            </label>
+            <label class="admin-setting-field admin-setting-check">
+              <input type="checkbox" data-setting-key="catchup_autoplay_default">
+              <span>Catch-up auto-play default</span>
+            </label>
+            <label class="admin-setting-field">
+              <span>Live Switch Chime Tune</span>
+              <select class="control" data-setting-key="live_switch_tone_tune">
+                <option value="akashvani">Akashvani</option>
+                <option value="railway">Railway</option>
+                <option value="railway4">Railway 4-note</option>
+                <option value="airport">Airport</option>
+                <option value="dingdong">Ding-Dong</option>
+                <option value="rising">Rising</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Chime Style</span>
+              <select class="control" data-setting-key="live_switch_tone_style">
+                <option value="pa">PA</option>
+                <option value="bell">Bell</option>
+              </select>
+            </label>
+            <label class="admin-setting-field">
+              <span>Chime Duration (0.2–3.0s)</span>
+              <input type="number" class="control" data-setting-key="live_switch_tone_duration" min="0.2" max="3.0" step="0.1">
+            </label>
+            <label class="admin-setting-field">
+              <span>Chime Volume (0.0–1.0)</span>
+              <input type="number" class="control" data-setting-key="live_switch_tone_volume" min="0" max="1" step="0.05">
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-settings-actions">
+          <button type="submit" class="btn btn-primary">Save Shared Settings</button>
+        </div>
+      </form>
     </section>
   </main>
 

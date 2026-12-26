@@ -157,7 +157,7 @@ export function getUiTransitionConfig() {
   if (style === "none") return { style: "none", durationMs: 0 };
   const raw = root?.style?.getPropertyValue("--ui-anim-duration") || "";
   const match = raw.trim().match(/^([\d.]+)\s*(ms|s)?$/i);
-  let durationMs = 3000;
+  let durationMs = 1000;
   if (match) {
     const val = Number(match[1]);
     if (Number.isFinite(val) && val >= 0) {

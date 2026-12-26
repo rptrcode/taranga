@@ -46,7 +46,7 @@ live_switch_tone_volume: 0.28         # 0.0..1.0
 
 # ── Motion & Transitions ──────────────────────────────────────────────────────
 ui_transition_style: unfold           # unfold | slide | zoom | none
-ui_transition_seconds: 3.0            # 0.1..10.0 (duration in seconds for open/close/panel transitions)
+ui_transition_seconds: 1.0            # 0.1..10.0 (duration in seconds for open/close/panel transitions)
 
 # ── Content & Filters ─────────────────────────────────────────────────────────
 show_english_text: false              # true | false

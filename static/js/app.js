@@ -78,6 +78,7 @@ async function bootstrap() {
     reminders: byId("reminders-panel"),
     "transcript-search": byId("transcript-search-panel"),
     sync: byId("sync-jobs-panel"),
+    "admin-settings": byId("admin-settings-panel"),
   };
   const canvasToggleBtns = {
     schedule: byId("schedule-view-btn"),
@@ -89,6 +90,7 @@ async function bootstrap() {
     reminders: byId("reminders-btn"),
     "transcript-search": byId("transcript-search-btn"),
     sync: byId("sync-jobs-btn"),
+    "admin-settings": byId("admin-settings-btn"),
   };
 
   const quickbarEl = byId("header-quickbar");
@@ -238,6 +240,9 @@ async function bootstrap() {
       carouselHeightBtn: byId("carousel-height-toggle"),
       zoomLabelEl: byId("zoom-label"),
       langToggleBtn: byId("lang-toggle"),
+      adminFormEl: byId("admin-settings-form"),
+      adminStatusEl: byId("admin-settings-status"),
+      adminDefaultStationEl: byId("admin-setting-default-station"),
     }),
     {
       isAdmin: () => authController.authenticated,
@@ -671,7 +676,16 @@ async function bootstrap() {
 
   const syncAdminControls = () => {
     const isAdmin = authController.authenticated;
-    for (const el of document.querySelectorAll(".admin-only")) el.hidden = !isAdmin;
+    for (const el of document.querySelectorAll(".admin-only")) {
+      if (el.classList.contains("canvas-panel")) {
+        if (!isAdmin) el.hidden = true;
+      } else {
+        el.hidden = !isAdmin;
+      }
+    }
+    if (!isAdmin && (activeCanvasMode === "sync" || activeCanvasMode === "admin-settings")) {
+      setCanvasMode("schedule");
+    }
     rerenderSchedules();
   };
 
@@ -770,6 +784,54 @@ async function bootstrap() {
   byId("sync-jobs-btn")?.addEventListener("click", () => {
     const opened = toggleCanvasMode("sync");
     if (opened) syncJobsController.open();
+  });
+
+  byId("admin-settings-btn")?.addEventListener("click", () => {
+    if (!authController.authenticated) return;
+    const opened = toggleCanvasMode("admin-settings");
+    if (opened) {
+      settingsController.view.renderAdminStatus("");
+      settingsController.view.renderAdminForm(
+        settingsController.serverSettings,
+        schedulesController?.stations || [],
+      );
+    }
+  });
+
+  byId("admin-settings-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!authController.authenticated) return;
+    const updates = settingsController.view.readAdminForm();
+    settingsController.view.renderAdminStatus("Saving shared settings…");
+    try {
+      await settingsController.saveSharedSettings(updates);
+      settingsController.view.renderAdminForm(
+        settingsController.serverSettings,
+        schedulesController?.stations || [],
+      );
+      settingsController.view.renderAdminStatus("Saved shared settings.");
+      showAppToast("Shared settings saved");
+      rerenderSchedules();
+    } catch (err) {
+      settingsController.view.renderAdminStatus(err?.message || "Failed to save settings.");
+    }
+  });
+
+  byId("admin-settings-reset-btn")?.addEventListener("click", async () => {
+    if (!authController.authenticated) return;
+    settingsController.view.renderAdminStatus("Resetting to defaults…");
+    try {
+      await settingsController.resetSharedSettings();
+      settingsController.view.renderAdminForm(
+        settingsController.serverSettings,
+        schedulesController?.stations || [],
+      );
+      settingsController.view.renderAdminStatus("Reset to config/ui_settings.yaml defaults.");
+      showAppToast("Settings reset to defaults");
+      rerenderSchedules();
+    } catch (err) {
+      settingsController.view.renderAdminStatus(err?.message || "Failed to reset settings.");
+    }
   });
 
   onNowController.bindEvents(

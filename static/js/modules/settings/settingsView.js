@@ -70,6 +70,63 @@ export class SettingsView {
     this.carouselHeightBtn = elements.carouselHeightBtn || null;
     this.zoomLabelEl = elements.zoomLabelEl || null;
     this.langToggleBtn = elements.langToggleBtn || null;
+    this.adminFormEl = elements.adminFormEl || null;
+    this.adminStatusEl = elements.adminStatusEl || null;
+    this.adminDefaultStationEl = elements.adminDefaultStationEl || null;
+  }
+
+  renderAdminStatus(message) {
+    if (this.adminStatusEl) {
+      this.adminStatusEl.textContent = message || "";
+    }
+  }
+
+  renderAdminForm(settings = {}, stations = []) {
+    if (!this.adminFormEl) return;
+    if (this.adminDefaultStationEl && Array.isArray(stations) && stations.length) {
+      const currentVal = String(settings.default_station || "").trim();
+      const opts = stations.map((st) => {
+        const opt = document.createElement("option");
+        opt.value = st.id;
+        opt.textContent = st.name_kn ? `${st.name_kn} (${st.name || st.id})` : st.name || st.id;
+        return opt;
+      });
+      this.adminDefaultStationEl.replaceChildren(...opts);
+      if (currentVal) {
+        const match = stations.find(
+          (st) => st.id.toLowerCase() === currentVal.toLowerCase(),
+        );
+        this.adminDefaultStationEl.value = match ? match.id : currentVal;
+      }
+    }
+    for (const input of this.adminFormEl.querySelectorAll("[data-setting-key]")) {
+      const key = input.dataset.settingKey;
+      if (!key || !(key in settings)) continue;
+      const val = settings[key];
+      if (input.type === "checkbox") {
+        input.checked = String(val).toLowerCase() === "true";
+      } else {
+        input.value = String(val ?? "");
+      }
+    }
+  }
+
+  readAdminForm() {
+    if (!this.adminFormEl) return {};
+    const updates = {};
+    for (const input of this.adminFormEl.querySelectorAll("[data-setting-key]")) {
+      const key = input.dataset.settingKey;
+      if (!key) continue;
+      if (input.type === "checkbox") {
+        updates[key] = input.checked ? "true" : "false";
+      } else {
+        const raw = String(input.value ?? "").trim();
+        if (raw !== "") {
+          updates[key] = raw;
+        }
+      }
+    }
+    return updates;
   }
 
   applySettings(settings, uiStrings = null) {
@@ -101,7 +158,7 @@ export class SettingsView {
         ? 0
         : Number.isFinite(rawAnimSecs)
           ? Math.min(10, Math.max(0.1, Math.round(rawAnimSecs * 100) / 100))
-          : 3.0;
+          : 1.0;
     this.rootEl.dataset.uiAnim = animStyle;
     this.rootEl.style.setProperty("--ui-anim-duration", `${animSecs}s`);
     this.rootEl.style.setProperty("--ui-zoom", ZOOM_SCALE_MAP[fontSize] || "1.25");

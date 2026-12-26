@@ -9,7 +9,7 @@
   --accent-soft: #ccfbf1;
   --radius: 8px;
   --ui-zoom: 1.25;
-  --ui-anim-duration: 3s;
+  --ui-anim-duration: 1s;
   --ui-anim-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -434,7 +434,7 @@ body {
 .view-fan-caret {
   font-size: 0.72rem;
   opacity: 0.78;
-  transition: transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+  transition: transform var(--ui-anim-duration, 1s) var(--ui-anim-ease);
 }
 
 .view-fan-group.is-open .view-fan-caret {
@@ -450,10 +450,10 @@ body {
   transform: translateX(-0.6rem);
   transform-origin: left center;
   transition:
-    grid-template-columns var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    margin-left var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+    grid-template-columns var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    opacity var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    margin-left var(--ui-anim-duration, 1s) var(--ui-anim-ease);
 }
 
 :root[data-ui-anim="zoom"] .view-fan-tray {
@@ -492,7 +492,7 @@ body {
 }
 
 .view-fan-toggle.is-morphing .view-fan-icon:not([hidden]) {
-  animation: taranga-fan-icon-morph min(var(--ui-anim-duration, 3s), 0.65s) var(--ui-anim-ease) both;
+  animation: taranga-fan-icon-morph min(var(--ui-anim-duration, 1s), 0.65s) var(--ui-anim-ease) both;
 }
 
 :root[data-ui-anim="none"] .view-fan-tray,
@@ -956,9 +956,9 @@ body {
   transform: translateY(-0.55rem);
   transform-origin: top center;
   transition:
-    grid-template-rows var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+    grid-template-rows var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    opacity var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 1s) var(--ui-anim-ease);
 }
 
 .ui-anim-shell > .ui-anim-shell-inner {
@@ -1019,7 +1019,7 @@ body {
 
 .ui-anim-enter {
   transform-origin: top center;
-  animation: taranga-enter-unfold var(--ui-anim-duration, 3s) var(--ui-anim-ease) both;
+  animation: taranga-enter-unfold var(--ui-anim-duration, 1s) var(--ui-anim-ease) both;
 }
 
 :root[data-ui-anim="slide"] .ui-anim-enter {
@@ -1315,8 +1315,8 @@ body {
   opacity: 0;
   transform: translateY(0.9rem) scale(0.96);
   transition:
-    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+    opacity var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 1s) var(--ui-anim-ease);
 }
 
 :root[data-ui-anim="slide"] .city-picker-dialog,
@@ -1337,8 +1337,8 @@ body {
   background: rgba(15, 23, 42, 0);
   backdrop-filter: blur(0px);
   transition:
-    background-color var(--ui-anim-duration, 3s) ease,
-    backdrop-filter var(--ui-anim-duration, 3s) ease;
+    background-color var(--ui-anim-duration, 1s) ease,
+    backdrop-filter var(--ui-anim-duration, 1s) ease;
 }
 
 .city-picker-dialog.is-open,
@@ -2452,4 +2452,61 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
+}
+
+/* ── Admin-Only Settings Page ─────────────────────────────────────────────── */
+.admin-settings-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-settings-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.admin-settings-section h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-strong);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+
+.admin-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+
+.admin-setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.admin-setting-field > span {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.admin-setting-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 1.2rem;
+}
+
+.admin-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.55rem;
 }

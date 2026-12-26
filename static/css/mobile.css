@@ -177,9 +177,9 @@
 
   .header-quickbar > .quickbar-secondary {
     transition:
-      flex var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-      max-width var(--ui-anim-duration, 3s) var(--ui-anim-ease),
-      opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+      flex var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+      max-width var(--ui-anim-duration, 1s) var(--ui-anim-ease),
+      opacity var(--ui-anim-duration, 1s) var(--ui-anim-ease);
   }
 
   .header-quickbar.is-fan-open .view-fan-group {
@@ -271,9 +271,9 @@
     visibility: hidden;
     gap: 0.5rem;
     transition:
-      opacity var(--ui-anim-duration, 3s) ease,
-      transform var(--ui-anim-duration, 3s) cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear var(--ui-anim-duration, 3s);
+      opacity var(--ui-anim-duration, 1s) ease,
+      transform var(--ui-anim-duration, 1s) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear var(--ui-anim-duration, 1s);
   }
 
   .toolbar.is-mobile-open {
@@ -282,8 +282,8 @@
     pointer-events: auto;
     visibility: visible;
     transition:
-      opacity var(--ui-anim-duration, 3s) ease,
-      transform var(--ui-anim-duration, 3s) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--ui-anim-duration, 1s) ease,
+      transform var(--ui-anim-duration, 1s) cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0s;
   }
 

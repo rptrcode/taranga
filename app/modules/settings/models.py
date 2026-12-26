@@ -38,7 +38,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "live_switch_tone_duration": "1.3",
     "live_switch_tone_volume": "0.28",
     "ui_transition_style": "unfold",
-    "ui_transition_seconds": "3.0",
+    "ui_transition_seconds": "1.0",
     "show_english_text": "false",
     "default_archived_only": "false",
     "default_search_all_stations": "false",

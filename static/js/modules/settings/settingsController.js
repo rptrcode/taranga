@@ -126,6 +126,22 @@ export class SettingsController {
     return this.setPreference("font_size", ZOOM_LEVELS[nextIdx]);
   }
 
+  async saveSharedSettings(updates) {
+    if (!this.isAdmin() || !updates || typeof updates !== "object") return this.effectiveSettings;
+    const prevLang = this.currentLang;
+    const { settings } = await settingsApi.updateSettings(updates);
+    this.serverSettings = settings;
+    for (const key of Object.keys(updates)) {
+      delete this.localPrefs[key];
+    }
+    saveLocalPrefs(this.localPrefs);
+    this.refreshView();
+    if (this.currentLang !== prevLang) {
+      this.onLanguageChange(this.currentLang);
+    }
+    return this.effectiveSettings;
+  }
+
   async resetSharedSettings() {
     const prevLang = this.currentLang;
     const { settings } = await settingsApi.resetSettings();
