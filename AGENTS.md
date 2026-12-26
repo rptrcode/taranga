@@ -10,9 +10,10 @@
   - Route all HTTP requests through `app/cli/core/api_client.py` (`httpx` + cookie persistence).
   - Keep `view.py` strictly for terminal/JSON output, `api.py` for HTTP calls, and `commands.py` for Click argument wiring (`commands -> api / view`).
 
-## Project Workflow
-- Consult and update `TROUBLESHOOTING.md` for bugs.
-- Only update `TROUBLESHOOTING.md`, `README.md`, and ADRs under `docs/adr/` (when required) — do **not** update `docs/rewrite.md` (archived historical log).
+## Project Workflow & Documentation
+- **Development Stage:** Active pre-release development (no backward-compatibility shims or legacy SQLite migrations until published).
+- Consult and update [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for bugs.
+- Keep [docs/roadmap.md](docs/roadmap.md), [docs/features.md](docs/features.md), [docs/ideas.md](docs/ideas.md), [README.md](README.md), and ADRs under `docs/adr/` (when required) in sync — do **not** update `docs/rewrite.md` (archived historical log).
 - Wire every feature into both the live Web UI shell (`templates/base.html` + `static/js/app.js`) and the HTTP-only CLI frontend (`app/cli/`) so the user can verify it before starting the next feature.
 
 ## Workspace & Runtime Constraints

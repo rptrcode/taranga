@@ -1,10 +1,25 @@
 # ತರಂಗ (Taranga) — Rewrite
 
-Modular FastAPI + Vanilla ES Modules + HTTP-only CLI rewrite of the **Taranga** Akashvani Kannada radio schedule & archive web application.
+Modular FastAPI + Vanilla ES Modules PWA + HTTP-only CLI rewrite of the **Taranga** Akashvani Kannada radio schedule, live streaming, and archive web application.
 
-- **Architecture & Standards:** See [AGENTS.md](AGENTS.md)
-- **Future Roadmap:** See [ROADMAP.md](ROADMAP.md) (historical rewrite log archived at [docs/rewrite.md](docs/rewrite.md))
-- **Known Issues & Fixes:** See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for known issues, root causes, and fixes.
+## Architecture Overview & Status
+
+- **Backend (`app/modules/`):** Modular FastAPI monolith (`router -> service -> repository`) with Pydantic v2 schemas, `Protocol` interfaces, SQLite (`web/tags.db`), and live `mtime`-cached YAML configs under `config/`.
+- **Web UI (`templates/base.html`, `static/js/`):** Carousel-first Vanilla ES Modules PWA with Kannada/English i18n, inline card player, Android background playback, and RFC 5545 `.ics` / `webcal://` program reminders.
+- **CLI (`app/cli/`):** Strict HTTP-only Click frontend over the FastAPI API.
+- **Development Status:** Active pre-release development (Phases 0–3 completed; Phases 4–5 in progress — see [docs/roadmap.md](docs/roadmap.md) and [docs/features.md](docs/features.md)).
+
+## Documentation
+
+| Document | Purpose |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Project-specific agent rules, architecture boundaries, YAML config conventions, and runtime constraints |
+| [docs/roadmap.md](docs/roadmap.md) | Target architecture components, numbered delivery phases (`0`–`6`), and exit checks |
+| [docs/features.md](docs/features.md) | Master committed feature catalog (`#1`–`#48`) with difficulty, priority, and status |
+| [docs/ideas.md](docs/ideas.md) | Uncommitted / parking-lot ideas (`Capture → Commit → Ship`) and open implementation decisions |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Known issues, root causes, fixes, and prevention steps |
+| [docs/adr/](docs/adr/) | Architecture Decision Records |
+| [docs/rewrite.md](docs/rewrite.md) | Archived historical core rewrite parity log (read-only) |
 
 ## Quick Start
 
