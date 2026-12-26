@@ -248,7 +248,7 @@ class TestTarangaApiRoutes(unittest.TestCase):
         self.assertEqual(sw.status_code, 200)
         self.assertIn("javascript", sw.headers["content-type"])
         self.assertEqual(sw.headers["cache-control"], "no-cache")
-        self.assertIn("taranga-shell-v18", sw.text)
+        self.assertIn("taranga-shell-v19", sw.text)
         self.assertIn("/static/js/", sw.text)
         self.assertIn('request.headers.has("range")', sw.text)
         self.assertIn("/static/icons/taranga-artwork.png?v=1", sw.text)
@@ -696,7 +696,7 @@ class TestTarangaApiRoutes(unittest.TestCase):
         self._login_admin()
         status = self.client.get("/api/telegram/status")
         self.assertEqual(status.status_code, 200)
-        self.assertEqual(status.json()["interval_seconds"], 300)
+        self.assertEqual(status.json()["interval_seconds"], 600)
 
         sent = self.client.post("/api/telegram/send-now")
         self.assertEqual(sent.status_code, 200)

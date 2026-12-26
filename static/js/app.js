@@ -348,7 +348,11 @@ async function bootstrap() {
     statusEl: byId("favorites-status"),
   });
   favoritesController = new FavoritesController(favoritesView, {
-    onChange: rerenderSchedules,
+    onChange: () => {
+      rerenderSchedules();
+      tagsController?.refreshView();
+      regularProgramsController?.refreshView();
+    },
     getLang,
     getStationLabel,
     getCarouselTopics,
@@ -408,6 +412,7 @@ async function bootstrap() {
     getUiStrings,
     getPlaybackSnapshot: () => playerController.getPlaybackSnapshot(),
     getArchiveTracks: (prog) => getArchiveFilesForSlot(prog),
+    isFavorited: (stationId, date, time) => favoritesController.has(makeFavoriteKey(stationId, date, time)),
   });
 
   regularProgramsController = new RegularProgramsController(
@@ -427,6 +432,7 @@ async function bootstrap() {
       getSlotMeta: (stationId, dateStr, timeStr) =>
         schedulesController ? schedulesController.getSlotMeta(stationId, dateStr, timeStr) : null,
       getPlaybackSnapshot: () => playerController.getPlaybackSnapshot(),
+      isFavorited: (stationId, date, time) => favoritesController.has(makeFavoriteKey(stationId, date, time)),
       onChange: () => {
         tagsController.refreshTags().catch((err) => console.warn("Tag sync after regular update failed:", err));
         rerenderSchedules();
@@ -789,6 +795,27 @@ async function bootstrap() {
     {
       onTogglePanel: () => toggleCanvasMode("regulars"),
       onInlinePlayerAction: handleInlinePlayerAction,
+      onToggleFavorite: async ({ stationId, date, time }) => {
+        if (!stationId || !date || !time) return;
+        if (schedulesController) {
+          try {
+            await schedulesController.ensureStationLoaded(stationId);
+          } catch (err) {
+            console.warn("Failed to load station schedule for regular favorite:", err);
+          }
+        }
+        const meta = schedulesController?.getSlotMeta(stationId, date, time);
+        favoritesController.toggle({
+          station_id: stationId,
+          station_name: getStationLabel(stationId, getLang()) || stationId,
+          schedule_date: date,
+          slot_time: time,
+          program_kn: meta?.program_kn || meta?.heading || "",
+          program_en: meta?.program_en || "",
+          program_rom: meta?.program_rom || "",
+          archive_files: (meta?.tracks || []).map((t) => t.relPath),
+        });
+      },
       onPlayEpisode: async ({ stationId, date, time }) => {
         if (!schedulesController) return;
         try {
@@ -834,6 +861,20 @@ async function bootstrap() {
       onOpenPanel: () => setCanvasMode("tags"),
       isPanelOpen: () => activeCanvasMode === "tags",
       onInlinePlayerAction: handleInlinePlayerAction,
+      onToggleFavorite: (prog) => {
+        if (!prog?.station_id || !prog?.schedule_date || !prog?.slot_time) return;
+        const tracks = getArchiveFilesForSlot(prog);
+        favoritesController.toggle({
+          station_id: prog.station_id,
+          station_name: prog.station_name || getStationLabel(prog.station_id, getLang()) || prog.station_id,
+          schedule_date: prog.schedule_date,
+          slot_time: prog.slot_time,
+          program_kn: prog.program_kn || "",
+          program_en: prog.program_en || "",
+          program_rom: prog.program_rom || "",
+          archive_files: tracks.map((t) => t.relPath),
+        });
+      },
       onPlayProgram: async (prog) => {
         let tracks = getArchiveFilesForSlot(prog);
         if (!tracks.length && schedulesController && prog.station_id) {

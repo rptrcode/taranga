@@ -29,6 +29,7 @@ export class TagsController {
       getUiStrings,
       getPlaybackSnapshot,
       getArchiveTracks,
+      isFavorited,
     } = {},
   ) {
     this.view = view;
@@ -41,6 +42,7 @@ export class TagsController {
     this.getUiStrings = getUiStrings || (() => null);
     this.getPlaybackSnapshot = getPlaybackSnapshot || (() => null);
     this.getArchiveTracks = getArchiveTracks || (() => []);
+    this.isFavorited = isFavorited || (() => false);
     this.tags = [];
     this.byProgram = {};
     this.activeTag = "";
@@ -155,6 +157,7 @@ export class TagsController {
             this.getStationLabel(prog.station_id, lang) || filterStrictText(prog.station_name || "", lang),
           dateLabel: formatShortDate(prog.schedule_date, lang),
           displayTags: filterStrictTagDescriptors(prog.tags || [], lang, translations),
+          isFavorited: Boolean(this.isFavorited(prog.station_id, prog.schedule_date, prog.slot_time)),
           hasTracks: true,
           noRecordingLabel: "",
           inlinePlayer,
@@ -325,7 +328,7 @@ export class TagsController {
    */
   bindEvents(
     dom,
-    { onTogglePanel, onOpenPanel, isPanelOpen, onPlayProgram, onInlinePlayerAction } = {},
+    { onTogglePanel, onOpenPanel, isPanelOpen, onPlayProgram, onToggleFavorite, onInlinePlayerAction } = {},
   ) {
     this._dialogEl = dom.dialogEl || null;
     this._onOpenPanel = onOpenPanel || null;
@@ -378,6 +381,15 @@ export class TagsController {
       }
       if (event.target.closest(".inline-card-player")) {
         event.stopPropagation();
+        return;
+      }
+      const favBtn = event.target.closest("button[data-tag-favorite-key]");
+      if (favBtn) {
+        event.stopPropagation();
+        const prog = this.getProgramByKey(favBtn.dataset.tagFavoriteKey);
+        if (prog && onToggleFavorite) {
+          onToggleFavorite(prog);
+        }
         return;
       }
       const btn = event.target.closest("button[data-tag-remove]");

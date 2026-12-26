@@ -21,6 +21,7 @@ export class RegularProgramsController {
       getUiStrings,
       getSlotMeta,
       getPlaybackSnapshot,
+      isFavorited,
     } = {},
   ) {
     this.view = view;
@@ -33,6 +34,7 @@ export class RegularProgramsController {
     this.getUiStrings = getUiStrings || (() => null);
     this.getSlotMeta = getSlotMeta || (() => null);
     this.getPlaybackSnapshot = getPlaybackSnapshot || (() => null);
+    this.isFavorited = isFavorited || (() => false);
 
     this.programs = [];
     this.groups = [];
@@ -168,6 +170,7 @@ export class RegularProgramsController {
           hasTracks: true,
           noRecordingLabel: "",
           isPlaying,
+          isFavorited: Boolean(this.isFavorited(item.station_id, dateStr, item.time)),
         };
       });
 
@@ -213,8 +216,10 @@ export class RegularProgramsController {
             visibleCount += 1;
             const displayTitle = pickStrictLocalizedText(item.program, lang);
             let inlinePlayer = null;
+            let activeEpisodeDate = "";
             let activeEpisodeDateLabel = "";
             let activeEpisodeSubtitle = "";
+            let activeEpisodeFavorited = false;
             if (
               playingKey &&
               snap?.slotContext &&
@@ -228,7 +233,9 @@ export class RegularProgramsController {
               if (hasDate) {
                 inlinePlayer = snap;
                 matchedKey = playingKey;
+                activeEpisodeDate = activeDate;
                 activeEpisodeDateLabel = formatShortDate(activeDate, lang);
+                activeEpisodeFavorited = Boolean(this.isFavorited(item.station_id, activeDate, item.time));
                 const liveMeta = this.getSlotMeta(item.station_id, activeDate, item.time);
                 const epTitle = String(liveMeta?.heading || "").trim();
                 if (
@@ -252,8 +259,10 @@ export class RegularProgramsController {
                 lang,
               ),
               inlinePlayer,
+              activeEpisodeDate,
               activeEpisodeDateLabel,
               activeEpisodeSubtitle,
+              activeEpisodeFavorited,
             };
           })
           .filter(Boolean);
@@ -309,7 +318,7 @@ export class RegularProgramsController {
     return prog && typeof prog === "object" && Object.keys(prog).length ? prog : null;
   }
 
-  bindEvents(elements = {}, { onTogglePanel, onPlayEpisode, onInlinePlayerAction } = {}) {
+  bindEvents(elements = {}, { onTogglePanel, onPlayEpisode, onToggleFavorite, onInlinePlayerAction } = {}) {
     const { openBtn, closeBtn, dialogEl, groupsEl } = elements;
 
     this._dialogEl = dialogEl || null;
@@ -339,6 +348,13 @@ export class RegularProgramsController {
       }
       if (event.target.closest(".inline-card-player")) {
         event.stopPropagation();
+        return;
+      }
+      const favBtn = event.target.closest("button[data-regular-favorite-date]");
+      if (favBtn) {
+        event.stopPropagation();
+        const { stationId, regularFavoriteDate: date, slotTime: time } = favBtn.dataset;
+        onToggleFavorite?.({ stationId, date, time });
         return;
       }
       const closeAccordionBtn = event.target.closest(

@@ -113,7 +113,7 @@ export class RegularProgramsView {
 
         if (item.inlinePlayer) {
           card.classList.add("is-playing-card");
-          if (item.activeEpisodeDateLabel || item.activeEpisodeSubtitle) {
+          if (item.activeEpisodeDateLabel || item.activeEpisodeSubtitle || item.activeEpisodeDate) {
             const epMeta = document.createElement("div");
             epMeta.className = "regular-active-episode-meta";
             if (item.activeEpisodeDateLabel) {
@@ -121,6 +121,20 @@ export class RegularProgramsView {
               dateBadge.className = "regular-active-date-badge";
               dateBadge.textContent = item.activeEpisodeDateLabel;
               epMeta.appendChild(dateBadge);
+            }
+            if (item.activeEpisodeDate) {
+              const favBtn = document.createElement("button");
+              favBtn.type = "button";
+              favBtn.className = "card-fav-star";
+              favBtn.dataset.stationId = item.station_id || "";
+              favBtn.dataset.regularFavoriteDate = item.activeEpisodeDate;
+              favBtn.dataset.slotTime = item.time || "";
+              const starred = Boolean(item.activeEpisodeFavorited);
+              favBtn.setAttribute("aria-pressed", String(starred));
+              favBtn.setAttribute("aria-label", starred ? "Remove from favorites" : "Add to favorites");
+              favBtn.title = starred ? "Remove from favorites" : "Add to favorites";
+              favBtn.textContent = starred ? "★" : "☆";
+              epMeta.appendChild(favBtn);
             }
             if (item.activeEpisodeSubtitle) {
               const sub = document.createElement("span");
@@ -194,7 +208,7 @@ export class RegularProgramsView {
       btn.dataset.slotTime = ep.time || "";
       btn.setAttribute("aria-pressed", String(Boolean(ep.isPlaying)));
       const labelText = ep.dateLabel || ep.date || "";
-      btn.textContent = labelText;
+      btn.textContent = ep.isFavorited ? `★ ${labelText}` : labelText;
       btn.title = [labelText, ep.time, ep.title].filter(Boolean).join(" · ");
       dateGrid.appendChild(btn);
     }

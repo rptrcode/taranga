@@ -10,6 +10,22 @@ import {
   setTruncatedText,
 } from "../../core/textLimit.js";
 
+function normalizeTagLabel(text) {
+  return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function buildFavoriteStarButton(isFavorited, programKey) {
+  const favBtn = document.createElement("button");
+  favBtn.type = "button";
+  favBtn.className = "card-fav-star";
+  favBtn.dataset.tagFavoriteKey = programKey || "";
+  favBtn.setAttribute("aria-pressed", String(Boolean(isFavorited)));
+  favBtn.setAttribute("aria-label", isFavorited ? "Remove from favorites" : "Add to favorites");
+  favBtn.title = isFavorited ? "Remove from favorites" : "Add to favorites";
+  favBtn.textContent = isFavorited ? "★" : "☆";
+  return favBtn;
+}
+
 export class TagsView {
   constructor({
     countEl,
@@ -127,9 +143,12 @@ export class TagsView {
       const stationLabel =
         prog.stationLabel !== undefined ? prog.stationLabel : prog.station_name || prog.station_id;
       const dateLabel = prog.dateLabel || prog.schedule_date || "";
+      const topRow = document.createElement("div");
+      topRow.className = "live-card-top";
       const timeEl = document.createElement("div");
       timeEl.className = "live-card-time";
       timeEl.textContent = [stationLabel, dateLabel, prog.slot_time].filter(Boolean).join(" · ");
+      topRow.append(timeEl, buildFavoriteStarButton(Boolean(prog.isFavorited), prog.key));
 
       const limits = getActiveCardTextLimits();
       const rawTitle =
@@ -142,9 +161,17 @@ export class TagsView {
 
       const badges = document.createElement("div");
       badges.className = "tag-badge-row";
-      const tagsToRender = Array.isArray(prog.displayTags)
+      const titleNorm = normalizeTagLabel(rawTitle);
+      const rawTags = Array.isArray(prog.displayTags)
         ? prog.displayTags
         : (prog.tags || []).map((tag) => ({ canonical: tag, label: tag }));
+      const tagsToRender = isAdmin
+        ? rawTags
+        : rawTags.filter((tagItem) => {
+            const labelNorm = normalizeTagLabel(typeof tagItem === "string" ? tagItem : tagItem.label);
+            const canonicalNorm = normalizeTagLabel(typeof tagItem === "string" ? tagItem : tagItem.canonical);
+            return labelNorm && labelNorm !== titleNorm && canonicalNorm !== titleNorm;
+          });
       for (const tagItem of tagsToRender) {
         const canonicalTag = typeof tagItem === "string" ? tagItem : tagItem.canonical;
         const tagLabel = typeof tagItem === "string" ? tagItem : tagItem.label;
@@ -166,11 +193,13 @@ export class TagsView {
         badges.appendChild(badge);
       }
 
-      card.append(timeEl, titleEl);
+      card.append(topRow, titleEl);
       if (titleTarget) {
         card.appendChild(buildCardTextToggle({ card, targets: [titleTarget] }));
       }
-      card.appendChild(badges);
+      if (badges.childElementCount > 0) {
+        card.appendChild(badges);
+      }
 
       if (prog.hasTracks === false && prog.noRecordingLabel) {
         const noRecEl = document.createElement("div");
