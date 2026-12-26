@@ -155,8 +155,8 @@ export class RegularProgramsController {
           lang,
         );
         const epKey = `${String(item.station_id || "").trim()}|${String(dateStr).trim()}|${String(item.time || "").trim()}`;
-        const inlinePlayer = playingKey && epKey === playingKey ? snap : null;
-        if (inlinePlayer) matchedKey = playingKey;
+        const isPlaying = Boolean(playingKey && epKey === playingKey);
+        if (isPlaying) matchedKey = playingKey;
         return {
           stationId: item.station_id,
           stationLabel,
@@ -167,7 +167,7 @@ export class RegularProgramsController {
           topic,
           hasTracks: true,
           noRecordingLabel: "",
-          inlinePlayer,
+          isPlaying,
         };
       });
 
@@ -193,27 +193,57 @@ export class RegularProgramsController {
     const snap = this.getPlaybackSnapshot();
     const playingKey = this._inlinePlayerKey(snap);
 
-    const { expandedGroup, matchedKey } = this._buildExpandedGroup(
+    const { expandedGroup, matchedKey: expandedMatchedKey } = this._buildExpandedGroup(
       lang,
       carouselTopics,
       uiStrings,
       snap,
       playingKey,
     );
-    this._lastInlinePlayerKey = matchedKey;
+    let matchedKey = expandedMatchedKey;
 
     let visibleCount = 0;
     const displayGroups = this.groups
       .map((grp) => {
         const programs = (grp.programs || [])
           .map((item) => {
-            const recordedCount = this._getRecordedDateSet(item).size;
+            const recordedDates = this._getRecordedDateSet(item);
+            const recordedCount = recordedDates.size;
             if (recordedCount <= 0) return null;
             visibleCount += 1;
+            const displayTitle = pickStrictLocalizedText(item.program, lang);
+            let inlinePlayer = null;
+            let activeEpisodeDateLabel = "";
+            let activeEpisodeSubtitle = "";
+            if (
+              playingKey &&
+              snap?.slotContext &&
+              String(snap.slotContext.station_id || "").trim() === String(item.station_id || "").trim() &&
+              String(snap.slotContext.slot_time || "").trim() === String(item.time || "").trim()
+            ) {
+              const activeDate = String(snap.slotContext.schedule_date || "").trim();
+              const hasDate =
+                recordedDates.has(activeDate) ||
+                (Array.isArray(item.dates) && item.dates.includes(activeDate));
+              if (hasDate) {
+                inlinePlayer = snap;
+                matchedKey = playingKey;
+                activeEpisodeDateLabel = formatShortDate(activeDate, lang);
+                const liveMeta = this.getSlotMeta(item.station_id, activeDate, item.time);
+                const epTitle = String(liveMeta?.heading || "").trim();
+                if (
+                  epTitle &&
+                  epTitle.toLowerCase().replace(/\s+/g, " ") !==
+                    String(displayTitle || "").trim().toLowerCase().replace(/\s+/g, " ")
+                ) {
+                  activeEpisodeSubtitle = epTitle;
+                }
+              }
+            }
             return {
               ...item,
               days_count: recordedCount,
-              displayTitle: pickStrictLocalizedText(item.program, lang),
+              displayTitle,
               stationLabel: this.getStationLabel(item.station_id, lang),
               displayTags: filterStrictTagDescriptors(item.tags || [], lang, translations),
               topic: resolveCarouselTopic(
@@ -221,12 +251,16 @@ export class RegularProgramsController {
                 carouselTopics,
                 lang,
               ),
+              inlinePlayer,
+              activeEpisodeDateLabel,
+              activeEpisodeSubtitle,
             };
           })
           .filter(Boolean);
         return { ...grp, programs };
       })
       .filter((grp) => grp.programs.length > 0);
+    this._lastInlinePlayerKey = matchedKey;
     this.view.renderCount(visibleCount);
     this.view.renderGroups(displayGroups, { expandedGroup });
   }

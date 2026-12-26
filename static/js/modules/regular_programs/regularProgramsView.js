@@ -10,6 +10,10 @@ import {
   setTruncatedText,
 } from "../../core/textLimit.js";
 
+function normalizeLabel(text) {
+  return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function formatProgramTitle(prog) {
   if (!prog || typeof prog !== "object") return "(untitled)";
   const kn = String(prog.kn || "").trim();
@@ -84,9 +88,17 @@ export class RegularProgramsView {
           card.appendChild(buildCardTextToggle({ card, targets: [titleTarget] }));
         }
 
-        const tagsToRender = Array.isArray(item.displayTags)
+        const normalizedTitle = normalizeLabel(rawTitle);
+        const rawTags = Array.isArray(item.displayTags)
           ? item.displayTags
           : (item.tags || []).map((tag) => ({ canonical: tag, label: tag }));
+        const tagsToRender = rawTags.filter((tagItem) => {
+          const label = typeof tagItem === "string" ? tagItem : tagItem.label;
+          const canonical = typeof tagItem === "string" ? tagItem : tagItem.canonical;
+          const normLabel = normalizeLabel(label);
+          const normCanonical = normalizeLabel(canonical);
+          return normLabel && normLabel !== normalizedTitle && normCanonical !== normalizedTitle;
+        });
         if (tagsToRender.length) {
           const tagsRow = document.createElement("div");
           tagsRow.className = "regular-card-tags";
@@ -97,6 +109,28 @@ export class RegularProgramsView {
             tagsRow.appendChild(chip);
           }
           card.appendChild(tagsRow);
+        }
+
+        if (item.inlinePlayer) {
+          card.classList.add("is-playing-card");
+          if (item.activeEpisodeDateLabel || item.activeEpisodeSubtitle) {
+            const epMeta = document.createElement("div");
+            epMeta.className = "regular-active-episode-meta";
+            if (item.activeEpisodeDateLabel) {
+              const dateBadge = document.createElement("span");
+              dateBadge.className = "regular-active-date-badge";
+              dateBadge.textContent = item.activeEpisodeDateLabel;
+              epMeta.appendChild(dateBadge);
+            }
+            if (item.activeEpisodeSubtitle) {
+              const sub = document.createElement("span");
+              sub.className = "regular-active-episode-subtitle";
+              sub.textContent = item.activeEpisodeSubtitle;
+              epMeta.appendChild(sub);
+            }
+            card.appendChild(epMeta);
+          }
+          card.appendChild(buildInlineCardPlayer(item.inlinePlayer));
         }
 
         track.appendChild(card);
@@ -111,7 +145,7 @@ export class RegularProgramsView {
     this.groupsEl.replaceChildren(wrapper);
   }
 
-  _buildAccordionPanel({ title, stationLabel, time, closeLabel, emptyLabel, episodes = [] }) {
+  _buildAccordionPanel({ title, closeLabel, emptyLabel, episodes = [] }) {
     const section = document.createElement("section");
     section.className = "regular-episodes-accordion";
     section.setAttribute("aria-label", title || "Episodes");
@@ -119,9 +153,9 @@ export class RegularProgramsView {
     const header = document.createElement("div");
     header.className = "regular-episodes-header";
 
-    const heading = document.createElement("h3");
-    heading.className = "regular-episodes-title";
-    heading.textContent = [title, stationLabel, time].filter(Boolean).join(" · ");
+    const countEl = document.createElement("span");
+    countEl.className = "regular-episodes-count";
+    countEl.textContent = `${episodes.length} ${episodes.length === 1 ? "date" : "dates"}`;
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
@@ -130,7 +164,7 @@ export class RegularProgramsView {
     closeBtn.setAttribute("aria-label", closeLabel || "Close");
     closeBtn.textContent = "×";
 
-    header.append(heading, closeBtn);
+    header.append(countEl, closeBtn);
     section.appendChild(header);
 
     if (!episodes.length) {
@@ -141,48 +175,31 @@ export class RegularProgramsView {
       return section;
     }
 
-    const epTrack = document.createElement("div");
-    epTrack.className = "live-carousel-track";
+    const dateGrid = document.createElement("div");
+    dateGrid.className = "regular-date-grid";
+    dateGrid.setAttribute("role", "group");
+    dateGrid.setAttribute("aria-label", `${title || "Program"} dates`);
 
     for (const ep of episodes) {
-      const card = document.createElement("article");
-      card.className = "live-carousel-card";
-      if (!ep.hasTracks) card.classList.add("is-unplayable");
-      card.dataset.stationId = ep.stationId || "";
-      card.dataset.regularEpisodeDate = ep.date || "";
-      card.dataset.slotTime = ep.time || "";
-      applyCardTopic(card, ep.topic);
-
-      const timeEl = document.createElement("div");
-      timeEl.className = "live-card-time";
-      timeEl.textContent = [ep.dateLabel || ep.date, ep.time].filter(Boolean).join(" · ");
-
-      const limits = getActiveCardTextLimits();
-      const titleEl = document.createElement("h3");
-      titleEl.className = "live-program-title";
-      const titleTarget = setTruncatedText(titleEl, ep.title || "", limits.titleMaxChars);
-
-      card.append(timeEl, titleEl);
-      if (titleTarget) {
-        card.appendChild(buildCardTextToggle({ card, targets: [titleTarget] }));
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn regular-date-pill";
+      if (ep.isPlaying) btn.classList.add("is-active");
+      if (!ep.hasTracks) {
+        btn.classList.add("is-unplayable");
+        btn.disabled = true;
       }
-
-      if (!ep.hasTracks && ep.noRecordingLabel) {
-        const noRecEl = document.createElement("div");
-        noRecEl.className = "card-no-recording";
-        noRecEl.textContent = ep.noRecordingLabel;
-        card.appendChild(noRecEl);
-      }
-
-      if (ep.inlinePlayer) {
-        card.classList.add("is-playing-card");
-        card.appendChild(buildInlineCardPlayer(ep.inlinePlayer));
-      }
-
-      epTrack.appendChild(card);
+      btn.dataset.stationId = ep.stationId || "";
+      btn.dataset.regularEpisodeDate = ep.date || "";
+      btn.dataset.slotTime = ep.time || "";
+      btn.setAttribute("aria-pressed", String(Boolean(ep.isPlaying)));
+      const labelText = ep.dateLabel || ep.date || "";
+      btn.textContent = labelText;
+      btn.title = [labelText, ep.time, ep.title].filter(Boolean).join(" · ");
+      dateGrid.appendChild(btn);
     }
 
-    section.appendChild(epTrack);
+    section.appendChild(dateGrid);
     return section;
   }
 

@@ -886,13 +886,76 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 0.65rem;
+  margin-bottom: 0.55rem;
 }
 
 .regular-episodes-title {
   margin: 0;
   font-size: 1rem;
   color: var(--text-strong);
+}
+
+.regular-episodes-count {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.regular-date-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr));
+  gap: 0.42rem;
+}
+
+.regular-date-pill {
+  padding: 0.42rem 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-strong);
+  border: 1px solid var(--border);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.regular-date-pill:hover:not(:disabled) {
+  border-color: var(--text);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.regular-date-pill.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+.regular-active-episode-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+  position: relative;
+  z-index: 1;
+}
+
+.regular-active-date-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.35);
+  color: inherit;
+}
+
+.regular-active-episode-subtitle {
+  font-size: 0.8rem;
+  opacity: 0.92;
 }
 
 .col-time {

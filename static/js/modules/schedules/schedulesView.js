@@ -79,10 +79,22 @@ function buildShareLinkButton(label = "Share link") {
   return btn;
 }
 
+function normalizeTagCompare(text) {
+  return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function buildRowMetaBar(row) {
-  const tagsToRender = Array.isArray(row.displayTags)
+  const rawTags = Array.isArray(row.displayTags)
     ? row.displayTags
     : (row.tags || []).map((tag) => ({ canonical: tag, label: tag }));
+  const headingNorm = normalizeTagCompare(row.knHeading || row.enHeading || "");
+  const tagsToRender = row.isAdmin
+    ? rawTags
+    : rawTags.filter((tagItem) => {
+        const labelNorm = normalizeTagCompare(typeof tagItem === "string" ? tagItem : tagItem.label);
+        const canonicalNorm = normalizeTagCompare(typeof tagItem === "string" ? tagItem : tagItem.canonical);
+        return labelNorm && labelNorm !== headingNorm && canonicalNorm !== headingNorm;
+      });
   if (!tagsToRender.length && !row.isAdmin) return null;
 
   const bar = document.createElement("div");
