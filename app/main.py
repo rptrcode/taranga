@@ -155,6 +155,7 @@ def create_app(
         transcript_search_config_provider=YamlTranscriptSearchConfigProvider(
             resolved_config.transcript_search_config_path
         ),
+        archive_dir=resolved_config.archive_dir,
     )
     favorites_service = FavoritesService(
         repository=FavoritesRepository(database),

@@ -12,6 +12,7 @@ from .view import (
     render_catalog,
     render_deep_link,
     render_on_now,
+    render_resolve_slot,
     render_schedule,
     render_search_results,
     render_stations,
@@ -232,5 +233,23 @@ def schedules_reindex_transcripts(ctx: dict) -> None:
     try:
         data = SchedulesCliApi(ctx["client"]).reindex_transcripts()
         render_transcript_reindex(data, as_json=ctx["as_json"])
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@schedules_group.command("resolve-slot")
+@click.argument("station_id")
+@click.option("--date", "date_str", required=True, help="Broadcast date (YYYY-MM-DD).")
+@click.option("--time", "time_str", required=True, help="Broadcast time in 24h IST (HH:MM).")
+@click.pass_obj
+def schedules_resolve_slot(ctx: dict, station_id: str, date_str: str, time_str: str) -> None:
+    """Resolve a live bookmark (station, date, time) to schedule metadata and/or archive audio."""
+    try:
+        data = SchedulesCliApi(ctx["client"]).resolve_slot(
+            station_id,
+            date_str=date_str,
+            time_str=time_str,
+        )
+        render_resolve_slot(data, as_json=ctx["as_json"])
     except CliApiError as exc:
         raise click.ClickException(str(exc)) from exc

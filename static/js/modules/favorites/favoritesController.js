@@ -124,6 +124,87 @@ export class FavoritesController {
     return true;
   }
 
+  saveLiveBookmark({
+    station_id,
+    station_name = "",
+    schedule_date,
+    slot_time,
+    program_kn = "",
+    program_en = "",
+    program_rom = "",
+  }) {
+    const key = makeFavoriteKey(station_id, schedule_date, slot_time);
+    const alreadyExists = this.items.has(key);
+    if (!alreadyExists) {
+      this.items.set(key, {
+        key,
+        station_id,
+        station_name,
+        schedule_date,
+        slot_time,
+        program_kn: program_kn || `ನೇರ ಪ್ರಸಾರ · ${slot_time}`,
+        program_en: program_en || `Live Bookmark · ${slot_time}`,
+        program_rom: program_rom || "",
+        archive_files: [],
+        seek_seconds: 0,
+        is_live_bookmark: true,
+        pending: true,
+        has_placeholder_title: !program_kn && !program_en,
+        created_at: new Date().toISOString(),
+      });
+      this._persistAndBroadcast();
+      this._render();
+      this.onChange();
+    }
+    return { key, created: !alreadyExists };
+  }
+
+  async resolvePendingBookmarks() {
+    const pendingItems = this.list().filter(
+      (fav) => !Array.isArray(fav.archive_files) || fav.archive_files.length === 0 || fav.pending,
+    );
+    if (!pendingItems.length) return 0;
+
+    let resolvedCount = 0;
+    await Promise.allSettled(
+      pendingItems.map(async (fav) => {
+        if (!fav.station_id || !fav.schedule_date || !fav.slot_time) return;
+        const data = await favoritesApi.resolveSlot({
+          stationId: fav.station_id,
+          date: fav.schedule_date,
+          time: fav.slot_time,
+        });
+        if (!data) return;
+        const nextFiles = Array.isArray(data.archive_files) ? data.archive_files : [];
+        const hasTitleUpgrade =
+          fav.has_placeholder_title && Boolean(data.program_kn || data.program_en);
+        if (nextFiles.length || hasTitleUpgrade) {
+          const updated = {
+            ...fav,
+            archive_files: nextFiles.length ? nextFiles : fav.archive_files || [],
+            seek_seconds: Number(data.seek_seconds || fav.seek_seconds || 0),
+            pending: nextFiles.length === 0,
+          };
+          if (hasTitleUpgrade) {
+            updated.program_kn = data.program_kn || updated.program_kn;
+            updated.program_en = data.program_en || updated.program_en;
+            updated.program_rom = data.program_rom || updated.program_rom;
+            updated.has_placeholder_title = false;
+          }
+          this.items.set(fav.key, updated);
+          if (nextFiles.length) resolvedCount += 1;
+        }
+      }),
+    );
+
+    if (resolvedCount > 0) {
+      this._persistAndBroadcast();
+      this._render();
+      this.onChange();
+    }
+    return resolvedCount;
+  }
+
   async importLegacyShared() {
     this.view.renderStatus("Importing shared favorites…");
     const data = await favoritesApi.listFavorites();
@@ -204,6 +285,8 @@ export class FavoritesController {
         carouselTopics,
         lang,
       );
+      const isPending =
+        Boolean(fav.pending) || !Array.isArray(fav.archive_files) || fav.archive_files.length === 0;
       return {
         ...fav,
         displayTitle,
@@ -211,6 +294,8 @@ export class FavoritesController {
         dateLabel,
         topic,
         inlinePlayer,
+        isPending,
+        pendingLabel: lang === "kn" ? "ರೆಕಾರ್ಡಿಂಗ್ ಬಾಕಿ ಇದೆ" : "Pending recording",
       };
     });
     this._lastInlinePlayerKey = matchedKey;

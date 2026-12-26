@@ -38,7 +38,7 @@
   - Deep links, full-text search, keyboard shortcuts, and "What's On Now" verified in Web UI, CLI, and `pytest`.
 
 ### Phase 3 — Ops Alerts, Audio Hygiene, Feeds & Calendar Reminders *(Done)*
-- **Scope:** 5-minute Telegram active-listener updates (`#20`), proactive Telegram ops alerts & morning digest (`#38`), Podcast/RSS XML feeds (`#42`), audio quality checks / corrupt-silent cleanup / 1-hour lossless combining (`#44`), sync/console log rotation & secret redaction (`#45`), lossless ID3/MP4 tagging & tagged downloads (`#47`), Program Reminders (once & repeat) with native Android Calendar `.ics` / `webcal://` sync (`#36`), and Listener-Facing Transcript Full-Text Search (`#49`).
+- **Scope:** 5-minute Telegram active-listener updates (`#20`), proactive Telegram ops alerts & morning digest (`#38`), Podcast/RSS XML feeds (`#42`), audio quality checks / corrupt-silent cleanup / 1-hour lossless combining (`#44`), sync/console log rotation & secret redaction (`#45`), lossless ID3/MP4 tagging & tagged downloads (`#47`), Program Reminders (once & repeat) with native Android Calendar `.ics` / `webcal://` sync (`#36`), Listener-Facing Transcript Full-Text Search (`#49`), and Live Bookmarks with Deferred Slot/Archive Resolution (`#50`).
 - **Exit checks:**
   - Post-extract audio maintenance runs cleanly without breaking archive playback or seeking.
   - Reminders CRUD, live `/feeds/reminders.ics`, per-event `.ics`, and Google Calendar quick-add pass unit, API, and CLI tests.

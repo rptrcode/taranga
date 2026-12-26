@@ -133,3 +133,19 @@ class TranscriptReindexResponse(BaseModel):
     total_files: int = 0
     total_segments: int = 0
     duration_ms: float = 0.0
+
+
+class ResolveSlotResponse(BaseModel):
+    """Response for GET /api/schedules/resolve-slot (live bookmark deferred hydration)."""
+
+    status: str  # "resolved" | "pending"
+    source: str  # "schedule" | "archive" | "none"
+    station_id: str
+    date: str
+    time: str
+    matched_slot_time: str = ""
+    program_kn: str = ""
+    program_en: str = ""
+    program_rom: str = ""
+    archive_files: list[str] = Field(default_factory=list)
+    seek_seconds: int = 0

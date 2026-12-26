@@ -21,4 +21,9 @@ export const favoritesApi = {
     const query = new URLSearchParams({ station_id, schedule_date, slot_time });
     return apiClient.delete(`/api/favorites?${query.toString()}`);
   },
+
+  resolveSlot({ stationId, date, time }) {
+    const query = new URLSearchParams({ station_id: stationId, date, time });
+    return apiClient.get(`/api/schedules/resolve-slot?${query.toString()}`);
+  },
 };

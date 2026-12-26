@@ -116,6 +116,10 @@ kn:
   transcript_search_placeholder: ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಅತಿಥಿ, ವಿಷಯ ಅಥವಾ ಕಾರ್ಯಕ್ರಮ ಹುಡುಕಿ…
   recorded_only: ರೆಕಾರ್ಡಿಂಗ್ ಇರುವವು ಮಾತ್ರ
   search_btn: ಹುಡುಕಿ
+  save_live: ☆ ನೇರ ಉಳಿಸಿ
+  live_bookmark_saved: ನೇರ ಕ್ಷಣ ಉಳಿಸಲಾಗಿದೆ — ಸಿಂಕ್ ನಂತರ ರೆಕಾರ್ಡಿಂಗ್ ಸೇರುತ್ತದೆ
+  live_bookmark_exists: ಈಗಾಗಲೇ ಮೆಚ್ಚಿನವುಗಳಲ್ಲಿ ಇದೆ
+  pending_recording_toast: ರೆಕಾರ್ಡಿಂಗ್ ಇನ್ನೂ ಸಿಂಕ್ ಆಗಿಲ್ಲ — ನಂತರ ಪ್ರಯತ್ನಿಸಿ.
 
 en:
   brand_title: Taranga
@@ -230,3 +234,7 @@ en:
   transcript_search_placeholder: Search inside Kannada or English transcripts (e.g. guest name, topic, concert)…
   recorded_only: Recorded only
   search_btn: Search
+  save_live: ☆ Save Live
+  live_bookmark_saved: Live moment saved — will auto-link to recording after sync
+  live_bookmark_exists: Already saved in Favorites
+  pending_recording_toast: Recording not synced yet — check back after sync.

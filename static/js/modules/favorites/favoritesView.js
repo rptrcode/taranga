@@ -92,6 +92,12 @@ export class FavoritesView {
       if (titleTarget) {
         card.appendChild(buildCardTextToggle({ card, targets: [titleTarget] }));
       }
+      if (fav.isPending) {
+        const pendingEl = document.createElement("div");
+        pendingEl.className = "card-no-recording fav-pending-badge";
+        pendingEl.textContent = fav.pendingLabel || "Pending recording";
+        card.appendChild(pendingEl);
+      }
 
       if (fav.inlinePlayer) {
         card.classList.add("is-playing-card");

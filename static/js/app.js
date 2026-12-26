@@ -731,14 +731,37 @@ async function bootstrap() {
     {
       onTogglePanel: () => {
         const opened = toggleCanvasMode("favorites");
-        if (opened) favoritesController.refreshView();
+        if (opened) {
+          favoritesController.refreshView();
+          favoritesController
+            .resolvePendingBookmarks()
+            .catch((err) => console.warn("Pending favorites resolution failed:", err));
+        }
         return opened;
       },
       onInlinePlayerAction: handleInlinePlayerAction,
-      onPlayFavorite: (fav) => {
-        const tracks = getArchiveFilesForSlot(fav);
-        if (!tracks.length) return;
+      onPlayFavorite: async (fav) => {
+        let tracks = getArchiveFilesForSlot(fav);
+        let seekSeconds = Number(fav.seek_seconds || 0);
+        if (!tracks.length) {
+          await favoritesController.resolvePendingBookmarks().catch(() => {});
+          const refreshed = favoritesController.getByKey(fav.key) || fav;
+          tracks = getArchiveFilesForSlot(refreshed);
+          seekSeconds = Number(refreshed.seek_seconds || 0);
+        }
+        if (!tracks.length) {
+          showAppToast(
+            translateUi(
+              getUiStrings(),
+              getLang(),
+              "pending_recording_toast",
+              "Recording not synced yet — check back after sync.",
+            ),
+          );
+          return;
+        }
         playerController.loadQueue(tracks, {
+          seekSeconds: seekSeconds > 0 ? seekSeconds : undefined,
           heading: pickStrictLocalizedText(
             { kn: fav.program_kn, en: fav.program_en, rom: fav.program_rom },
             getLang(),
@@ -1090,6 +1113,64 @@ async function bootstrap() {
       transcriptSearchController.refreshStationOptions();
       transcriptSearchController.view.focusInput();
     }
+  });
+
+  byId("live-bookmark-btn")?.addEventListener("click", () => {
+    const snap = playerController.getPlaybackSnapshot();
+    const stationId = snap?.liveStationId || schedulesController?.activeStationId || "";
+    if (!stationId) return;
+    const nowIst = schedulesController.getNowIst();
+    const hh = String(Math.floor(nowIst.minutes / 60)).padStart(2, "0");
+    const mm = String(nowIst.minutes % 60).padStart(2, "0");
+    const timeStr = `${hh}:${mm}`;
+    const stationName = getStationLabel(stationId, getLang());
+
+    // Try to pick up a matching live schedule title if today's schedule exists.
+    let programKn = "";
+    let programEn = "";
+    let programRom = "";
+    const todaySlots = schedulesController.getSlotsForDate(stationId, nowIst.date) || [];
+    let bestMins = -1;
+    let bestSlot = null;
+    for (const slot of todaySlots) {
+      const m = String(slot?.time || "").match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) continue;
+      const sMins = Number(m[1]) * 60 + Number(m[2]);
+      if (sMins <= nowIst.minutes && sMins >= bestMins && nowIst.minutes - sMins < 60) {
+        bestMins = sMins;
+        bestSlot = slot;
+      }
+    }
+    if (bestSlot) {
+      const prog = bestSlot.program;
+      if (prog && typeof prog === "object") {
+        programKn = prog.kn || "";
+        programEn = prog.en || "";
+        programRom = prog.rom || "";
+      } else if (typeof prog === "string") {
+        programKn = prog;
+      }
+    }
+
+    const { created } = favoritesController.saveLiveBookmark({
+      station_id: stationId,
+      station_name: stationName,
+      schedule_date: nowIst.date,
+      slot_time: timeStr,
+      program_kn: programKn,
+      program_en: programEn,
+      program_rom: programRom,
+    });
+    showAppToast(
+      created
+        ? translateUi(
+            getUiStrings(),
+            getLang(),
+            "live_bookmark_saved",
+            `Saved live moment (${timeStr}) — will link to recording after sync`,
+          )
+        : translateUi(getUiStrings(), getLang(), "live_bookmark_exists", "Already saved in Favorites"),
+    );
   });
 
   // --- Initial Load ---

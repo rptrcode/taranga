@@ -97,12 +97,14 @@ class SchedulesService:
         schedule_data_repository: ScheduleDataRepository,
         transcript_search_repo: TranscriptSearchRepository | None = None,
         transcript_search_config_provider: YamlTranscriptSearchConfigProvider | None = None,
+        archive_dir: Path | None = None,
     ) -> None:
         self._catalog_provider = catalog_provider
         self._transcript_repo = transcript_repository
         self._schedule_data_repo = schedule_data_repository
         self._transcript_search_repo = transcript_search_repo
         self._transcript_search_cfg_provider = transcript_search_config_provider
+        self._archive_dir = Path(archive_dir) if archive_dir is not None else None
 
     def get_program_catalog(self) -> ProgramCatalog:
         """Return canonical recurring show headings and slot catalogs for UI display."""
@@ -484,4 +486,168 @@ class SchedulesService:
             "total_indexed_files": int(stats.get("total_files") or 0),
             "total_indexed_segments": int(stats.get("total_segments") or 0),
             "results": enriched,
+        }
+
+    def _find_archive_files_for_timestamp(
+        self,
+        station_id: str,
+        date_str: str,
+        target_mins: int,
+    ) -> tuple[list[str], int]:
+        """Directly locate archive audio file(s) covering (station_id, date_str, target_mins) + seek_seconds."""
+        if self._archive_dir is None or not self._archive_dir.is_dir():
+            return [], 0
+
+        try:
+            dt = datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            return [], 0
+        ddmmyy = dt.strftime("%d%m%y")
+        root = self._archive_dir.resolve()
+        audio_suffixes = {".m4a", ".mp3", ".aac", ".ogg", ".opus", ".wav"}
+        chunk_time_re = re.compile(r"^(\d{2})(\d{2})(?:[_-]|$)")
+        chunk_dur_re = re.compile(r"_(\d{1,3})m(?:\.[^.]+)?$", re.IGNORECASE)
+
+        # Find candidate station folders matching this date (either <ddmmyy>*/<station> or Week*/<ddmmyy>*/<station>)
+        candidate_dirs: list[Path] = []
+        for entry in root.iterdir():
+            if not entry.is_dir():
+                continue
+            if entry.name.startswith(ddmmyy):
+                st_dir = entry / station_id
+                if st_dir.is_dir():
+                    candidate_dirs.append(st_dir)
+            elif entry.name.lower().startswith("week"):
+                for sub in entry.iterdir():
+                    if sub.is_dir() and sub.name.startswith(ddmmyy):
+                        st_dir = sub / station_id
+                        if st_dir.is_dir():
+                            candidate_dirs.append(st_dir)
+
+        matches: list[tuple[int, int, str]] = []  # (chunk_start_min, dur_min, rel_path)
+        for st_dir in candidate_dirs:
+            for path in sorted(st_dir.iterdir()):
+                if not path.is_file() or path.suffix.lower() not in audio_suffixes:
+                    continue
+                m = chunk_time_re.match(path.stem)
+                if not m:
+                    continue
+                hh, mm = int(m.group(1)), int(m.group(2))
+                if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                    continue
+                c_start = hh * 60 + mm
+                dur_m = chunk_dur_re.search(path.name)
+                dur = int(dur_m.group(1)) if dur_m else 15
+                c_end = c_start + max(1, dur)
+                if c_start <= target_mins < c_end:
+                    rel = path.resolve().relative_to(root).as_posix()
+                    matches.append((c_start, dur, rel))
+
+        if not matches:
+            return [], 0
+
+        matches.sort(key=lambda item: (item[0], item[2]))
+        first_start, _, _ = matches[0]
+        seek_seconds = max(0, (target_mins - first_start) * 60)
+        return [item[2] for item in matches], seek_seconds
+
+    def resolve_slot(
+        self,
+        *,
+        station_id: str,
+        date_str: str,
+        time_str: str,
+    ) -> dict[str, Any]:
+        """Resolve a live bookmark (station, date, HH:MM) against schedule JSON and/or fm_archive/."""
+        clean_station = (station_id or "").strip()
+        if not clean_station:
+            raise ValidationError("station_id is required.")
+        clean_date = (date_str or "").strip()
+        if not _ISO_DATE_RE.fullmatch(clean_date):
+            raise ValidationError("Invalid date format (expected YYYY-MM-DD).")
+        target_mins = _parse_hhmm_minutes(time_str or "")
+        if target_mins is None:
+            raise ValidationError("Invalid time format (expected HH:MM).")
+        norm_time = f"{target_mins // 60:02d}:{target_mins % 60:02d}"
+
+        program_kn = ""
+        program_en = ""
+        program_rom = ""
+        matched_slot_time = ""
+        archive_files: list[str] = []
+        seek_seconds = 0
+        source = "none"
+
+        # 1. Try schedule JSON first
+        payload: dict[str, Any] | None = None
+        try:
+            payload = self.load_normalized_schedule_json(f"{clean_station}.json")
+        except (NotFoundError, OSError, ValueError):
+            payload = None
+
+        if isinstance(payload, dict):
+            slots = _extract_slots_for_date(payload, clean_date)
+            timed: list[tuple[int, dict[str, Any]]] = []
+            for slot in slots:
+                s_mins = _parse_hhmm_minutes(str(slot.get("time") or ""))
+                if s_mins is not None:
+                    timed.append((s_mins, slot))
+            timed.sort(key=lambda item: item[0])
+
+            covering_slot: dict[str, Any] | None = None
+            covering_mins: int | None = None
+            for idx, (s_mins, slot) in enumerate(timed):
+                next_mins = timed[idx + 1][0] if idx + 1 < len(timed) else s_mins + 60
+                end_mins = min(next_mins, s_mins + 60)
+                if s_mins <= target_mins < end_mins:
+                    covering_slot = slot
+                    covering_mins = s_mins
+                    break
+
+            if covering_slot is not None:
+                slot_info = _slot_to_on_now_dict(covering_slot)
+                matched_slot_time = slot_info["time"]
+                program_kn = slot_info["kn"]
+                program_en = slot_info["en"]
+                program_rom = slot_info["rom"]
+                raw_files = covering_slot.get("archive_files")
+                if isinstance(raw_files, list):
+                    archive_files = [
+                        str(f.get("rel_path") if isinstance(f, dict) else f)
+                        for f in raw_files
+                        if (isinstance(f, dict) and f.get("rel_path")) or isinstance(f, str)
+                    ]
+                if archive_files:
+                    source = "schedule"
+                    # Compute seek offset if first file is a combined hour/multi-chunk file
+                    if covering_mins is not None:
+                        first_name = Path(archive_files[0]).stem
+                        m = re.match(r"^(\d{2})(\d{2})(?:[_-]|$)", first_name)
+                        if m:
+                            f_start = int(m.group(1)) * 60 + int(m.group(2))
+                            if f_start <= target_mins:
+                                seek_seconds = (target_mins - f_start) * 60
+
+        # 2. Direct archive fallback (even when schedule is missing or has no matched recording yet)
+        if not archive_files:
+            direct_files, direct_seek = self._find_archive_files_for_timestamp(
+                clean_station, clean_date, target_mins
+            )
+            if direct_files:
+                archive_files = direct_files
+                seek_seconds = direct_seek
+                source = "archive"
+
+        return {
+            "status": "resolved" if archive_files else "pending",
+            "source": source,
+            "station_id": clean_station,
+            "date": clean_date,
+            "time": norm_time,
+            "matched_slot_time": matched_slot_time,
+            "program_kn": program_kn,
+            "program_en": program_en,
+            "program_rom": program_rom,
+            "archive_files": archive_files,
+            "seek_seconds": seek_seconds,
         }

@@ -13,6 +13,7 @@ from .rss_feed import build_station_rss_xml
 from .schemas import (
     OnNowResponse,
     ProgramCatalogResponse,
+    ResolveSlotResponse,
     ScheduleSearchHitResponse,
     ScheduleSearchResponse,
     TranscriptBulletinResponse,
@@ -171,6 +172,26 @@ def run_archive_maintenance_endpoint(
                 sample_files=samples,
             )
     return JSONResponse(content={"ok": True, **res})
+
+
+@router.get(
+    "/api/schedules/resolve-slot",
+    tags=["schedule"],
+    response_model=ResolveSlotResponse,
+)
+def resolve_schedule_slot(
+    schedules_service: SchedulesServiceDep,
+    station_id: str = Query(..., min_length=1, max_length=64),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    time: str = Query(..., pattern=r"^\d{1,2}:\d{2}$"),
+) -> ResolveSlotResponse:
+    """Resolve a live bookmark (station, date, time) to schedule metadata and/or archive audio + seek offset."""
+    result = schedules_service.resolve_slot(
+        station_id=station_id,
+        date_str=date,
+        time_str=time,
+    )
+    return ResolveSlotResponse(**result)
 
 
 @router.get(

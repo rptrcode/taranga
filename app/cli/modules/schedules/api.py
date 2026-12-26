@@ -155,3 +155,15 @@ class SchedulesCliApi:
 
     def reindex_transcripts(self) -> dict[str, Any]:
         return self._client.post("/api/schedules/transcript-search/reindex")
+
+    def resolve_slot(
+        self,
+        station_id: str,
+        *,
+        date_str: str,
+        time_str: str,
+    ) -> dict[str, Any]:
+        return self._client.get(
+            "/api/schedules/resolve-slot",
+            params={"station_id": station_id, "date": date_str, "time": time_str},
+        )

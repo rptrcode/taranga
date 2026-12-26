@@ -172,3 +172,22 @@ def render_transcript_reindex(data: dict[str, Any], *, as_json: bool = False) ->
         f"pruned={data.get('files_pruned', 0)}, total_files={data.get('total_files', 0)}, "
         f"total_segments={data.get('total_segments', 0)}"
     )
+
+
+def render_resolve_slot(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    status = data.get("status", "pending")
+    source = data.get("source", "none")
+    title = data.get("program_en") or data.get("program_kn") or "(unlisted live slot)"
+    click.echo(
+        f"[{status.upper()} via {source}] {data.get('station_id')} {data.get('date')} "
+        f"{data.get('time')} — {title}"
+    )
+    files = data.get("archive_files") or []
+    if files:
+        seek = int(data.get("seek_seconds") or 0)
+        click.echo(f"  Files ({len(files)}): {', '.join(files)} (seek: {seek}s)")
+    else:
+        click.echo("  Recording not synced yet (pending).")

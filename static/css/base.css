@@ -2136,3 +2136,14 @@ body {
   gap: 0.45rem;
   margin-top: 0.15rem;
 }
+
+.live-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.fav-pending-badge {
+  margin-top: 0.35rem;
+  font-style: italic;
+}
