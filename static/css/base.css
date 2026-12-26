@@ -788,12 +788,42 @@ body {
   animation: taranga-eq-bounce 0.85s ease-in-out 0.44s infinite;
 }
 
+@keyframes taranga-loading-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.icon-loading-dots .loading-dot {
+  transform-box: fill-box;
+  transform-origin: center center;
+}
+
+.icon-loading-dots .loading-dot-1 {
+  animation: taranga-loading-dot 0.95s ease-in-out infinite;
+}
+
+.icon-loading-dots .loading-dot-2 {
+  animation: taranga-loading-dot 0.95s ease-in-out 0.18s infinite;
+}
+
+.icon-loading-dots .loading-dot-3 {
+  animation: taranga-loading-dot 0.95s ease-in-out 0.36s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-now-badge::before,
   .btn-live.is-live-active .live-wave-inner,
   .btn-live.is-live-active .live-wave-outer,
   .btn-live.is-live-active .live-wave-core,
   .icon-playing-eq .eq-bar,
+  .icon-loading-dots .loading-dot,
   .date-picker-day.is-playing-day {
     animation: none;
   }
@@ -1391,6 +1421,12 @@ body {
 .btn-playback-toggle.is-playing {
   background: var(--text);
   color: var(--bg);
+  border-color: var(--text);
+}
+
+.btn-playback-toggle.is-loading {
+  background: var(--accent-soft);
+  color: var(--text);
   border-color: var(--text);
 }
 

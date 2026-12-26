@@ -157,26 +157,36 @@ export class PlayerView {
     this.sleepBtn.setAttribute("aria-pressed", String(active));
   }
 
-  renderHeaderPlaybackToggle({ visible = false, playing = false, mode = "none" } = {}) {
+  renderHeaderPlaybackToggle({ visible = false, playing = false, loading = false, mode = "none" } = {}) {
     if (!this.headerPlaybackBtn) return;
+    const isLoading = Boolean(loading);
+    const isPlaying = Boolean(playing) && !isLoading;
     this.headerPlaybackBtn.hidden = !visible;
-    this.headerPlaybackBtn.classList.toggle("is-playing", Boolean(playing));
-    this.headerPlaybackBtn.setAttribute("aria-pressed", String(Boolean(playing)));
+    this.headerPlaybackBtn.classList.toggle("is-playing", isPlaying);
+    this.headerPlaybackBtn.classList.toggle("is-loading", isLoading);
+    this.headerPlaybackBtn.setAttribute("aria-pressed", String(isPlaying || isLoading));
+    this.headerPlaybackBtn.setAttribute("aria-busy", String(isLoading));
 
     const playIcon = this.headerPlaybackBtn.querySelector(".icon-play");
+    const loadingIcon = this.headerPlaybackBtn.querySelector(".icon-loading-dots");
     const playingIcon =
       this.headerPlaybackBtn.querySelector(".icon-playing-eq") ||
       this.headerPlaybackBtn.querySelector(".icon-pause");
     // SVGElement does not reflect the .hidden JS property to the DOM attribute; use toggleAttribute.
-    if (playIcon) playIcon.toggleAttribute("hidden", Boolean(playing));
-    if (playingIcon) playingIcon.toggleAttribute("hidden", !playing);
+    if (playIcon) playIcon.toggleAttribute("hidden", isPlaying || isLoading);
+    if (loadingIcon) loadingIcon.toggleAttribute("hidden", !isLoading);
+    if (playingIcon) playingIcon.toggleAttribute("hidden", !isPlaying);
 
-    const labelText = playing ? (mode === "live" ? "Stop" : "Pause") : "Resume";
-    const ariaLabel = playing
+    const labelText = isLoading ? "Loading…" : isPlaying ? (mode === "live" ? "Stop" : "Pause") : "Resume";
+    const ariaLabel = isLoading
       ? mode === "live"
-        ? "Stop live radio"
-        : "Pause playback"
-      : "Resume playback";
+        ? "Connecting to live radio (click to cancel)"
+        : "Loading audio (click to pause)"
+      : isPlaying
+        ? mode === "live"
+          ? "Stop live radio"
+          : "Pause playback"
+        : "Resume playback";
     const labelEl = this.headerPlaybackBtn.querySelector(".header-btn-label");
     if (labelEl) labelEl.textContent = labelText;
     this.headerPlaybackBtn.setAttribute("aria-label", ariaLabel);

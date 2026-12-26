@@ -29,7 +29,7 @@ function addSvgEl(parent, tag, attrs = {}) {
 
 /**
  * Create a consistent player transport SVG icon.
- * @param {"play" | "pause" | "playing" | "prev" | "next" | "rew" | "fwd" | "sleep"} name
+ * @param {"play" | "pause" | "loading" | "playing" | "prev" | "next" | "rew" | "fwd" | "sleep"} name
  * @param {string} [className="player-svg-icon"]
  * @returns {SVGSVGElement}
  */
@@ -50,6 +50,14 @@ export function createPlayerIcon(name, className = "player-svg-icon") {
     const svg = createSvg("0 0 24 24", `${className} icon-pause`, strokeAttrs);
     addSvgEl(svg, "rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", fill: "currentColor" });
     addSvgEl(svg, "rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", fill: "currentColor" });
+    return svg;
+  }
+  if (name === "loading") {
+    // 3-dot sequential pulse aligned with the 3-bar equalizer silhouette while buffering.
+    const svg = createSvg("0 0 24 24", `${className} icon-loading-dots`, { fill: "currentColor" });
+    addSvgEl(svg, "circle", { class: "loading-dot loading-dot-1", cx: "6", cy: "12", r: "2.2" });
+    addSvgEl(svg, "circle", { class: "loading-dot loading-dot-2", cx: "12", cy: "12", r: "2.2" });
+    addSvgEl(svg, "circle", { class: "loading-dot loading-dot-3", cx: "18", cy: "12", r: "2.2" });
     return svg;
   }
   if (name === "playing") {
@@ -125,11 +133,28 @@ export function formatClockSeconds(totalSeconds) {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
 
-function renderToggleButtonContent(btn, isPlaying) {
-  btn.setAttribute("aria-pressed", String(Boolean(isPlaying)));
-  btn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
-  btn.classList.toggle("is-playing", Boolean(isPlaying));
-  btn.replaceChildren(createPlayerIcon(isPlaying ? "playing" : "play"));
+function resolveToggleState(snap) {
+  if (snap?.archiveLoading) return "loading";
+  if (snap?.archivePlaying) return "playing";
+  return "paused";
+}
+
+function renderToggleButtonContent(btn, stateOrBool) {
+  const state =
+    typeof stateOrBool === "string"
+      ? stateOrBool
+      : stateOrBool
+        ? "playing"
+        : "paused";
+  const isPlaying = state === "playing";
+  const isLoading = state === "loading";
+  btn.dataset.playState = state;
+  btn.setAttribute("aria-pressed", String(isPlaying || isLoading));
+  btn.setAttribute("aria-busy", String(isLoading));
+  btn.setAttribute("aria-label", isLoading ? "Loading audio" : isPlaying ? "Pause" : "Play");
+  btn.classList.toggle("is-playing", isPlaying);
+  btn.classList.toggle("is-loading", isLoading);
+  btn.replaceChildren(createPlayerIcon(isLoading ? "loading" : isPlaying ? "playing" : "play"));
 }
 
 function renderSleepButtonContent(btn, sleepMinutes) {
@@ -211,7 +236,7 @@ export function buildInlineCardPlayer(snap) {
   playBtn.type = "button";
   playBtn.className = "btn btn-primary inline-player-btn inline-player-toggle";
   playBtn.dataset.inlinePlayerAction = "toggle";
-  renderToggleButtonContent(playBtn, Boolean(snap.archivePlaying));
+  renderToggleButtonContent(playBtn, resolveToggleState(snap));
   controls.appendChild(playBtn);
 
   const fwdBtn = document.createElement("button");
@@ -328,10 +353,10 @@ export function updateInlineCardPlayer(containerEl, snapshot) {
   if (!panel) return;
   const toggleBtn = panel.querySelector(".inline-player-toggle");
   if (toggleBtn) {
-    const wasPlaying = toggleBtn.classList.contains("is-playing");
-    const isPlaying = Boolean(snapshot.archivePlaying);
-    if (wasPlaying !== isPlaying) {
-      renderToggleButtonContent(toggleBtn, isPlaying);
+    const prevState = toggleBtn.dataset.playState || (toggleBtn.classList.contains("is-playing") ? "playing" : "paused");
+    const nextState = resolveToggleState(snapshot);
+    if (prevState !== nextState) {
+      renderToggleButtonContent(toggleBtn, nextState);
     }
   }
   const prevBtn = panel.querySelector(".inline-player-prev");
