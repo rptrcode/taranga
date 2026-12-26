@@ -14,7 +14,7 @@ import { formatPlaybackRate } from "./core/inlineCardPlayer.js";
 import { bindKeyboardShortcuts } from "./core/keyboardShortcuts.js";
 import { pickStrictLocalizedText } from "./core/langFilter.js";
 import { preventPinchZoom } from "./core/touchGestures.js";
-import { bindAnimatedDrawer, initBrandWaveAnimation } from "./core/uiMotion.js";
+import { bindAnimatedDrawer, initBrandWaveAnimation, triggerEnterAnimation } from "./core/uiMotion.js";
 import { applyUiStrings, translateUi } from "./core/uiStrings.js";
 import { AuthController } from "./modules/auth/authController.js";
 import { AuthView } from "./modules/auth/authView.js";
@@ -97,9 +97,13 @@ async function bootstrap() {
     if (activeCanvasMode === "on-now" && nextMode !== "on-now") {
       onNowController?.close();
     }
+    const prevMode = activeCanvasMode;
     activeCanvasMode = nextMode;
     for (const [mode, panelEl] of Object.entries(canvasPanels)) {
       if (panelEl) panelEl.hidden = mode !== nextMode;
+    }
+    if (prevMode !== nextMode && canvasPanels[nextMode]) {
+      triggerEnterAnimation(canvasPanels[nextMode]);
     }
     for (const [mode, btnEl] of Object.entries(canvasToggleBtns)) {
       if (!btnEl) continue;

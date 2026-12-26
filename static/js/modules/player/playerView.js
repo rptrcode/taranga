@@ -3,6 +3,8 @@
  * sleep timer button, and Live HLS radio panel.
  */
 
+import { triggerEnterAnimation } from "../../core/uiMotion.js";
+
 const MAX_PLAYER_HEADING_CHARS = 50;
 const VALID_DOCK_MODES = new Set(["bottom", "left", "right", "float"]);
 
@@ -198,7 +200,13 @@ export class PlayerView {
   }
 
   renderLiveState({ open, state, stationLabel }) {
-    if (this.livePanelEl) this.livePanelEl.hidden = !open;
+    if (this.livePanelEl) {
+      const wasHidden = this.livePanelEl.hidden;
+      this.livePanelEl.hidden = !open;
+      if (wasHidden && open) {
+        triggerEnterAnimation(this.livePanelEl);
+      }
+    }
     if (this.liveBtn) {
       const active = state === "liveOnAir" || state === "liveConnecting";
       this.liveBtn.classList.toggle("is-live-active", active);

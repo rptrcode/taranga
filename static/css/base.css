@@ -9,6 +9,8 @@
   --accent-soft: #ccfbf1;
   --radius: 8px;
   --ui-zoom: 1.25;
+  --ui-anim-duration: 3s;
+  --ui-anim-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root[data-theme="dark"] {
@@ -851,11 +853,110 @@ body {
 }
 
 .regular-episodes-accordion {
-  grid-column: 1 / -1;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.85rem;
+}
+
+/* ── Unified Motion System (governed by :root[data-ui-anim] & --ui-anim-duration) ── */
+.ui-anim-shell {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-0.55rem);
+  transform-origin: top center;
+  transition:
+    grid-template-rows var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+}
+
+.ui-anim-shell > .ui-anim-shell-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+:root[data-ui-anim="slide"] .ui-anim-shell {
+  transform: translateX(-1.5rem);
+}
+
+:root[data-ui-anim="zoom"] .ui-anim-shell {
+  transform: scale(0.92);
+}
+
+.ui-anim-shell.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+}
+
+.ui-anim-shell.is-closing {
+  pointer-events: none;
+}
+
+@keyframes taranga-enter-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-0.6rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes taranga-enter-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-1.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes taranga-enter-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ui-anim-enter {
+  transform-origin: top center;
+  animation: taranga-enter-unfold var(--ui-anim-duration, 3s) var(--ui-anim-ease) both;
+}
+
+:root[data-ui-anim="slide"] .ui-anim-enter {
+  animation-name: taranga-enter-slide;
+}
+
+:root[data-ui-anim="zoom"] .ui-anim-enter {
+  animation-name: taranga-enter-zoom;
+}
+
+:root[data-ui-anim="none"] .ui-anim-shell,
+:root[data-ui-anim="none"] .ui-anim-enter,
+:root[data-ui-anim="none"] .city-picker-dialog,
+:root[data-ui-anim="none"] .date-picker-dialog,
+:root[data-ui-anim="none"] .time-picker-dialog {
+  transition-duration: 0ms !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-anim-shell,
+  .ui-anim-enter {
+    transition-duration: 0ms !important;
+    animation: none !important;
+  }
 }
 
 .live-carousel-card.is-expanded {
@@ -1126,8 +1227,20 @@ body {
   opacity: 0;
   transform: translateY(0.9rem) scale(0.96);
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity var(--ui-anim-duration, 3s) var(--ui-anim-ease),
+    transform var(--ui-anim-duration, 3s) var(--ui-anim-ease);
+}
+
+:root[data-ui-anim="slide"] .city-picker-dialog,
+:root[data-ui-anim="slide"] .date-picker-dialog,
+:root[data-ui-anim="slide"] .time-picker-dialog {
+  transform: translateX(-1.5rem);
+}
+
+:root[data-ui-anim="zoom"] .city-picker-dialog,
+:root[data-ui-anim="zoom"] .date-picker-dialog,
+:root[data-ui-anim="zoom"] .time-picker-dialog {
+  transform: scale(0.88);
 }
 
 .city-picker-dialog::backdrop,
@@ -1136,8 +1249,8 @@ body {
   background: rgba(15, 23, 42, 0);
   backdrop-filter: blur(0px);
   transition:
-    background-color 220ms ease,
-    backdrop-filter 220ms ease;
+    background-color var(--ui-anim-duration, 3s) ease,
+    backdrop-filter var(--ui-anim-duration, 3s) ease;
 }
 
 .city-picker-dialog.is-open,

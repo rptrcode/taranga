@@ -23,6 +23,7 @@ export const CAROUSEL_THEMES = [
   "pastel",
 ];
 export const CAROUSEL_HEIGHT_PRESETS = ["compact", "medium", "tall"];
+export const UI_TRANSITION_STYLES = ["unfold", "slide", "zoom", "none"];
 const CAROUSEL_HEIGHT_LABELS = {
   compact: "Compact",
   medium: "+20%",
@@ -92,6 +93,17 @@ export class SettingsView {
     this.rootEl.dataset.fontFamily = fontFamily;
     this.rootEl.dataset.carouselTheme = carouselTheme;
     this.rootEl.dataset.carouselHeight = carouselHeight;
+    const rawAnimStyle = String(settings.ui_transition_style || "unfold").trim().toLowerCase();
+    const animStyle = UI_TRANSITION_STYLES.includes(rawAnimStyle) ? rawAnimStyle : "unfold";
+    const rawAnimSecs = Number(settings.ui_transition_seconds);
+    const animSecs =
+      animStyle === "none"
+        ? 0
+        : Number.isFinite(rawAnimSecs)
+          ? Math.min(10, Math.max(0.1, Math.round(rawAnimSecs * 100) / 100))
+          : 3.0;
+    this.rootEl.dataset.uiAnim = animStyle;
+    this.rootEl.style.setProperty("--ui-anim-duration", `${animSecs}s`);
     this.rootEl.style.setProperty("--ui-zoom", ZOOM_SCALE_MAP[fontSize] || "1.25");
     const textLimits = parseCardTextLimits(settings);
     setActiveCardTextLimits(textLimits);

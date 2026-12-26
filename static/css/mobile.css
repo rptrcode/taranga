@@ -219,9 +219,9 @@
     visibility: hidden;
     gap: 0.5rem;
     transition:
-      opacity 200ms ease,
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear 220ms;
+      opacity var(--ui-anim-duration, 3s) ease,
+      transform var(--ui-anim-duration, 3s) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear var(--ui-anim-duration, 3s);
   }
 
   .toolbar.is-mobile-open {
@@ -230,8 +230,8 @@
     pointer-events: auto;
     visibility: visible;
     transition:
-      opacity 200ms ease,
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--ui-anim-duration, 3s) ease,
+      transform var(--ui-anim-duration, 3s) cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0s;
   }
 

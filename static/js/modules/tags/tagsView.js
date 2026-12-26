@@ -9,6 +9,7 @@ import {
   getActiveCardTextLimits,
   setTruncatedText,
 } from "../../core/textLimit.js";
+import { triggerEnterAnimation } from "../../core/uiMotion.js";
 
 function normalizeTagLabel(text) {
   return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -218,6 +219,7 @@ export class TagsView {
 
     wrapper.appendChild(track);
     this.programsEl.appendChild(wrapper);
+    triggerEnterAnimation(wrapper);
   }
 
   updateInlinePlayer(snapshot) {

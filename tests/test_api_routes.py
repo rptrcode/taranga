@@ -166,6 +166,8 @@ class TestTarangaApiRoutes(unittest.TestCase):
         settings_res = self.client.get("/api/settings")
         self.assertEqual(settings_res.status_code, 200)
         self.assertEqual(settings_res.json()["settings"].get("default_station"), "mysuru")
+        self.assertEqual(settings_res.json()["settings"].get("ui_transition_style"), "unfold")
+        self.assertEqual(settings_res.json()["settings"].get("ui_transition_seconds"), "3.0")
 
         brand_svg = self.client.get("/static/icons/taranga-icon.svg")
         self.assertEqual(brand_svg.status_code, 200)
@@ -248,7 +250,7 @@ class TestTarangaApiRoutes(unittest.TestCase):
         self.assertEqual(sw.status_code, 200)
         self.assertIn("javascript", sw.headers["content-type"])
         self.assertEqual(sw.headers["cache-control"], "no-cache")
-        self.assertIn("taranga-shell-v19", sw.text)
+        self.assertIn("taranga-shell-v20", sw.text)
         self.assertIn("/static/js/", sw.text)
         self.assertIn('request.headers.has("range")', sw.text)
         self.assertIn("/static/icons/taranga-artwork.png?v=1", sw.text)

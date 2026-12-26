@@ -143,6 +143,113 @@ export function initBrandWaveAnimation(
 }
 
 /**
+ * Read the active unified UI transition style & duration from `:root`
+ * (`data-ui-anim` + `--ui-anim-duration`), respecting `prefers-reduced-motion`.
+ *
+ * @returns {{ style: "unfold" | "slide" | "zoom" | "none", durationMs: number }}
+ */
+export function getUiTransitionConfig() {
+  if (prefersReducedMotion() || typeof document === "undefined") {
+    return { style: "none", durationMs: 0 };
+  }
+  const root = document.documentElement;
+  const style = String(root?.dataset?.uiAnim || "unfold").trim().toLowerCase();
+  if (style === "none") return { style: "none", durationMs: 0 };
+  const raw = root?.style?.getPropertyValue("--ui-anim-duration") || "";
+  const match = raw.trim().match(/^([\d.]+)\s*(ms|s)?$/i);
+  let durationMs = 3000;
+  if (match) {
+    const val = Number(match[1]);
+    if (Number.isFinite(val) && val >= 0) {
+      durationMs = match[2]?.toLowerCase() === "ms" ? val : val * 1000;
+    }
+  }
+  if (durationMs <= 0) return { style: "none", durationMs: 0 };
+  return {
+    style: style === "slide" || style === "zoom" ? style : "unfold",
+    durationMs: Math.round(durationMs),
+  };
+}
+
+/**
+ * Open a `.ui-anim-shell` collapsible container smoothly using the configured UI transition.
+ */
+export function openCollapsibleShell(shellEl, { animate = true } = {}) {
+  if (!shellEl) return;
+  const { durationMs } = getUiTransitionConfig();
+  shellEl.classList.remove("is-closing");
+  if (!animate || durationMs <= 0) {
+    shellEl.classList.add("is-open");
+    return;
+  }
+  shellEl.classList.remove("is-open");
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      if (shellEl.isConnected && !shellEl.classList.contains("is-closing")) {
+        shellEl.classList.add("is-open");
+      }
+    });
+  });
+}
+
+/**
+ * Collapse a `.ui-anim-shell` smoothly and invoke `onDone` once finished.
+ * Returns a cancel function to abort the callback if interrupted.
+ */
+export function closeCollapsibleShell(shellEl, onDone) {
+  if (!shellEl) {
+    onDone?.();
+    return () => {};
+  }
+  const { durationMs } = getUiTransitionConfig();
+  if (durationMs <= 0) {
+    shellEl.classList.remove("is-open", "is-closing");
+    onDone?.();
+    return () => {};
+  }
+  let finished = false;
+  let timer = null;
+  const cleanup = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    shellEl.removeEventListener("transitionend", onTransitionEnd);
+  };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    onDone?.();
+  };
+  const onTransitionEnd = (event) => {
+    if (event.target !== shellEl) return;
+    if (event.propertyName && event.propertyName !== "grid-template-rows") return;
+    finish();
+  };
+  shellEl.classList.remove("is-open");
+  shellEl.classList.add("is-closing");
+  shellEl.addEventListener("transitionend", onTransitionEnd);
+  timer = window.setTimeout(finish, durationMs + 140);
+  return () => {
+    finished = true;
+    cleanup();
+  };
+}
+
+/**
+ * Trigger the unified entrance animation (`unfold` | `slide` | `zoom`) on a panel or list.
+ */
+export function triggerEnterAnimation(el) {
+  if (!el) return;
+  const { durationMs } = getUiTransitionConfig();
+  if (durationMs <= 0) return;
+  el.classList.remove("ui-anim-enter");
+  void el.offsetWidth;
+  el.classList.add("ui-anim-enter");
+}
+
+/**
  * Bind smooth CSS open/close transitions and backdrop outside-click dismissal
  * onto a native `<dialog>` element.
  *
@@ -200,7 +307,8 @@ export function bindAnimatedDialog(
 
   const close = () => {
     if (!dialogEl.open || isClosing) return;
-    if (prefersReducedMotion()) {
+    const { durationMs } = getUiTransitionConfig();
+    if (durationMs <= 0) {
       finalizeClose();
       return;
     }
@@ -214,10 +322,11 @@ export function bindAnimatedDialog(
       finalizeClose();
     };
     dialogEl.addEventListener("transitionend", onTransitionEnd);
+    const effectiveWait = Math.max(durationMs, closeDurationMs);
     closeTimer = window.setTimeout(() => {
       dialogEl.removeEventListener("transitionend", onTransitionEnd);
       finalizeClose();
-    }, closeDurationMs + 60);
+    }, effectiveWait + 120);
   };
 
   openTriggerEl?.addEventListener("click", () => open());

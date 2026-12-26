@@ -9,6 +9,7 @@ import {
   getActiveCardTextLimits,
   setTruncatedText,
 } from "../../core/textLimit.js";
+import { closeCollapsibleShell, openCollapsibleShell } from "../../core/uiMotion.js";
 
 function normalizeLabel(text) {
   return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -29,6 +30,27 @@ export class RegularProgramsView {
     this.dialogCountEl = elements.dialogCountEl || null;
     this.statusEl = elements.statusEl || null;
     this.groupsEl = elements.groupsEl || null;
+    this._cancelAccordionClose = null;
+  }
+
+  cancelPendingAccordionClose() {
+    if (typeof this._cancelAccordionClose === "function") {
+      this._cancelAccordionClose();
+      this._cancelAccordionClose = null;
+    }
+  }
+
+  animateCloseAccordion(onDone) {
+    this.cancelPendingAccordionClose();
+    const shell = this.groupsEl?.querySelector(".regular-accordion-shell");
+    if (!shell) {
+      onDone?.();
+      return;
+    }
+    this._cancelAccordionClose = closeCollapsibleShell(shell, () => {
+      this._cancelAccordionClose = null;
+      onDone?.();
+    });
   }
 
   renderCount(count) {
@@ -41,7 +63,8 @@ export class RegularProgramsView {
     if (this.statusEl) this.statusEl.textContent = message || "";
   }
 
-  renderGroups(groups, { expandedGroup = null } = {}) {
+  renderGroups(groups, { expandedGroup = null, animateOpen = false } = {}) {
+    this.cancelPendingAccordionClose();
     if (!this.groupsEl) return;
     if (!Array.isArray(groups) || !groups.length) {
       const empty = document.createElement("p");
@@ -150,7 +173,9 @@ export class RegularProgramsView {
         track.appendChild(card);
 
         if (isExpanded) {
-          track.appendChild(this._buildAccordionPanel(expandedGroup));
+          const shell = this._buildAccordionPanel(expandedGroup);
+          track.appendChild(shell);
+          openCollapsibleShell(shell, { animate: animateOpen });
         }
       }
     }
@@ -160,6 +185,12 @@ export class RegularProgramsView {
   }
 
   _buildAccordionPanel({ title, closeLabel, emptyLabel, episodes = [] }) {
+    const shell = document.createElement("div");
+    shell.className = "ui-anim-shell regular-accordion-shell";
+
+    const inner = document.createElement("div");
+    inner.className = "ui-anim-shell-inner";
+
     const section = document.createElement("section");
     section.className = "regular-episodes-accordion";
     section.setAttribute("aria-label", title || "Episodes");
@@ -186,7 +217,9 @@ export class RegularProgramsView {
       empty.className = "status-inline";
       empty.textContent = emptyLabel || "No airings found for this show.";
       section.appendChild(empty);
-      return section;
+      inner.appendChild(section);
+      shell.appendChild(inner);
+      return shell;
     }
 
     const dateGrid = document.createElement("div");
@@ -214,7 +247,9 @@ export class RegularProgramsView {
     }
 
     section.appendChild(dateGrid);
-    return section;
+    inner.appendChild(section);
+    shell.appendChild(inner);
+    return shell;
   }
 
   updateInlinePlayer(snapshot) {

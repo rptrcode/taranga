@@ -80,18 +80,27 @@ export class RegularProgramsController {
   selectProgramGroup(index) {
     const idx = Number(index);
     if (!Number.isInteger(idx) || !this.programs[idx] || this.selectedProgramIndex === idx) {
-      this.selectedProgramIndex = null;
-    } else {
-      this.selectedProgramIndex = idx;
+      this.clearSelectedProgramGroup();
+      return;
     }
+    this.view.cancelPendingAccordionClose?.();
+    this.selectedProgramIndex = idx;
     this.view.renderStatus("");
-    this._renderGroups();
+    this._renderGroups({ animateOpen: true });
   }
 
   clearSelectedProgramGroup() {
-    this.selectedProgramIndex = null;
+    if (this.selectedProgramIndex === null) return;
     this.view.renderStatus("");
-    this._renderGroups();
+    if (typeof this.view.animateCloseAccordion === "function") {
+      this.view.animateCloseAccordion(() => {
+        this.selectedProgramIndex = null;
+        this._renderGroups({ animateOpen: false });
+      });
+    } else {
+      this.selectedProgramIndex = null;
+      this._renderGroups({ animateOpen: false });
+    }
   }
 
   _getRecordedDateSet(item) {
@@ -188,7 +197,7 @@ export class RegularProgramsController {
     };
   }
 
-  _renderGroups() {
+  _renderGroups({ animateOpen = false } = {}) {
     const lang = this.getLang();
     const translations = this.getTagTranslations();
     const carouselTopics = this.getCarouselTopics();
@@ -271,7 +280,7 @@ export class RegularProgramsController {
       .filter((grp) => grp.programs.length > 0);
     this._lastInlinePlayerKey = matchedKey;
     this.view.renderCount(visibleCount);
-    this.view.renderGroups(displayGroups, { expandedGroup });
+    this.view.renderGroups(displayGroups, { expandedGroup, animateOpen });
   }
 
   async init() {

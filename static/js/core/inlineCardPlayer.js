@@ -203,7 +203,7 @@ function renderAutoPlayButtonContent(btn, autoPlayNext) {
  */
 export function buildInlineCardPlayer(snap) {
   const wrap = document.createElement("div");
-  wrap.className = "inline-card-player";
+  wrap.className = "inline-card-player ui-anim-enter";
 
   const controls = document.createElement("div");
   controls.className = "inline-player-controls";
