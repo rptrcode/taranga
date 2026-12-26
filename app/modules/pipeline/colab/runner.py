@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable
 
 from app.core.exceptions import ServiceUnavailableError
+from app.core.process import resolve_executable
 
 from .batcher import (
     build_colab_batches,
@@ -31,11 +32,8 @@ _CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def resolve_colab_binary(preferred: str = "colab") -> str | None:
-    """Resolve the `google-colab-cli` executable from PATH or the active venv."""
-    venv_bin = Path(sys.executable).resolve().parent / preferred
-    if venv_bin.is_file() and os.access(venv_bin, os.X_OK):
-        return str(venv_bin)
-    return shutil.which(preferred)
+    """Resolve the `google-colab-cli` executable from explicit path, active venv, PATH, or ~/.local/bin."""
+    return resolve_executable(preferred)
 
 
 def resolve_hf_token() -> str | None:

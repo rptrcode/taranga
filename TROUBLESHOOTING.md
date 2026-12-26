@@ -190,3 +190,12 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
   - Converted mobile `.toolbar` to an absolute overlay sheet (`position: absolute; top: 100%; left: 0; right: 0; z-index: 30; max-height: calc(100dvh - 100%); overflow-y: auto; overscroll-behavior: contain`) anchored directly below the sticky `.app-header` so it always opens cleanly above the schedule list with zero layout shift.
   - Added a `350ms` open grace window in `bindAnimatedDrawer()` that re-anchors `openedScrollY` during residual momentum scroll and raised the intentional scroll-dismiss threshold to `40px`.
 - **Prevention / Verification:** Scroll halfway down any station schedule on mobile, tap `☰`, confirm Quick Settings opens smoothly on top of the schedule list without shifting it, and verify tapping outside or scrolling `> 40px` afterwards dismisses the overlay cleanly.
+
+## Sync From Web UI / Mobile Fails With `Colab CLI 'colab' not found on PATH`
+
+- **Symptoms:** Triggering sync from the Web UI/mobile completes `prep` and then fails at `stage: colab` with `Error: Colab CLI 'colab' not found on PATH or in active venv. Install google-colab-cli and sign in before running colab --apply.`
+- **Root Cause:** `google-colab-cli` is installed in `~/.local/bin/colab` (`→ ~/.local/share/google-colab-cli/venv/bin/colab`), not inside `.venv/bin/`. Because `taranga.service` (`systemd --user`) inherits systemd's minimal default `PATH` (omitting `~/.local/bin`), `resolve_colab_binary()` and `ColabCliUsageProvider` could not locate `colab`.
+- **Fix ([`app/core/process.py`](app/core/process.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py), [`app/modules/sync_jobs/providers.py`](app/modules/sync_jobs/providers.py), `~/.config/systemd/user/taranga.service.d/10-path.conf`):**
+  - Added shared `resolve_executable()` and `build_subprocess_env()` in `app/core/process.py` that automatically check explicit paths, active `.venv/bin`, `PATH`, `~/.local/bin`, and `~/.local/share/google-colab-cli/venv/bin`, and wired them into `resolve_colab_binary()`, `SubprocessSyncCommandRunner`, and `ColabCliUsageProvider`.
+  - Added systemd user drop-in `~/.config/systemd/user/taranga.service.d/10-path.conf` setting `Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin`.
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/pipeline/test_colab_runner.py -q`, reload systemd (`systemctl --user daemon-reload && systemctl --user restart taranga.service`), and verify `colab` resolves even under `PATH=/usr/bin:/bin`.

@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable
 
 from app.core.config import load_yaml_mapping
+from app.core.process import build_subprocess_env, resolve_executable
 
 from .interfaces import SyncConfigProviderProtocol
 from .log_hygiene import redact_log_text
@@ -140,6 +141,7 @@ class SubprocessSyncCommandRunner:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
+                env=build_subprocess_env(),
                 start_new_session=True,
                 close_fds=True,
             )
@@ -272,8 +274,19 @@ class ColabCliUsageProvider:
     def fetch_usage(self) -> dict[str, Any]:
         cfg = self._config_provider.get_config()
         cmd = list(cfg.colab_usage_command)
+        if cmd:
+            resolved = resolve_executable(cmd[0])
+            if resolved:
+                cmd[0] = resolved
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+                env=build_subprocess_env(),
+            )
         except FileNotFoundError:
             return {"available": False, "error": f"`{cmd[0]}` CLI not installed"}
         except subprocess.TimeoutExpired:

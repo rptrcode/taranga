@@ -402,3 +402,22 @@ class ColabRunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_resolve_colab_binary_finds_user_local_bin_with_minimal_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Under systemd/cron minimal PATH, resolve_colab_binary() still finds ~/.local/bin/colab."""
+    from app.modules.pipeline.colab.runner import resolve_colab_binary
+
+    fake_home = tmp_path / "home"
+    local_bin = fake_home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    colab_exe = local_bin / "colab"
+    colab_exe.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    colab_exe.chmod(0o755)
+
+    monkeypatch.setenv("PATH", "/nonexistent")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    assert resolve_colab_binary("colab") == str(colab_exe)
