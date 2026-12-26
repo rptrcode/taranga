@@ -213,3 +213,38 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
   - Added `_intendedLivePlaying`, live `stalled`/`error`/`ended` recovery, foreground live resume, and bounded screen-lock unintended-`pause` recovery (max 2 retries within 4s of `visibilitychange` → `hidden`, aborting on `NotAllowedError` or explicit user pause).
   - Removed `hidden` from `<audio>` elements, set `preload="auto"` on `#archive-audio` and `playsinline` on both, switched `manifest.webmanifest` to `"display": "standalone"`, and bumped `CACHE_NAME` to `taranga-shell-v15`.
 - **Prevention / Verification:** Reload the Android PWA (or reinstall once so the `"standalone"` manifest takes effect), test Live Radio and Archive playback across screen lock and lock-screen Pause → Play, and ensure Android OS Battery settings for Chrome / Taranga are set to **Unrestricted** (otherwise OEM Doze/battery savers can still kill background browser processes after several minutes).
+
+## Telegram Sends Immediate Notifications Every Time the Player Switches Files
+
+- **Symptoms:** Every time an archive player advances or switches to a different audio file, Telegram immediately sends a new `Taranga Active Listeners` message instead of respecting the configured reporting interval.
+- **Root Cause:**
+  1. `_telegram_loop()` in `app/main.py` read `getattr(result, "active_count", 0)` instead of `result.active_listeners`. Because `TelegramSendResult` has no `active_count` field, it always evaluated to `0` and immediately fell back to `await telegram_wake_event.wait()` instead of sleeping for `interval_seconds`.
+  2. Track transitions briefly toggle `playing: false → true`, firing `PresenceService`'s `on_listener_active` wakeup, and `TelegramReporterService.send_update()` had no minimum-interval cooldown check — only digest deduplication.
+- **Fix ([`app/main.py`](app/main.py), [`app/modules/telegram/service.py`](app/modules/telegram/service.py), [`app/modules/telegram/models.py`](app/modules/telegram/models.py), [`config/telegram.yaml`](config/telegram.yaml)):** Fixed `_telegram_loop()` to read `result.active_listeners` and sleep `telegram_service.get_next_send_delay_seconds()`, enforced `interval_seconds` as a minimum cooldown inside `send_update(force=False)` (`interval_suppressed`), and set the configurable YAML default `interval_seconds: 600` (10 minutes).
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/telegram/ tests/test_api_routes.py -q`, restart `taranga.service`, and verify switching files within `interval_seconds` does not send extra Telegram notifications.
+
+## Editing a Reminder's Program Title Does Not Update the Displayed Title
+
+- **Symptoms:** Editing a saved program reminder to change or replace its program title (e.g., typing an English title on a Kannada reminder, typing a Kannada title on an English reminder, or clearing the title) saves successfully, but the reminder list and edit dialog continue showing the old title.
+- **Root Cause:** `RemindersView.readDialogForm()` in `static/js/modules/reminders/remindersView.js` preserved the hidden `existingKn` / `existingEn` / `existingRom` inputs whenever the user edited the single visible `#reminder-title` field in the opposite script, so `program_kn` or `program_en` retained the stale title and overrode the user's edit on re-render.
+- **Fix ([`static/js/modules/reminders/remindersView.js`](static/js/modules/reminders/remindersView.js), [`static/js/modules/reminders/remindersController.js`](static/js/modules/reminders/remindersController.js)):** Track `_initialDisplayTitle` in `populateDialog()`; when `readDialogForm()` detects the title was modified, write the new title to `program_kn` (Kannada) or `program_en` (non-Kannada) and clear stale counterpart fields (`program_kn`/`program_en`/`program_rom`) while preserving all fields untouched when only non-title fields (time/repeat/notes) are edited. Also repopulate `display_title` from `res.reminder` after save.
+- **Prevention / Verification:** Edit an existing reminder's title in both Kannada and English UI modes (including cross-script edits), save, and confirm the updated title appears immediately in the dialog, reminders list, and `.ics` export.
+
+## High CPU Usage / Long-Running `ffmpeg -af volumedetect` Processes During Hourly Sync
+
+- **Symptoms:** Sustained high CPU usage on the host with repeated `ffmpeg -v info -i .../fm_archive/... -af volumedetect -f null -` processes, while an hourly `"Today Live Sync"` job remains stuck at `stage: extract` for hours.
+- **Root Cause:**
+  1. `PipelineService.run_extract()` invoked `run_archive_maintenance()` unconditionally after every `extract --apply` — including `date_mode="today"` hourly runs — without passing a date filter, looping once per station (11× full `archive_dir.rglob("*")` walks).
+  2. `cleanup_bad_audio_files()` had no verified-file cache, and `config/audio_metadata.yaml` enabled `cleanup.check_silence: true` with no duration cap (`-t`), causing `ffmpeg -af volumedetect` to decode every historical 15–60 minute archive file from start to finish on every hourly sync.
+- **Fix ([`config/audio_metadata.yaml`](config/audio_metadata.yaml), [`app/modules/schedules/audio_maintenance.py`](app/modules/schedules/audio_maintenance.py), [`app/modules/schedules/router.py`](app/modules/schedules/router.py), [`app/modules/pipeline/service.py`](app/modules/pipeline/service.py)):**
+  - Disabled `cleanup.check_silence: false` by default (relying on fast `ffprobe` header checks) and added `cleanup.silence_sample_seconds: 30` (`-t 30`) so opt-in silence checks never decode full 15–60 minute files.
+  - Added an atomic verified-file fingerprint cache (`web/state/audio_maintenance_state.json`, keyed by `rel_path -> [size, mtime_ns]`) so unchanged healthy files are never re-probed (overridable via `force_cleanup=true`).
+  - Scoped post-extract maintenance in `PipelineService.run_extract()` by `date_mode`/`dates` (skipping historical sweeps on `date_mode="today"`, running once across the station set, and emitting progress lines to the job log).
+- **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/schedules/test_audio_maintenance.py tests/modules/pipeline/ -q`, restart `taranga.service`, and verify hourly `date_mode=today` sync jobs complete `stage: extract` in seconds with `maintenance: skipped for date_mode=today` and zero `ffmpeg volumedetect` spikes.
+
+## Zoom 150% and Above Has No Visible Effect on Mobile
+
+- **Symptoms:** Increasing UI zoom on mobile (`<= 640px`) from `150%` to `175%` or `200%` updates `#zoom-label` and persists `font_size`, but text and UI elements stay the exact same size.
+- **Root Cause:** `@media (max-width: 640px)` in `static/css/mobile.css` clamped `html { font-size: clamp(13px, calc(13px * var(--ui-zoom)), 19px); }`. Because `13px × 1.5 = 19.5px`, `150%`, `175%`, and `200%` all hit the `19px` ceiling identically.
+- **Fix ([`static/css/mobile.css`](static/css/mobile.css), [`static/sw.js`](static/sw.js)):** Raised the mobile root font-size clamp to `clamp(12px, calc(13px * var(--ui-zoom)), 26px)` (matching `small` through `200%`) and bumped `CACHE_NAME` to `taranga-shell-v23`.
+- **Prevention / Verification:** Reload on a mobile viewport (`<= 640px`), step zoom through `125% → 150% → 175% → 200%`, and confirm each step visibly scales the UI.

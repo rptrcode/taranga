@@ -187,5 +187,112 @@ class TestFfmpegAudioMaintenance(unittest.TestCase):
             self.assertEqual(tag_res_2["skipped_count"], 1)
 
 
+class _CountingBackend:
+    """Stub AudioBackendProtocol counting probe and volumedetect invocations."""
+
+    def __init__(self) -> None:
+        self.probe_calls = 0
+        self.volume_calls = 0
+
+    def probe(self, path: Path):
+        from app.modules.schedules.audio_maintenance import AudioProbeResult
+
+        self.probe_calls += 1
+        return AudioProbeResult(ok=True, duration_sec=900.0, tags={})
+
+    def detect_mean_volume_db(self, path: Path) -> float | None:
+        self.volume_calls += 1
+        return -20.0
+
+    def concat_lossless(self, sources: list[Path], target: Path) -> bool:
+        return True
+
+    def write_tags_lossless(self, source: Path, dest: Path, tags: dict[str, str]) -> bool:
+        return True
+
+
+class TestAudioMaintenanceCachingAndScoping(unittest.TestCase):
+    def test_verified_state_cache_skips_unchanged_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_dir = Path(tmp) / "fm_archive"
+            state_path = Path(tmp) / "state" / "audio_maintenance_state.json"
+            station_dir = archive_dir / "Week52" / "251226_Thursday" / "AIR_Mysuru"
+            station_dir.mkdir(parents=True)
+            f1 = station_dir / "1000_251226.m4a"
+            f1.write_bytes(b"fake-audio-payload")
+
+            cfg = AudioMaintenanceConfig(check_silence=False, state_path=state_path)
+            backend = _CountingBackend()
+
+            res1 = cleanup_bad_audio_files(
+                archive_dir,
+                cfg=cfg,
+                backend=backend,
+                dry_run=False,
+                today_ist="2026-12-26",
+                state_path=state_path,
+            )
+            self.assertEqual(res1["scanned"], 1)
+            self.assertEqual(res1["skipped_cached"], 0)
+            self.assertEqual(backend.probe_calls, 1)
+            self.assertEqual(backend.volume_calls, 0)
+            self.assertTrue(state_path.is_file())
+
+            # Second run with unchanged file must skip probe completely
+            res2 = cleanup_bad_audio_files(
+                archive_dir,
+                cfg=cfg,
+                backend=backend,
+                dry_run=False,
+                today_ist="2026-12-26",
+                state_path=state_path,
+            )
+            self.assertEqual(res2["scanned"], 0)
+            self.assertEqual(res2["skipped_cached"], 1)
+            self.assertEqual(backend.probe_calls, 1)
+
+            # Force re-check probes again
+            res3 = cleanup_bad_audio_files(
+                archive_dir,
+                cfg=cfg,
+                backend=backend,
+                dry_run=False,
+                today_ist="2026-12-26",
+                force=True,
+                state_path=state_path,
+            )
+            self.assertEqual(res3["scanned"], 1)
+            self.assertEqual(res3["skipped_cached"], 0)
+            self.assertEqual(backend.probe_calls, 2)
+
+            # File modification invalidates cached fingerprint
+            f1.write_bytes(b"fake-audio-payload-modified")
+            res4 = cleanup_bad_audio_files(
+                archive_dir,
+                cfg=cfg,
+                backend=backend,
+                dry_run=False,
+                today_ist="2026-12-26",
+                state_path=state_path,
+            )
+            self.assertEqual(res4["scanned"], 1)
+            self.assertEqual(backend.probe_calls, 3)
+
+    def test_resolve_maintenance_iso_dates(self) -> None:
+        from datetime import date
+        from app.modules.pipeline.service import _resolve_maintenance_iso_dates
+
+        today = date(2026, 12, 26)
+        self.assertIsNone(_resolve_maintenance_iso_dates(date_mode="all", dates=[], last_days=2, today=today))
+        self.assertEqual(
+            _resolve_maintenance_iso_dates(date_mode="last_days", dates=[], last_days=2, today=today),
+            {"2026-12-25", "2026-12-24"},
+        )
+        self.assertEqual(
+            _resolve_maintenance_iso_dates(date_mode="custom", dates=["251226", "2026-12-24"], last_days=2, today=today),
+            {"2026-12-25", "2026-12-24"},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

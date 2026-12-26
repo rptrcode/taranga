@@ -33,13 +33,15 @@ class AudioMaintenanceConfig:
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
     timeout_seconds: int = 60
+    state_path: Path = Path("web/state/audio_maintenance_state.json")
     auto_run_after_extract: bool = True
 
     cleanup_enabled: bool = True
     bad_file_action: str = "delete"  # "delete" | "quarantine"
     quarantine_dir: Path = Path("web/quarantine")
     min_duration_seconds: float = 10.0
-    check_silence: bool = True
+    check_silence: bool = False
+    silence_sample_seconds: int = 30
     silence_db_threshold: float = -60.0
     cleanup_skip_today: bool = True
 
@@ -70,6 +72,11 @@ def load_audio_maintenance_config(config_path: Path, *, base_dir: Path | None = 
     if not q_path.is_absolute():
         q_path = (root / q_path).resolve()
 
+    s_raw = str(raw.get("state_path") or "./web/state/audio_maintenance_state.json").strip()
+    s_path = Path(s_raw)
+    if not s_path.is_absolute():
+        s_path = (root / s_path).resolve()
+
     action = str(cleanup.get("bad_file_action") or "delete").strip().lower()
     if action not in ("delete", "quarantine"):
         action = "delete"
@@ -82,12 +89,14 @@ def load_audio_maintenance_config(config_path: Path, *, base_dir: Path | None = 
         ffmpeg_binary=str(raw.get("ffmpeg_binary") or "ffmpeg").strip() or "ffmpeg",
         ffprobe_binary=str(raw.get("ffprobe_binary") or "ffprobe").strip() or "ffprobe",
         timeout_seconds=max(5, int(raw.get("timeout_seconds") or 60)),
+        state_path=s_path,
         auto_run_after_extract=bool(raw.get("auto_run_after_extract", True)),
         cleanup_enabled=bool(cleanup.get("enabled", True)),
         bad_file_action=action,
         quarantine_dir=q_path,
         min_duration_seconds=max(0.0, float(cleanup.get("min_duration_seconds", 10.0))),
-        check_silence=bool(cleanup.get("check_silence", True)),
+        check_silence=bool(cleanup.get("check_silence", False)),
+        silence_sample_seconds=max(0, int(cleanup.get("silence_sample_seconds", 30))),
         silence_db_threshold=float(cleanup.get("silence_db_threshold", -60.0)),
         cleanup_skip_today=bool(cleanup.get("skip_today", True)),
         combine_enabled=bool(combine.get("enabled", True)),
@@ -183,12 +192,16 @@ class FfmpegAudioBackend:
             "info",
             "-i",
             str(path),
+        ]
+        if self._cfg.silence_sample_seconds > 0:
+            cmd.extend(["-t", str(self._cfg.silence_sample_seconds)])
+        cmd.extend([
             "-af",
             "volumedetect",
             "-f",
             "null",
             "-",
-        ]
+        ])
         try:
             proc = subprocess.run(
                 cmd,
@@ -336,11 +349,52 @@ def _parse_archive_path_meta(archive_dir: Path, path: Path) -> tuple[str, str, i
     return station_id, iso_date, hh * 60 + mm, ddmmyy, dur_min, suffix
 
 
+def _load_verified_state(state_path: Path | None) -> dict[str, list[int]]:
+    """Load persisted `{rel_path: [size, mtime_ns]}` map of already-verified archive files."""
+    if state_path is None or not state_path.is_file():
+        return {}
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    entries = raw.get("verified_files") if isinstance(raw, dict) else None
+    if not isinstance(entries, dict):
+        return {}
+    result: dict[str, list[int]] = {}
+    for rel, meta in entries.items():
+        if isinstance(rel, str) and isinstance(meta, list) and len(meta) == 2:
+            try:
+                result[rel] = [int(meta[0]), int(meta[1])]
+            except (TypeError, ValueError):
+                continue
+    return result
+
+
+def _save_verified_state(state_path: Path | None, verified: dict[str, list[int]]) -> None:
+    """Persist verified archive file fingerprints atomically."""
+    if state_path is None:
+        return
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".audio_maint_", suffix=".tmp", dir=str(state_path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"verified_files": verified}, fh, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp_name, state_path)
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+    except OSError as exc:
+        _LOG.warning("Failed to save audio maintenance state %s: %s", state_path, exc)
+
+
 def _iter_target_audio_files(
     archive_dir: Path,
     *,
     station_id: str | None = None,
+    station_ids: set[str] | None = None,
     date_str: str | None = None,
+    dates: set[str] | None = None,
 ) -> list[tuple[Path, str, str, int, str, int, str]]:
     if not archive_dir.is_dir():
         return []
@@ -354,7 +408,11 @@ def _iter_target_audio_files(
         st_id, iso_day, start_min, ddmmyy, dur_min, suffix = parsed
         if station_id and st_id != station_id:
             continue
+        if station_ids is not None and st_id not in station_ids:
+            continue
         if date_str and iso_day != date_str:
+            continue
+        if dates is not None and iso_day not in dates:
             continue
         found.append((path, st_id, iso_day, start_min, ddmmyy, dur_min, suffix))
     found.sort(key=lambda item: (item[2], item[1], item[3], item[0].name))
@@ -367,30 +425,51 @@ def cleanup_bad_audio_files(
     cfg: AudioMaintenanceConfig,
     backend: AudioBackendProtocol,
     station_id: str | None = None,
+    station_ids: set[str] | None = None,
     date_str: str | None = None,
+    dates: set[str] | None = None,
     dry_run: bool = True,
     today_ist: str | None = None,
     limit: int | None = None,
+    force: bool = False,
+    state_path: Path | None = None,
 ) -> dict[str, Any]:
     """Detect and delete/quarantine 0-byte, corrupt, truncated, or silent archive files."""
     today = today_ist or datetime.now(_IST_TZ).strftime("%Y-%m-%d")
-    candidates = _iter_target_audio_files(archive_dir, station_id=station_id, date_str=date_str)
+    candidates = _iter_target_audio_files(
+        archive_dir,
+        station_id=station_id,
+        station_ids=station_ids,
+        date_str=date_str,
+        dates=dates,
+    )
     if limit is not None and limit > 0:
         candidates = candidates[:limit]
 
+    verified = _load_verified_state(state_path)
+    state_dirty = False
     scanned = 0
+    skipped_cached = 0
     bad_files: list[dict[str, Any]] = []
     freed_bytes = 0
 
     for path, st_id, iso_day, _start_min, _ddmmyy, _dur_min, _suffix in candidates:
         if cfg.cleanup_skip_today and iso_day >= today:
             continue
-        scanned += 1
         try:
-            size = path.stat().st_size
+            st = path.stat()
+            size = st.st_size
+            mtime_ns = st.st_mtime_ns
         except OSError:
             continue
 
+        rel_str = path.relative_to(archive_dir).as_posix()
+        cached_fp = verified.get(rel_str)
+        if not force and cached_fp == [size, mtime_ns]:
+            skipped_cached += 1
+            continue
+
+        scanned += 1
         reason = ""
         if size == 0:
             reason = "zero_bytes"
@@ -406,14 +485,19 @@ def cleanup_bad_audio_files(
                     reason = f"silent:{mean_db:.1f}dB"
 
         if not reason:
+            if not dry_run and state_path is not None:
+                verified[rel_str] = [size, mtime_ns]
+                state_dirty = True
             continue
 
-        rel_str = path.relative_to(archive_dir).as_posix()
         bad_files.append({"rel_path": rel_str, "station_id": st_id, "date": iso_day, "reason": reason, "size": size})
         freed_bytes += size
 
         if dry_run:
             continue
+        if rel_str in verified:
+            del verified[rel_str]
+            state_dirty = True
         try:
             if cfg.bad_file_action == "quarantine":
                 dest = cfg.quarantine_dir / rel_str
@@ -424,8 +508,12 @@ def cleanup_bad_audio_files(
         except OSError as exc:
             _LOG.warning("Failed to %s bad audio file %s: %s", cfg.bad_file_action, path, exc)
 
+    if state_dirty and not dry_run:
+        _save_verified_state(state_path, verified)
+
     return {
         "scanned": scanned,
+        "skipped_cached": skipped_cached,
         "action": cfg.bad_file_action,
         "bad_count": len(bad_files),
         "freed_bytes": freed_bytes,
@@ -467,14 +555,22 @@ def combine_hourly_chunks(
     cfg: AudioMaintenanceConfig,
     backend: AudioBackendProtocol,
     station_id: str | None = None,
+    station_ids: set[str] | None = None,
     date_str: str | None = None,
+    dates: set[str] | None = None,
     dry_run: bool = True,
     today_ist: str | None = None,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Combine contiguous 15-min chunks within each :00-aligned hour for completed past days."""
     today = today_ist or datetime.now(_IST_TZ).strftime("%Y-%m-%d")
-    entries = _iter_target_audio_files(archive_dir, station_id=station_id, date_str=date_str)
+    entries = _iter_target_audio_files(
+        archive_dir,
+        station_id=station_id,
+        station_ids=station_ids,
+        date_str=date_str,
+        dates=dates,
+    )
 
     # Group by (station_id, iso_day, hour, parent_dir)
     buckets: dict[tuple[str, str, int, Path], list[tuple[Path, int, str, int, str]]] = {}
@@ -619,13 +715,21 @@ def tag_archive_files(
     cfg: AudioMaintenanceConfig,
     backend: AudioBackendProtocol,
     station_id: str | None = None,
+    station_ids: set[str] | None = None,
     date_str: str | None = None,
+    dates: set[str] | None = None,
     dry_run: bool = True,
     force: bool = False,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Embed station/date/program ID3/MP4 tags into archive files, skipping already-matching files."""
-    entries = _iter_target_audio_files(archive_dir, station_id=station_id, date_str=date_str)
+    entries = _iter_target_audio_files(
+        archive_dir,
+        station_id=station_id,
+        station_ids=station_ids,
+        date_str=date_str,
+        dates=dates,
+    )
     max_items = cfg.batch_default_limit if limit is None else max(1, int(limit))
 
     # Build rel_path -> (slot_time, [titles]) lookup per station
@@ -714,17 +818,23 @@ def run_archive_maintenance(
     backend: AudioBackendProtocol | None = None,
     reextract_callback: Callable[[], None] | None = None,
     station_id: str | None = None,
+    station_ids: set[str] | None = None,
     date_str: str | None = None,
+    dates: set[str] | None = None,
     do_cleanup: bool = True,
     do_combine: bool = True,
     do_tag: bool = True,
     dry_run: bool = True,
+    force_cleanup: bool = False,
     force_tag: bool = False,
     limit: int | None = None,
     today_ist: str | None = None,
+    state_path: Path | None = None,
+    emit: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Run full archive maintenance: cleanup -> 1-hour combine -> re-extract -> ID3/MP4 tagging."""
     audio_backend = backend or FfmpegAudioBackend(cfg)
+    effective_state = state_path if state_path is not None else cfg.state_path
     result: dict[str, Any] = {
         "dry_run": bool(dry_run),
         "station_id": station_id,
@@ -742,12 +852,21 @@ def run_archive_maintenance(
             cfg=cfg,
             backend=audio_backend,
             station_id=station_id,
+            station_ids=station_ids,
             date_str=date_str,
+            dates=dates,
             dry_run=dry_run,
             today_ist=today_ist,
             limit=limit,
+            force=force_cleanup,
+            state_path=effective_state,
         )
         result["cleanup"] = cleanup_res
+        if emit is not None:
+            emit(
+                f"maintenance cleanup: scanned={cleanup_res['scanned']} "
+                f"cached={cleanup_res['skipped_cached']} bad={cleanup_res['bad_count']}"
+            )
         if not dry_run and cleanup_res["bad_count"] > 0:
             archive_changed = True
 
@@ -757,31 +876,80 @@ def run_archive_maintenance(
             cfg=cfg,
             backend=audio_backend,
             station_id=station_id,
+            station_ids=station_ids,
             date_str=date_str,
+            dates=dates,
             dry_run=dry_run,
             today_ist=today_ist,
             limit=limit,
         )
         result["combine"] = combine_res
+        if emit is not None:
+            emit(
+                f"maintenance combine: merged={combine_res['combined_count']} "
+                f"sources_removed={combine_res['sources_removed']}"
+            )
         if not dry_run and combine_res["combined_count"] > 0:
             archive_changed = True
+            # Prune removed source chunks from verified state and mark verified merged outputs.
+            if effective_state is not None:
+                verified = _load_verified_state(effective_state)
+                dirty = False
+                for group in combine_res.get("groups") or []:
+                    for src_rel in group.get("sources") or []:
+                        if src_rel in verified:
+                            del verified[src_rel]
+                            dirty = True
+                    target_rel = str(group.get("target") or "")
+                    if target_rel:
+                        target_path = archive_dir / target_rel
+                        try:
+                            st = target_path.stat()
+                            verified[target_rel] = [st.st_size, st.st_mtime_ns]
+                            dirty = True
+                        except OSError:
+                            pass
+                if dirty:
+                    _save_verified_state(effective_state, verified)
 
     if archive_changed and reextract_callback is not None:
         reextract_callback()
         result["reextracted"] = True
 
     if do_tag and cfg.tagging_enabled:
-        result["tagging"] = tag_archive_files(
+        tag_res = tag_archive_files(
             archive_dir,
             schedules_loader=schedules_loader,
             station_labels=station_labels,
             cfg=cfg,
             backend=audio_backend,
             station_id=station_id,
+            station_ids=station_ids,
             date_str=date_str,
+            dates=dates,
             dry_run=dry_run,
             force=force_tag,
             limit=limit,
         )
+        result["tagging"] = tag_res
+        if emit is not None:
+            emit(
+                f"maintenance tagging: tagged={tag_res['tagged_count']} "
+                f"skipped={tag_res['skipped_count']}"
+            )
+        if not dry_run and effective_state is not None and tag_res["tagged_count"] > 0:
+            verified = _load_verified_state(effective_state)
+            dirty = False
+            for item in tag_res.get("files") or []:
+                rel = str(item.get("rel_path") or "")
+                if rel and rel in verified:
+                    try:
+                        st = (archive_dir / rel).stat()
+                        verified[rel] = [st.st_size, st.st_mtime_ns]
+                        dirty = True
+                    except OSError:
+                        pass
+            if dirty:
+                _save_verified_state(effective_state, verified)
 
     return result

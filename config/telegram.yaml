@@ -6,7 +6,7 @@
 #   TARANGA_TELEGRAM_CHAT_IDS=<comma-separated-chat-ids>
 
 enabled: true                  # true | false (also requires TARANGA_TELEGRAM_BOT_TOKEN & TARANGA_TELEGRAM_CHAT_IDS)
-interval_seconds: 300          # reporting interval in seconds (default: 300 = 5 minutes; min: 30)
+interval_seconds: 600          # active-listener update cadence & min cooldown in seconds (default: 600 = 10 min; min: 30; suppresses file-switch bursts)
 suppress_when_idle: true       # true | false (skip sending when 0 active listeners)
 deduplicate_unchanged: true    # true | false (skip sending if active listener snapshot has not changed)
 api_base_url: https://api.telegram.org

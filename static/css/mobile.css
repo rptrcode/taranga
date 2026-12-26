@@ -66,8 +66,8 @@
 /* Mobile phones */
 @media (max-width: 640px) {
   html {
-    /* Clamp extreme zoom levels on narrow phone screens so controls stay readable without horizontal overflow. */
-    font-size: clamp(13px, calc(13px * var(--ui-zoom)), 19px);
+    /* Allow all configured zoom levels (small..200%, 12.1px..26px) to scale visibly on mobile. */
+    font-size: clamp(12px, calc(13px * var(--ui-zoom)), 26px);
   }
 
   html,
@@ -161,6 +161,7 @@
   .view-fan-group .view-fan-toggle {
     flex: 1 1 0;
     min-width: 0;
+    padding-bottom: 0.55rem;
   }
 
   .header-quickbar.is-fan-open > .quickbar-secondary {
@@ -199,7 +200,7 @@
 
   .header-quickbar.is-fan-open .view-fan-tray-inner {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.3rem;
     width: 100%;
   }
@@ -220,6 +221,24 @@
     height: 1.25rem;
   }
 
+  .calendar-page-icon {
+    width: 1.35rem;
+    height: 1.35rem;
+  }
+
+  .quickbar-date-pill.is-active {
+    flex: 1.35 1 0;
+    gap: 0.28rem;
+    padding-inline: 0.45rem;
+  }
+
+  .quickbar-date-pill.is-active .quickbar-date-month {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
   .quickbar-badge {
     position: absolute;
     top: 0.2rem;
@@ -228,10 +247,6 @@
     height: 1.1rem;
     padding: 0 0.25rem;
     font-size: 0.66rem;
-  }
-
-  .quickbar-date-badge {
-    display: inline-flex;
   }
 
   .date-picker-day {

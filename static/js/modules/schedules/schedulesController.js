@@ -7,11 +7,13 @@ import { resolveCarouselTopic } from "../../core/carouselTopics.js";
 import {
   formatCalendarMonth,
   formatShortDate,
+  formatShortMonth,
   getWeekdayShortLabels,
   normalizeUiLang,
 } from "../../core/dateFormat.js";
 import {
   filterStrictTagDescriptors,
+  pickStrictCityInitial,
   pickStrictLocalizedText,
   pickStrictStationLabel,
 } from "../../core/langFilter.js";
@@ -429,6 +431,7 @@ export class SchedulesController {
     const displayStations = this.stations.map((station) => ({
       ...station,
       displayLabel: pickStrictStationLabel(station, this.lang),
+      triggerInitial: pickStrictCityInitial(station, this.lang),
     }));
     this.view.renderStations(displayStations, this.activeStationId, this.lang);
   }
@@ -439,7 +442,8 @@ export class SchedulesController {
       label: formatShortDate(iso, this.lang),
     }));
     const activeDateLabel = this.activeDate ? formatShortDate(this.activeDate, this.lang) : "";
-    this.view.renderDates(dateOptions, this.activeDate, { activeDateLabel, unavailableLabel });
+    const activeMonthLabel = this.activeDate ? formatShortMonth(this.activeDate, this.lang) : "";
+    this.view.renderDates(dateOptions, this.activeDate, { activeDateLabel, activeMonthLabel, unavailableLabel });
   }
 
   async navigateToSlot(stationId, dateStr) {
@@ -533,6 +537,7 @@ export class SchedulesController {
       weekdayLabels: getWeekdayShortLabels(this.lang),
       availableDates: this.availableDates,
       activeDate: this.activeDate,
+      todayDate: this.getNowIst().date,
       playingDate,
       canPrevMonth: currentMonthKey > minMonthKey,
       canNextMonth: currentMonthKey < maxMonthKey,
@@ -982,7 +987,7 @@ export class SchedulesController {
    */
   bindEvents(
     dom,
-    { onStationSelect, onRowAction, onPlaySlot, onInlinePlayerAction, onNavigateToSchedule } = {},
+    { onStationSelect, onRowAction, onPlaySlot, onInlinePlayerAction, onNavigateToSchedule, isScheduleViewActive } = {},
   ) {
     const cityDialogCtrl = bindAnimatedDialog(dom.cityDialog, {
       openTriggerEl: dom.cityPickerBtn,
@@ -990,12 +995,28 @@ export class SchedulesController {
     });
 
     const dateDialogCtrl = bindAnimatedDialog(dom.datePickerDialog, {
-      openTriggerEl: dom.datePickerBtn,
       closeTriggerEl: dom.datePickerClose,
       onBeforeOpen: () => {
         onNavigateToSchedule?.();
         this.openDatePicker();
       },
+    });
+    this.openDatePickerDialog = () => dateDialogCtrl.open();
+
+    dom.datePickerBtn?.addEventListener("click", () => {
+      if (typeof isScheduleViewActive === "function" && !isScheduleViewActive()) {
+        onNavigateToSchedule?.();
+        return;
+      }
+      dateDialogCtrl.open();
+    });
+
+    dom.datePickerToday?.addEventListener("click", () => {
+      const todayIso = this.getNowIst().date;
+      if (!this.availableDates.includes(todayIso)) return;
+      dateDialogCtrl.close();
+      onNavigateToSchedule?.();
+      this.setDateView(todayIso);
     });
     const timeDialogCtrl = bindAnimatedDialog(dom.timePickerDialog, {
       openTriggerEl: dom.timePickerBtn,

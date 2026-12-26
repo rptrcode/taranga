@@ -9,6 +9,7 @@ kn:
   select_station: ನಿಲ್ದಾಣ ಆಯ್ಕೆಮಾಡಿ
   select_date: ದಿನಾಂಕ ಆಯ್ಕೆಮಾಡಿ
   date: ದಿನಾಂಕ
+  today: ಇಂದು
   select_time: ಸಮಯ ಆಯ್ಕೆಮಾಡಿ
   all_times: ಎಲ್ಲಾ ಸಮಯ
   time_morning: ಬೆಳಿಗ್ಗೆ
@@ -128,6 +129,7 @@ en:
   select_station: Select Station
   select_date: Select Date
   date: Date
+  today: Today
   select_time: Select Time
   all_times: All times
   time_morning: Morning

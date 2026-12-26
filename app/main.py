@@ -231,15 +231,15 @@ def create_app(
 
         async def _telegram_loop() -> None:
             while True:
-                interval = telegram_service.get_interval_seconds()
                 result = await asyncio.to_thread(telegram_service.send_update, force=False)
-                active_count = int(getattr(result, "active_count", 0) or 0)
+                active_count = int(getattr(result, "active_listeners", 0) or 0)
                 if active_count == 0:
                     # 0 listeners connected: sleep indefinitely until a listener connects.
                     telegram_wake_event.clear()
                     await telegram_wake_event.wait()
                 else:
-                    await asyncio.sleep(interval)
+                    delay = telegram_service.get_next_send_delay_seconds()
+                    await asyncio.sleep(delay)
 
         async def _sync_scheduler_loop() -> None:
             max_sleep_cap = 3600.0  # 1h safety cap for clock-jump resilience

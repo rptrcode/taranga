@@ -158,12 +158,14 @@ export class SchedulesView {
    */
   constructor(elements = {}) {
     this.stationsEl = elements.stationsEl || null;
+    this.cityTriggerBtnEl = elements.cityTriggerBtnEl || null;
     this.cityTriggerIconEl = elements.cityTriggerIconEl || null;
     this.cityTriggerLabelEl = elements.cityTriggerLabelEl || null;
     this.dateSelectEl = elements.dateSelectEl || null;
     this.datePickerBtnEl = elements.datePickerBtnEl || null;
     this.datePickerLabelEl = elements.datePickerLabelEl || null;
-    this.datePickerBadgeEl = elements.datePickerBadgeEl || null;
+    this.datePickerDayNumEl = elements.datePickerDayNumEl || null;
+    this.datePickerTodayBtn = elements.datePickerTodayBtn || null;
     this.datePickerMonthLabelEl = elements.datePickerMonthLabelEl || null;
     this.datePickerWeekdaysEl = elements.datePickerWeekdaysEl || null;
     this.datePickerGridEl = elements.datePickerGridEl || null;
@@ -230,7 +232,15 @@ export class SchedulesView {
           : (lang === "kn"
               ? activeStation.name_kn || activeStation.name
               : activeStation.name || activeStation.name_kn) || activeStation.id;
-      if (this.cityTriggerLabelEl) this.cityTriggerLabelEl.textContent = activeLabel;
+      const triggerText =
+        activeStation.triggerInitial !== undefined
+          ? activeStation.triggerInitial
+          : activeLabel;
+      if (this.cityTriggerLabelEl) this.cityTriggerLabelEl.textContent = triggerText;
+      if (this.cityTriggerBtnEl && activeLabel) {
+        this.cityTriggerBtnEl.title = activeLabel;
+        this.cityTriggerBtnEl.setAttribute("aria-label", activeLabel);
+      }
       if (this.cityTriggerIconEl) {
         if (activeStation.icon_svg) {
           this.cityTriggerIconEl.style.setProperty("--station-icon", `url("${activeStation.icon_svg}")`);
@@ -242,7 +252,7 @@ export class SchedulesView {
     }
   }
 
-  renderDates(dates, activeDate, { activeDateLabel = "", unavailableLabel = "" } = {}) {
+  renderDates(dates, activeDate, { activeDateLabel = "", activeMonthLabel = "", unavailableLabel = "" } = {}) {
     if (this.dateSelectEl) {
       const options = [];
       if (!activeDate && unavailableLabel) {
@@ -258,19 +268,17 @@ export class SchedulesView {
       this.dateSelectEl.replaceChildren(...options);
       if (activeDate) this.dateSelectEl.value = activeDate;
     }
-    this.renderDateTrigger(activeDate, { activeDateLabel, unavailableLabel });
+    this.renderDateTrigger(activeDate, { activeDateLabel, activeMonthLabel, unavailableLabel });
   }
 
-  renderDateTrigger(activeDate, { activeDateLabel = "", unavailableLabel = "" } = {}) {
-    const labelText = activeDateLabel || activeDate || unavailableLabel || "Date";
-    if (this.datePickerLabelEl) {
-      this.datePickerLabelEl.textContent = labelText;
+  renderDateTrigger(activeDate, { activeDateLabel = "", activeMonthLabel = "", unavailableLabel = "" } = {}) {
+    const dayMatch = typeof activeDate === "string" ? activeDate.match(/^\d{4}-\d{2}-(\d{2})$/) : null;
+    const dayNum = dayMatch ? String(Number(dayMatch[1])) : "–";
+    if (this.datePickerDayNumEl) {
+      this.datePickerDayNumEl.textContent = dayNum;
     }
-    if (this.datePickerBadgeEl) {
-      const dayMatch = typeof activeDate === "string" ? activeDate.match(/^\d{4}-\d{2}-(\d{2})$/) : null;
-      const dayNum = dayMatch ? String(Number(dayMatch[1])) : "";
-      this.datePickerBadgeEl.textContent = dayNum;
-      this.datePickerBadgeEl.hidden = !dayNum;
+    if (this.datePickerLabelEl) {
+      this.datePickerLabelEl.textContent = activeMonthLabel || activeDateLabel || unavailableLabel || "";
     }
     if (this.datePickerBtnEl) {
       const tip = activeDate ? `Schedule date: ${activeDateLabel || activeDate}` : unavailableLabel || "Pick schedule date";
@@ -286,6 +294,7 @@ export class SchedulesView {
     weekdayLabels = null,
     availableDates = [],
     activeDate = null,
+    todayDate = null,
     playingDate = null,
     canPrevMonth = false,
     canNextMonth = false,
@@ -316,9 +325,14 @@ export class SchedulesView {
     if (this.datePickerPrevBtn) this.datePickerPrevBtn.disabled = !canPrevMonth;
     if (this.datePickerNextBtn) this.datePickerNextBtn.disabled = !canNextMonth;
     if (this.datePickerStatusEl) this.datePickerStatusEl.textContent = statusMessage || "";
+    const availableSet = new Set(availableDates);
+    if (this.datePickerTodayBtn) {
+      const todayAvailable = Boolean(todayDate && availableSet.has(todayDate));
+      this.datePickerTodayBtn.disabled = !todayAvailable;
+      this.datePickerTodayBtn.classList.toggle("is-active", Boolean(todayAvailable && activeDate === todayDate));
+    }
     if (!this.datePickerGridEl) return;
 
-    const availableSet = new Set(availableDates);
     const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
     const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const mm = String(month + 1).padStart(2, "0");

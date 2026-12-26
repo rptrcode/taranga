@@ -230,6 +230,10 @@ class PipelineService:
         *,
         stations: list[str] | None = None,
         apply: bool = False,
+        date_mode: str = "all",
+        dates: list[str] | None = None,
+        last_days: int = 2,
+        local_today: date | None = None,
     ) -> ExtractResult:
         """Rebuild `web/data/*.json` from transcripts + archive files + YAML configs."""
         cfg = self._config_provider.get_config()
@@ -267,36 +271,46 @@ class PipelineService:
                         base_dir=self._station_config_path.parent.parent,
                     )
                     if maint_cfg.auto_run_after_extract:
-                        stations_raw = load_yaml_mapping(self._station_config_path).get("stations") or {}
-                        labels = {
-                            str(st_id): str(
-                                (meta.get("name_kn") if maint_cfg.default_language == "kn" else meta.get("display_name"))
-                                or meta.get("display_name")
-                                or st_id
+                        if date_mode == "today":
+                            self._emit("maintenance: skipped for date_mode=today (today's recordings are in-progress)")
+                        else:
+                            target_iso_dates = _resolve_maintenance_iso_dates(
+                                date_mode=date_mode,
+                                dates=dates or [],
+                                last_days=last_days,
+                                today=local_today or date.today(),
                             )
-                            for st_id, meta in stations_raw.items()
-                            if isinstance(meta, dict)
-                        }
+                            stations_raw = load_yaml_mapping(self._station_config_path).get("stations") or {}
+                            labels = {
+                                str(st_id): str(
+                                    (meta.get("name_kn") if maint_cfg.default_language == "kn" else meta.get("display_name"))
+                                    or meta.get("display_name")
+                                    or st_id
+                                )
+                                for st_id, meta in stations_raw.items()
+                                if isinstance(meta, dict)
+                            }
 
-                        def _load_sched(st_id: str) -> dict[str, Any] | None:
-                            p = self._web_dir / "data" / f"{st_id}.json"
-                            if not p.is_file():
-                                return None
-                            try:
-                                return json.loads(p.read_text(encoding="utf-8"))
-                            except (OSError, ValueError):
-                                return None
+                            def _load_sched(st_id: str) -> dict[str, Any] | None:
+                                p = self._web_dir / "data" / f"{st_id}.json"
+                                if not p.is_file():
+                                    return None
+                                try:
+                                    return json.loads(p.read_text(encoding="utf-8"))
+                                except (OSError, ValueError):
+                                    return None
 
-                        target_stations = list(stations) if stations else [None]
-                        for st_filter in target_stations:
                             run_archive_maintenance(
                                 self._archive_dir,
                                 cfg=maint_cfg,
                                 schedules_loader=_load_sched,
                                 station_labels=labels,
                                 reextract_callback=lambda: _do_extract(),
-                                station_id=st_filter,
+                                station_ids=set(stations) if stations else None,
+                                dates=target_iso_dates,
                                 dry_run=False,
+                                state_path=maint_cfg.state_path,
+                                emit=self._emit,
                             )
                 except Exception as exc:
                     _LOG.warning("Post-extract archive maintenance hook failed: %s", exc)
@@ -408,7 +422,14 @@ class PipelineService:
 
         if "extract" in requested:
             self._emit("stage: extract")
-            ext_res = self.run_extract(stations=stations, apply=apply)
+            ext_res = self.run_extract(
+                stations=stations,
+                apply=apply,
+                date_mode=date_mode,
+                dates=dates,
+                last_days=last_days,
+                local_today=local_today,
+            )
             run_result.extract = ext_res
             run_result.stages_executed.append("extract")
             self._emit(
@@ -547,6 +568,31 @@ def _resolve_target_dates(
         min_date = cutoff - timedelta(days=max(1, last_days))
         return [(n, d) for n, d in eligible if d >= min_date]
     return eligible
+
+
+def _resolve_maintenance_iso_dates(
+    *,
+    date_mode: str,
+    dates: list[str],
+    last_days: int,
+    today: date,
+) -> set[str] | None:
+    """Resolve `date_mode` into an explicit set of `YYYY-MM-DD` strings, or `None` for all dates."""
+    if date_mode in ("custom", "dates"):
+        resolved: set[str] = set()
+        for tok in dates:
+            parsed = parse_date_dir(tok)
+            if parsed is not None:
+                resolved.add(parsed.isoformat())
+            elif len(tok) == 10 and tok[4] == "-" and tok[7] == "-":
+                resolved.add(tok)
+        return resolved if resolved else None
+    if date_mode == "yesterday":
+        return {(today - timedelta(days=1)).isoformat()}
+    if date_mode == "last_days":
+        span = max(1, int(last_days))
+        return {(today - timedelta(days=offset)).isoformat() for offset in range(1, span + 1)}
+    return None
 
 
 def _infer_station_from_path(local_path: Path, local_day_dir: Path) -> str:

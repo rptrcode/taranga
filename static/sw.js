@@ -6,7 +6,7 @@
  * - Strictly bypasses /api/*, /data/*, /archive/* HTTP Range audio streams, and cross-origin HLS streams.
  */
 
-const CACHE_NAME = "taranga-shell-v22";
+const CACHE_NAME = "taranga-shell-v23";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

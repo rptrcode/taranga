@@ -71,6 +71,7 @@ class TelegramReporterService:
         self._lock = threading.Lock()
         self._last_digest: str | None = None
         self._last_sent_at: str | None = None
+        self._last_sent_ts: float | None = None
         self._last_reason: str = "never_sent"
         self._alert_last_sent_ts: dict[str, float] = {}
         self._active_alert_keys: set[str] = set()
@@ -113,6 +114,19 @@ class TelegramReporterService:
     def get_interval_seconds(self) -> int:
         """Return the current configured reporting interval in seconds."""
         return self._config_provider.load_settings().interval_seconds
+
+    def get_next_send_delay_seconds(self) -> float:
+        """Return seconds until the next active-listener update is due (clamped >= 1.0)."""
+        interval = float(self._config_provider.load_settings().interval_seconds)
+        now_ts = self._now().timestamp()
+        with self._lock:
+            last_ts = self._last_sent_ts
+        if last_ts is None:
+            return max(1.0, interval)
+        elapsed = now_ts - last_ts
+        if elapsed < 0 or elapsed >= interval:
+            return max(1.0, interval)
+        return max(1.0, interval - elapsed)
 
     def get_status(self) -> TelegramStatus:
         """Return safe non-secret operational status for admin inspection."""
@@ -183,12 +197,27 @@ class TelegramReporterService:
         if not force and cfg.suppress_when_idle and active_count == 0:
             return self._record(False, "idle_suppressed", 0, 0, message=message)
 
+        now_dt = self._now()
+        now_ts = now_dt.timestamp()
         with self._lock:
             if not force and cfg.deduplicate_unchanged and digest == self._last_digest:
                 self._last_reason = "unchanged_suppressed"
                 return TelegramSendResult(
                     sent=False,
                     reason="unchanged_suppressed",
+                    active_listeners=active_count,
+                    recipients=0,
+                    message=message,
+                )
+            if (
+                not force
+                and self._last_sent_ts is not None
+                and (now_ts - self._last_sent_ts) < cfg.interval_seconds
+            ):
+                self._last_reason = "interval_suppressed"
+                return TelegramSendResult(
+                    sent=False,
+                    reason="interval_suppressed",
                     active_listeners=active_count,
                     recipients=0,
                     message=message,
@@ -213,7 +242,8 @@ class TelegramReporterService:
 
         with self._lock:
             self._last_digest = digest
-            self._last_sent_at = self._now().isoformat()
+            self._last_sent_at = now_dt.isoformat()
+            self._last_sent_ts = now_ts
             self._last_reason = "sent"
         return TelegramSendResult(
             sent=True,

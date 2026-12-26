@@ -12,6 +12,11 @@ const SHORT_DATE_FORMATTERS = {
   kn: new Intl.DateTimeFormat("kn-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
 };
 
+const SHORT_MONTH_FORMATTERS = {
+  en: new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }),
+  kn: new Intl.DateTimeFormat("kn-IN", { month: "short", timeZone: "UTC" }),
+};
+
 const CALENDAR_MONTH_FORMATTERS = {
   en: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }),
   kn: new Intl.DateTimeFormat("kn-IN", { month: "long", year: "numeric", timeZone: "UTC" }),
@@ -54,6 +59,30 @@ export function formatShortDate(isoDate, lang = "kn") {
     return SHORT_DATE_FORMATTERS[key].format(dt);
   } catch {
     return raw;
+  }
+}
+
+/**
+ * Format an ISO `YYYY-MM-DD` date into a localized short month only
+ * (e.g., "Dec" in English, "ಡಿಸೆಂ" in Kannada) for compact pills paired with a day icon.
+ * @param {string | null | undefined} isoDate
+ * @param {string} [lang="kn"]
+ * @returns {string}
+ */
+export function formatShortMonth(isoDate, lang = "kn") {
+  const raw = String(isoDate || "").trim();
+  const match = raw.match(ISO_DATE_RE);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dt = new Date(Date.UTC(year, month, day));
+  if (Number.isNaN(dt.getTime())) return "";
+  const key = normalizeUiLang(lang);
+  try {
+    return SHORT_MONTH_FORMATTERS[key].format(dt);
+  } catch {
+    return "";
   }
 }
 

@@ -6,6 +6,7 @@
 ffmpeg_binary: ffmpeg
 ffprobe_binary: ffprobe
 timeout_seconds: 60
+state_path: ./web/state/audio_maintenance_state.json
 
 # Automatically run cleanup + 1-hour combine + tagging after `extract --apply`
 auto_run_after_extract: true
@@ -16,7 +17,8 @@ cleanup:
   bad_file_action: delete          # delete | quarantine
   quarantine_dir: ./web/quarantine
   min_duration_seconds: 10         # files shorter than this are treated as corrupt/truncated
-  check_silence: true              # run ffmpeg volumedetect to catch dead/silent recordings
+  check_silence: false             # opt-in: run capped ffmpeg volumedetect to catch dead/silent recordings
+  silence_sample_seconds: 30       # max seconds to decode when check_silence is true (0 = full file)
   silence_db_threshold: -60.0      # mean_volume <= threshold (dB) is treated as silent
   skip_today: true                 # leave today's in-progress recordings untouched during cleanup
 

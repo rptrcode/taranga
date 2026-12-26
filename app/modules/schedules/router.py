@@ -119,6 +119,7 @@ def run_archive_maintenance_endpoint(
     combine: bool = Query(default=True),
     tag: bool = Query(default=True),
     dry_run: bool = Query(default=True),
+    force_cleanup: bool = Query(default=False),
     force_tag: bool = Query(default=False),
     limit: int | None = Query(default=None, ge=1, le=500),
 ) -> JSONResponse:
@@ -158,8 +159,10 @@ def run_archive_maintenance_endpoint(
         do_combine=combine,
         do_tag=tag,
         dry_run=dry_run,
+        force_cleanup=force_cleanup,
         force_tag=force_tag,
         limit=limit,
+        state_path=maint_cfg.state_path,
     )
     if not dry_run and isinstance(res.get("cleanup"), dict):
         bad_count = int(res["cleanup"].get("bad_count") or 0)

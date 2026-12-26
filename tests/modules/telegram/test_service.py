@@ -114,6 +114,96 @@ class TestTelegramReporterService(unittest.TestCase):
             self.assertTrue(forced_res.sent)
             self.assertEqual(forced_res.recipients, 2)
 
+    def test_file_switch_suppressed_within_configured_interval_and_live_reloaded(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "telegram.yaml"
+            cfg_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "enabled": True,
+                        "interval_seconds": 600,
+                        "suppress_when_idle": True,
+                        "deduplicate_unchanged": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cur_time = [datetime(2026, 12, 26, 8, 0, 0, tzinfo=timezone.utc)]
+            presence = _FakePresence(
+                _FakeSnapshot(
+                    profiles=(_FakeProfile("aaa111222", "Living Room", True),),
+                    recordings=(_FakeRecording("mysuru/file1.m4a", ("aaa111222",)),),
+                )
+            )
+            transport = _FakeTransport()
+            service = TelegramReporterService(
+                presence_provider=presence,
+                config_provider=YamlTelegramConfigProvider(cfg_path),
+                transport=transport,
+                bot_token="fake-token",
+                chat_ids=("1001",),
+                now_provider=lambda: cur_time[0],
+            )
+
+            # First playback sends immediately
+            res1 = service.send_update()
+            self.assertTrue(res1.sent)
+            self.assertEqual(res1.active_listeners, 1)
+            self.assertEqual(len(transport.sent), 1)
+            self.assertAlmostEqual(service.get_next_send_delay_seconds(), 600.0)
+
+            # Player switches to file2 after 2 minutes -> suppressed by interval_seconds (600s)
+            cur_time[0] += timedelta(minutes=2)
+            presence.snapshot = _FakeSnapshot(
+                profiles=(_FakeProfile("aaa111222", "Living Room", True),),
+                recordings=(_FakeRecording("mysuru/file2.m4a", ("aaa111222",)),),
+            )
+            res2 = service.send_update()
+            self.assertFalse(res2.sent)
+            self.assertEqual(res2.reason, "interval_suppressed")
+            self.assertEqual(res2.active_listeners, 1)
+            self.assertEqual(len(transport.sent), 1)
+            self.assertAlmostEqual(service.get_next_send_delay_seconds(), 480.0)
+
+            # After 10 minutes total, switched file is reported once
+            cur_time[0] += timedelta(minutes=8)
+            res3 = service.send_update()
+            self.assertTrue(res3.sent)
+            self.assertIn("mysuru/file2.m4a", res3.message)
+            self.assertEqual(len(transport.sent), 2)
+
+            # Lowering interval_seconds in YAML live takes effect without restart
+            cfg_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "enabled": True,
+                        "interval_seconds": 120,
+                        "suppress_when_idle": True,
+                        "deduplicate_unchanged": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cur_time[0] += timedelta(seconds=120)
+            presence.snapshot = _FakeSnapshot(
+                profiles=(_FakeProfile("aaa111222", "Living Room", True),),
+                recordings=(_FakeRecording("mysuru/file3.m4a", ("aaa111222",)),),
+            )
+            res4 = service.send_update()
+            self.assertTrue(res4.sent)
+            self.assertIn("mysuru/file3.m4a", res4.message)
+
+            # force=True bypasses interval cooldown
+            presence.snapshot = _FakeSnapshot(
+                profiles=(_FakeProfile("aaa111222", "Living Room", True),),
+                recordings=(_FakeRecording("mysuru/file4.m4a", ("aaa111222",)),),
+            )
+            res5 = service.send_update(force=True)
+            self.assertTrue(res5.sent)
+            self.assertIn("mysuru/file4.m4a", res5.message)
+
     def test_not_configured_without_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "telegram.yaml"

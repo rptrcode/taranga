@@ -201,6 +201,7 @@ export class RemindersView {
       reminder.program_en ||
       reminder.program_rom ||
       "";
+    this._initialDisplayTitle = displayTitle.trim();
     if (this.titleInput) this.titleInput.value = displayTitle;
     if (this.summaryEl) {
       const stationText = reminder.station_name || reminder.station_id || "";
@@ -263,15 +264,35 @@ export class RemindersView {
     const rawTitle = (this.titleInput?.value || "").trim();
     const existingKn = (this.programKnInput?.value || "").trim();
     const existingEn = (this.programEnInput?.value || "").trim();
+    const existingRom = (this.programRomInput?.value || "").trim();
+    const titleChanged = rawTitle !== (this._initialDisplayTitle ?? "");
     const hasKannada = /[\u0C80-\u0CFF]/.test(rawTitle);
+    let program_kn = existingKn;
+    let program_en = existingEn;
+    let program_rom = existingRom;
+    if (titleChanged) {
+      if (!rawTitle) {
+        program_kn = "";
+        program_en = "";
+        program_rom = "";
+      } else if (hasKannada) {
+        program_kn = rawTitle;
+        program_en = "";
+        program_rom = "";
+      } else {
+        program_kn = "";
+        program_en = rawTitle;
+        program_rom = "";
+      }
+    }
     const selectedOpt = this.stationSelect?.selectedOptions?.[0];
     return {
       id: this.idInput?.value ? Number(this.idInput.value) : null,
       station_id: (this.stationSelect?.value || "").trim(),
       station_name: (selectedOpt?.textContent || this.stationNameInput?.value || "").trim(),
-      program_kn: hasKannada ? rawTitle : existingKn,
-      program_en: hasKannada ? existingEn : rawTitle || existingEn,
-      program_rom: (this.programRomInput?.value || "").trim(),
+      program_kn,
+      program_en,
+      program_rom,
       schedule_date: (this.dateInput?.value || "").trim(),
       slot_time: (this.timeInput?.value || "").trim(),
       duration_minutes: Number(this.durationInput?.value || 30),

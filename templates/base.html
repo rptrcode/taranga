@@ -26,9 +26,11 @@
           class="btn city-picker-trigger"
           aria-haspopup="dialog"
           aria-controls="city-picker-dialog"
+          aria-label="Stations"
+          title="Stations"
         >
           <span id="city-picker-icon" class="station-icon" aria-hidden="true" hidden></span>
-          <span id="city-picker-label" class="city-picker-label">Stations</span>
+          <span id="city-picker-label" class="city-picker-label"></span>
           <span class="city-picker-caret" aria-hidden="true">▾</span>
         </button>
       </div>
@@ -88,23 +90,38 @@
     </div>
 
     <nav id="header-quickbar" class="header-quickbar" aria-label="Quick tools">
+      <button
+        id="date-picker-btn"
+        type="button"
+        class="btn quickbar-btn quickbar-secondary quickbar-date-pill is-active"
+        aria-pressed="true"
+        aria-haspopup="dialog"
+        aria-controls="date-picker-dialog"
+        aria-label="Schedule date"
+        title="Schedule date"
+      >
+        <svg class="quickbar-icon calendar-page-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2.5" ry="2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></rect>
+          <path d="M3 9.2h18" fill="none" stroke="currentColor" stroke-width="1.6"></path>
+          <line x1="8" y1="2.2" x2="8" y2="5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+          <line x1="16" y1="2.2" x2="16" y2="5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+          <text id="date-picker-day-num" class="calendar-day-num" x="12" y="18.3" text-anchor="middle"></text>
+        </svg>
+        <span id="date-picker-label" class="quickbar-label quickbar-date-month"></span>
+        <span class="date-picker-caret" aria-hidden="true">▾</span>
+      </button>
+
       <div id="view-fan-group" class="view-fan-group">
         <button
           id="view-fan-toggle"
           type="button"
-          class="btn quickbar-btn view-fan-toggle is-active"
+          class="btn quickbar-btn view-fan-toggle"
           aria-expanded="false"
           aria-controls="view-fan-tray"
-          aria-label="Switch view"
-          title="Switch view (Schedule / Favorites / Regulars / Tags)"
+          aria-label="Browse views"
+          title="Browse views (Favorites / Regulars / Tags)"
         >
-          <svg class="quickbar-icon view-fan-icon" data-fan-icon="schedule" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-            <line x1="16" y1="2" x2="16" y2="6"></line>
-            <line x1="8" y1="2" x2="8" y2="6"></line>
-            <line x1="3" y1="10" x2="21" y2="10"></line>
-          </svg>
-          <svg class="quickbar-icon view-fan-icon" data-fan-icon="favorites" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <svg class="quickbar-icon view-fan-icon" data-fan-icon="favorites" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
           </svg>
           <svg class="quickbar-icon view-fan-icon" data-fan-icon="regulars" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
@@ -117,31 +134,18 @@
             <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
             <line x1="7" y1="7" x2="7.01" y2="7"></line>
           </svg>
-          <span id="view-fan-label" class="quickbar-label">Schedule</span>
+          <span id="view-fan-label" class="quickbar-label" data-i18n="favorites">Favorites</span>
           <span id="view-fan-badge" class="quickbar-badge" hidden>0</span>
           <span class="view-fan-caret" aria-hidden="true">▸</span>
+          <span id="view-fan-dots" class="view-fan-dots" aria-hidden="true">
+            <span class="view-fan-dot" data-fan-dot="favorites"></span>
+            <span class="view-fan-dot" data-fan-dot="regulars"></span>
+            <span class="view-fan-dot" data-fan-dot="tags"></span>
+          </span>
         </button>
 
         <div id="view-fan-tray" class="view-fan-tray" aria-hidden="true">
           <div class="view-fan-tray-inner">
-            <button
-              id="schedule-view-btn"
-              type="button"
-              class="btn quickbar-btn is-active"
-              aria-pressed="true"
-              aria-controls="schedule-body"
-              aria-label="Schedule"
-              title="Schedule"
-            >
-              <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              <span class="quickbar-label" data-i18n="schedule">Schedule</span>
-            </button>
-
             <button
               id="favorites-btn"
               type="button"
@@ -202,25 +206,6 @@
           </div>
         </div>
       </div>
-
-      <button
-        id="date-picker-btn"
-        type="button"
-        class="btn quickbar-btn quickbar-secondary quickbar-date-pill"
-        aria-haspopup="dialog"
-        aria-controls="date-picker-dialog"
-        aria-label="Pick schedule date"
-        title="Pick schedule date"
-      >
-        <svg class="quickbar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-          <line x1="16" y1="2" x2="16" y2="6"></line>
-          <line x1="8" y1="2" x2="8" y2="6"></line>
-          <line x1="3" y1="10" x2="21" y2="10"></line>
-        </svg>
-        <span id="date-picker-label" class="quickbar-label">Date</span>
-        <span id="date-picker-badge" class="quickbar-badge quickbar-date-badge" aria-hidden="true"></span>
-      </button>
 
       <button
         id="header-live"
@@ -686,7 +671,10 @@
   <dialog id="date-picker-dialog" class="app-dialog date-picker-dialog">
     <div class="dialog-header">
       <h2 data-i18n="select_date">Select Date</h2>
-      <button id="date-picker-close" type="button" class="btn" data-i18n="close">Close</button>
+      <div class="dialog-header-actions">
+        <button id="date-picker-today" type="button" class="btn date-picker-today-btn" data-i18n="today">Today</button>
+        <button id="date-picker-close" type="button" class="btn" data-i18n="close">Close</button>
+      </div>
     </div>
     <div class="date-picker-nav">
       <button id="date-picker-prev-month" type="button" class="btn" aria-label="Previous month">‹</button>

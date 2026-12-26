@@ -81,7 +81,7 @@ async function bootstrap() {
     "admin-settings": byId("admin-settings-panel"),
   };
   const canvasToggleBtns = {
-    schedule: byId("schedule-view-btn"),
+    schedule: byId("date-picker-btn"),
     "on-now": byId("on-now-btn"),
     favorites: byId("favorites-btn"),
     regulars: byId("regular-programs-btn"),
@@ -99,9 +99,8 @@ async function bootstrap() {
   const viewFanTrayEl = byId("view-fan-tray");
   const viewFanLabelEl = byId("view-fan-label");
   const viewFanBadgeEl = byId("view-fan-badge");
-  const datePickerBtnEl = byId("date-picker-btn");
-  const FAN_VIEW_MODES = new Set(["schedule", "favorites", "regulars", "tags"]);
-  let lastFanMode = "schedule";
+  const FAN_VIEW_MODES = new Set(["favorites", "regulars", "tags"]);
+  let lastFanMode = "favorites";
 
   const setViewFanOpen = (open) => {
     const next = Boolean(open);
@@ -112,28 +111,31 @@ async function bootstrap() {
   };
 
   const syncViewFanTrigger = ({ morph = false } = {}) => {
-    const mode = FAN_VIEW_MODES.has(activeCanvasMode) ? activeCanvasMode : "schedule";
+    const isFanActive = FAN_VIEW_MODES.has(activeCanvasMode);
+    const mode = isFanActive ? activeCanvasMode : lastFanMode;
     if (viewFanToggleBtn) {
-      viewFanToggleBtn.classList.toggle("is-active", FAN_VIEW_MODES.has(activeCanvasMode));
+      viewFanToggleBtn.classList.toggle("is-active", isFanActive);
       for (const svg of viewFanToggleBtn.querySelectorAll("[data-fan-icon]")) {
         svg.toggleAttribute("hidden", svg.dataset.fanIcon !== mode);
       }
-      if (morph && mode !== lastFanMode) {
+      for (const dot of viewFanToggleBtn.querySelectorAll("[data-fan-dot]")) {
+        dot.classList.toggle("is-active", isFanActive && dot.dataset.fanDot === mode);
+      }
+      if (morph && isFanActive && mode !== lastFanMode) {
         viewFanToggleBtn.classList.remove("is-morphing");
         void viewFanToggleBtn.offsetWidth;
         viewFanToggleBtn.classList.add("is-morphing");
       }
     }
-    lastFanMode = mode;
+    if (isFanActive) lastFanMode = mode;
 
     const labelMap = {
-      schedule: translateUi(getUiStrings(), getLang(), "schedule", "Schedule"),
       favorites: translateUi(getUiStrings(), getLang(), "favorites", "Favorites"),
       regulars: translateUi(getUiStrings(), getLang(), "regulars", "Regulars"),
       tags: translateUi(getUiStrings(), getLang(), "tags", "Tags"),
     };
     if (viewFanLabelEl) {
-      viewFanLabelEl.textContent = labelMap[mode] || "Schedule";
+      viewFanLabelEl.textContent = labelMap[mode] || "Favorites";
     }
     if (viewFanBadgeEl) {
       const countSourceId =
@@ -148,19 +150,11 @@ async function bootstrap() {
       viewFanBadgeEl.textContent = countText;
       viewFanBadgeEl.hidden = !countText;
     }
-    if (datePickerBtnEl) {
-      datePickerBtnEl.hidden = activeCanvasMode !== "schedule";
-    }
   };
 
   viewFanToggleBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
     setViewFanOpen(!viewFanGroupEl?.classList.contains("is-open"));
-  });
-
-  byId("schedule-view-btn")?.addEventListener("click", () => {
-    setCanvasMode("schedule");
-    setViewFanOpen(false);
   });
 
   document.addEventListener("pointerdown", (event) => {
@@ -407,11 +401,13 @@ async function bootstrap() {
 
   const schedulesView = new SchedulesView({
     stationsEl: byId("station-picker"),
+    cityTriggerBtnEl: byId("city-picker-btn"),
     cityTriggerIconEl: byId("city-picker-icon"),
     cityTriggerLabelEl: byId("city-picker-label"),
     datePickerBtnEl: byId("date-picker-btn"),
     datePickerLabelEl: byId("date-picker-label"),
-    datePickerBadgeEl: byId("date-picker-badge"),
+    datePickerDayNumEl: byId("date-picker-day-num"),
+    datePickerTodayBtn: byId("date-picker-today"),
     datePickerMonthLabelEl: byId("date-picker-month-label"),
     datePickerWeekdaysEl: byId("date-picker-weekdays"),
     datePickerGridEl: byId("date-picker-grid"),
@@ -1067,6 +1063,7 @@ async function bootstrap() {
       cityDialog: byId("city-picker-dialog"),
       stationPicker: byId("station-picker"),
       datePickerBtn: byId("date-picker-btn"),
+      datePickerToday: byId("date-picker-today"),
       datePickerClose: byId("date-picker-close"),
       datePickerDialog: byId("date-picker-dialog"),
       datePickerPrevMonth: byId("date-picker-prev-month"),
@@ -1093,6 +1090,7 @@ async function bootstrap() {
     },
     {
       onNavigateToSchedule: () => setCanvasMode("schedule"),
+      isScheduleViewActive: () => activeCanvasMode === "schedule",
       onStationSelect: (stationId, stationLabel) => {
         regularProgramsController.refresh(stationId).catch((err) => console.warn("Regular programs station refresh failed:", err));
         return playerController.handleStationChange(stationId, stationLabel);
@@ -1287,7 +1285,7 @@ async function bootstrap() {
       }
     },
     onOpenCityPicker: () => byId("city-picker-btn")?.click(),
-    onOpenDatePicker: () => byId("date-picker-btn")?.click(),
+    onOpenDatePicker: () => schedulesController.openDatePickerDialog?.(),
     onOpenTimePicker: () => byId("time-picker-btn")?.click(),
     onToggleLive: () => byId("header-live")?.click(),
     onSwitchMode: (mode) => {

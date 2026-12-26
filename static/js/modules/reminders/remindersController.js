@@ -240,9 +240,19 @@ export class RemindersController {
         : await remindersApi.create(payload);
       await this.refresh();
       if (res?.reminder) {
+        const lang = this.getLang();
+        const savedTitle =
+          pickStrictLocalizedText(
+            { kn: res.reminder.program_kn, en: res.reminder.program_en, rom: res.reminder.program_rom },
+            lang,
+          ) ||
+          res.reminder.program_kn ||
+          res.reminder.program_en ||
+          res.reminder.program_rom ||
+          "";
         this.view.populateDialog(
-          { ...res.reminder, display_title: data.program_kn || data.program_en || "" },
-          { isEdit: true, config: this.config, stations: this.getStations(), lang: this.getLang() },
+          { ...res.reminder, display_title: savedTitle },
+          { isEdit: true, config: this.config, stations: this.getStations(), lang },
         );
       }
       showAppToast(

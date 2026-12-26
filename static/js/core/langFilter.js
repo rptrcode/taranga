@@ -84,6 +84,45 @@ export function pickStrictStationLabel(station, lang = "kn") {
 }
 
 /**
+ * Extract the first user-perceived letter (grapheme cluster) from a string.
+ * Preserves combining vowel signs / anusvara in Kannada (e.g. "ಮೈಸೂರು" -> "ಮೈ").
+ * @param {string} text
+ * @param {string} [lang="kn"]
+ * @returns {string}
+ */
+function extractFirstGrapheme(text, lang = "kn") {
+  const clean = String(text || "").trim();
+  if (!clean) return "";
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(lang === "kn" ? "kn" : "en", { granularity: "grapheme" });
+    const first = segmenter.segment(clean)[Symbol.iterator]().next();
+    if (!first.done && first.value?.segment) {
+      return first.value.segment;
+    }
+  }
+  return Array.from(clean)[0] || "";
+}
+
+/**
+ * Pick the single-letter localized city initial for compact header display.
+ * Prefers `city_kn`/`city` and falls back to `name_kn`/`name`.
+ * @param {{ id?: string, city?: string, city_kn?: string, name?: string, name_kn?: string } | null | undefined} station
+ * @param {string} [lang="kn"]
+ * @returns {string}
+ */
+export function pickStrictCityInitial(station, lang = "kn") {
+  if (!station) return "";
+  const key = normalizeUiLang(lang);
+  const rawCity =
+    key === "kn"
+      ? filterStrictText(station.city_kn || "", "kn") || filterStrictText(station.name_kn || "", "kn")
+      : filterStrictText(station.city || "", "en") || filterStrictText(station.name || station.id || "", "en");
+  const initial = extractFirstGrapheme(rawCity, key);
+  if (!initial) return "";
+  return key === "en" ? initial.toUpperCase() : initial;
+}
+
+/**
  * Look up a YAML-driven tag translation entry case-insensitively.
  * @param {string} tag
  * @param {Record<string, { kn?: string, en?: string }> | null | undefined} tagTranslations
