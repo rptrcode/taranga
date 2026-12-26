@@ -434,13 +434,14 @@ export class PlayerController {
     this.programHeading = heading || this.queue[safeIndex]?.label || "";
     this._lastPlaybackKind = "archive";
     this.view.setBarVisible(true);
-    this._loadTrackSource(safeIndex, safeSeek, autoplay);
+    const playPromise = this._loadTrackSource(safeIndex, safeSeek, autoplay);
     this._syncHeaderPlaybackToggle();
     this._emitPlaybackState();
+    return playPromise;
   }
 
   play() {
-    if (!this.archiveAudioEl.getAttribute("src")) return Promise.resolve();
+    if (!this.archiveAudioEl.getAttribute("src")) return Promise.resolve({ played: false, blocked: false });
     if (this.isLiveActive() || this.liveState === "liveError" || this._livePaused) {
       this.stopLive({ clearMediaSession: false });
     }
@@ -451,16 +452,19 @@ export class PlayerController {
       .play()
       .then(() => {
         this._transitioningArchive = false;
+        return { played: true, blocked: false };
       })
       .catch((err) => {
         this._transitioningArchive = false;
         console.warn("Archive audio playback blocked or failed:", err);
-        if (err?.name === "NotAllowedError") {
+        const blocked = err?.name === "NotAllowedError";
+        if (blocked) {
           this._intendedArchivePlaying = false;
           this.resilience.markArchiveIntended(false);
         } else if (this._intendedArchivePlaying) {
           this.resilience.scheduleArchiveRecovery("play-rejected");
         }
+        return { played: false, blocked, error: err };
       });
   }
 
@@ -854,8 +858,9 @@ export class PlayerController {
     this.view.renderTransportBounds(this.trackIndex, this.queue.length);
     this.view.renderQueue(this.queue, this.trackIndex);
 
+    let playPromise = Promise.resolve({ played: false, blocked: false });
     if (autoplay) {
-      this.play();
+      playPromise = this.play();
     } else {
       this._transitioningArchive = false;
       this._intendedArchivePlaying = false;
@@ -864,6 +869,7 @@ export class PlayerController {
     }
     this._persistState();
     this._syncMediaSession();
+    return playPromise;
   }
 
   _bindAudioEvents() {

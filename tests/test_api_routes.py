@@ -247,7 +247,7 @@ class TestTarangaApiRoutes(unittest.TestCase):
         self.assertEqual(sw.status_code, 200)
         self.assertIn("javascript", sw.headers["content-type"])
         self.assertEqual(sw.headers["cache-control"], "no-cache")
-        self.assertIn("taranga-shell-v15", sw.text)
+        self.assertIn("taranga-shell-v16", sw.text)
         self.assertIn("/static/js/", sw.text)
         self.assertIn('request.headers.has("range")', sw.text)
         self.assertIn("/static/icons/taranga-artwork.png?v=1", sw.text)

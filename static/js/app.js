@@ -1210,18 +1210,16 @@ async function bootstrap() {
       schedulesView.renderStatus("No station schedule data found yet (web/data/stations.json).");
       return null;
     });
+  let deepLinkPlayPromise = null;
   if (deepLinkMeta?.tracks?.length) {
-    playerController.loadQueue(deepLinkMeta.tracks, {
+    deepLinkPlayPromise = playerController.loadQueue(deepLinkMeta.tracks, {
       heading: deepLinkMeta.heading,
       slotContext: {
         station_id: deepLinkMeta.stationId,
         schedule_date: deepLinkMeta.date,
         slot_time: deepLinkMeta.time,
       },
-      autoplay: false,
-    });
-    schedulesView.scrollToSlotCard(deepLinkMeta.stationId, deepLinkMeta.date, deepLinkMeta.time, {
-      highlight: true,
+      autoplay: true,
     });
   }
   applyUiStrings(document, getUiStrings(), settingsController.currentLang);
@@ -1237,6 +1235,40 @@ async function bootstrap() {
     regularProgramsController
       .refresh(schedulesController.activeStationId)
       .catch((err) => console.warn("Initial regular programs load failed:", err));
+  }
+  if (deepLinkMeta?.stationId && deepLinkMeta?.date && deepLinkMeta?.time) {
+    schedulesView.scrollToSlotCard(deepLinkMeta.stationId, deepLinkMeta.date, deepLinkMeta.time, {
+      highlight: true,
+    });
+  }
+  if (deepLinkPlayPromise) {
+    const targetSlot = {
+      station_id: deepLinkMeta.stationId,
+      schedule_date: deepLinkMeta.date,
+      slot_time: deepLinkMeta.time,
+    };
+    deepLinkPlayPromise.then((res) => {
+      if (!res?.blocked) return;
+      const label = deepLinkMeta.heading || deepLinkMeta.time || "";
+      showAppToast(label ? `▶ Tap anywhere to play ${label}` : "▶ Tap anywhere to start playback", {
+        durationMs: 4500,
+      });
+      const resumeOnGesture = () => {
+        document.removeEventListener("pointerdown", resumeOnGesture, true);
+        document.removeEventListener("keydown", resumeOnGesture, true);
+        const cur = playerController.slotContext;
+        const stillSameSlot =
+          cur &&
+          cur.station_id === targetSlot.station_id &&
+          cur.schedule_date === targetSlot.schedule_date &&
+          cur.slot_time === targetSlot.slot_time;
+        if (stillSameSlot && !playerController.isAnyPlaying()) {
+          playerController.play();
+        }
+      };
+      document.addEventListener("pointerdown", resumeOnGesture, { capture: true, once: true });
+      document.addEventListener("keydown", resumeOnGesture, { capture: true, once: true });
+    });
   }
 }
 

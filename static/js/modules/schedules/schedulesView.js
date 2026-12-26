@@ -384,7 +384,9 @@ export class SchedulesView {
     }
     if (typeof target.scrollIntoView === "function") {
       requestAnimationFrame(() => {
-        target.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+        });
       });
     }
     return true;
