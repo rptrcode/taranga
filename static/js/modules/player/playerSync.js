@@ -314,6 +314,7 @@ export class PlayerTabSync {
 }
 
 const MEDIA_ARTWORK_SPECS = Object.freeze([
+  { path: "/static/icons/taranga-192.png?v=4", sizes: "192x192", type: "image/png" },
   { path: "/static/icons/taranga-artwork.png?v=1", sizes: "512x512", type: "image/png" },
 ]);
 
@@ -328,11 +329,17 @@ function buildMediaArtwork() {
 
 /**
  * Syncs lock-screen / notification metadata and transport controls via navigator.mediaSession.
+ * Deduplicates metadata and action-handler writes so Android's foreground media notification
+ * does not churn or drop during screen-lock transitions.
  */
 export class MediaSessionSync {
   constructor(handlers = {}) {
     this.supported = typeof navigator !== "undefined" && "mediaSession" in navigator;
     this._handlers = handlers || {};
+    this._actionState = new Map();
+    this._lastMetaKey = "";
+    this._lastPlaybackState = "";
+    this._lastMode = "";
     if (!this.supported) return;
 
     for (const action of ["play", "pause", "stop"]) {
@@ -342,9 +349,12 @@ export class MediaSessionSync {
 
   _setAction(action, enabled) {
     if (!this.supported) return;
-    const fn = enabled && typeof this._handlers[action] === "function" ? this._handlers[action] : null;
+    const nextEnabled = Boolean(enabled) && typeof this._handlers[action] === "function";
+    if (this._actionState.get(action) === nextEnabled) return;
+    const fn = nextEnabled ? this._handlers[action] : null;
     try {
       navigator.mediaSession.setActionHandler(action, fn);
+      this._actionState.set(action, nextEnabled);
     } catch {
       // Some browsers only support a subset of Media Session actions.
     }
@@ -364,7 +374,12 @@ export class MediaSessionSync {
   }) {
     if (!this.supported) return;
     if (mode === "none") {
-      navigator.mediaSession.playbackState = "none";
+      if (this._lastPlaybackState !== "none") {
+        navigator.mediaSession.playbackState = "none";
+        this._lastPlaybackState = "none";
+      }
+      this._lastMetaKey = "";
+      this._lastMode = "none";
       for (const action of ["seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"]) {
         this._setAction(action, false);
       }
@@ -372,15 +387,25 @@ export class MediaSessionSync {
     }
 
     try {
-      if (typeof MediaMetadata === "function") {
+      const safeTitle = title || "ತರಂಗ";
+      const safeArtist = artist || "ತರಂಗ";
+      const safeAlbum = album || "ತರಂಗ";
+      const metaKey = `${mode}|${safeTitle}|${safeArtist}|${safeAlbum}`;
+      if (typeof MediaMetadata === "function" && metaKey !== this._lastMetaKey) {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: title || "ತರಂಗ",
-          artist: artist || "ತರಂಗ",
-          album: album || "ತರಂಗ",
+          title: safeTitle,
+          artist: safeArtist,
+          album: safeAlbum,
           artwork: buildMediaArtwork(),
         });
+        this._lastMetaKey = metaKey;
       }
-      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+
+      const nextPlaybackState = playing ? "playing" : "paused";
+      if (this._lastPlaybackState !== nextPlaybackState) {
+        navigator.mediaSession.playbackState = nextPlaybackState;
+        this._lastPlaybackState = nextPlaybackState;
+      }
 
       const isArchive = mode === "archive";
       this._setAction("seekbackward", isArchive);
@@ -391,15 +416,24 @@ export class MediaSessionSync {
 
       if (typeof navigator.mediaSession.setPositionState === "function") {
         if (mode === "live") {
-          navigator.mediaSession.setPositionState(null);
+          if (this._lastMode !== "live") {
+            try {
+              navigator.mediaSession.setPositionState();
+            } catch {
+              navigator.mediaSession.setPositionState(null);
+            }
+          }
         } else if (Number.isFinite(duration) && duration > 0) {
+          const safeRate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+          const safePos = Math.min(duration, Math.max(0, Number.isFinite(position) ? position : 0));
           navigator.mediaSession.setPositionState({
             duration,
-            playbackRate: playbackRate || 1,
-            position: Math.min(duration, Math.max(0, position || 0)),
+            playbackRate: safeRate,
+            position: safePos,
           });
         }
       }
+      this._lastMode = mode;
     } catch {
       // Ignore Media Session errors on restricted platforms.
     }

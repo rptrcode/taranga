@@ -172,6 +172,8 @@ export class PlayerController {
     this._liveRequestId = 0;
     this._livePaused = false;
     this._intendedArchivePlaying = false;
+    this._intendedLivePlaying = false;
+    this._transitioningArchive = false;
     this._pendingSeekHandler = null;
     this._lastPersistAt = 0;
     this._lastPlaybackKind = ""; // "" | "live" | "archive"
@@ -224,8 +226,9 @@ export class PlayerController {
 
     this.resilience = createPlaybackResilience({
       onArchiveRecover: () => this._recoverArchivePlayback(),
+      onLiveRecover: () => this._recoverLivePlayback(),
       onLiveOnlineReconnect: () => {
-        if ((this.isLiveActive() || this.liveState === "liveError") && this.liveStationId) {
+        if ((this._intendedLivePlaying || this.isLiveActive() || this.liveState === "liveError") && this.liveStationId) {
           this.startLive(this.liveStationId, this.liveStationLabel).catch((err) => {
             console.warn("Live stream online reconnect failed:", err);
           });
@@ -408,7 +411,9 @@ export class PlayerController {
 
   loadQueue(tracks, { startIndex, seekSeconds, heading = "", slotContext = null, autoplay = true } = {}) {
     if (!Array.isArray(tracks) || !tracks.length) return;
-    this.stopLive();
+    if (this.isLiveActive() || this.liveState === "liveError" || this._livePaused) {
+      this.stopLive({ clearMediaSession: false });
+    }
     this.queue = tracks.map((t) => ({
       relPath: t.relPath || t.path || "",
       label: t.label || t.filename || t.relPath || "",
@@ -437,20 +442,26 @@ export class PlayerController {
   play() {
     if (!this.archiveAudioEl.getAttribute("src")) return Promise.resolve();
     if (this.isLiveActive() || this.liveState === "liveError" || this._livePaused) {
-      this.stopLive();
+      this.stopLive({ clearMediaSession: false });
     }
     this._intendedArchivePlaying = true;
     this.resilience.markArchiveIntended(true);
     this.tabSync.broadcastTakeover();
-    return this.archiveAudioEl.play().catch((err) => {
-      console.warn("Archive audio playback blocked or failed:", err);
-      if (err?.name === "NotAllowedError") {
-        this._intendedArchivePlaying = false;
-        this.resilience.markArchiveIntended(false);
-      } else if (this._intendedArchivePlaying) {
-        this.resilience.scheduleArchiveRecovery("play-rejected");
-      }
-    });
+    return this.archiveAudioEl
+      .play()
+      .then(() => {
+        this._transitioningArchive = false;
+      })
+      .catch((err) => {
+        this._transitioningArchive = false;
+        console.warn("Archive audio playback blocked or failed:", err);
+        if (err?.name === "NotAllowedError") {
+          this._intendedArchivePlaying = false;
+          this.resilience.markArchiveIntended(false);
+        } else if (this._intendedArchivePlaying) {
+          this.resilience.scheduleArchiveRecovery("play-rejected");
+        }
+      });
   }
 
   pause() {
@@ -555,11 +566,15 @@ export class PlayerController {
     const requestId = ++this._liveRequestId;
     this._intendedArchivePlaying = false;
     this.resilience.markArchiveIntended(false);
-    this.archiveAudioEl.pause();
+    if (!this.archiveAudioEl.paused) {
+      this.archiveAudioEl.pause();
+    }
     this.tabSync.broadcastTakeover();
     this._teardownLiveHls();
 
     this._livePaused = false;
+    this._intendedLivePlaying = true;
+    this.resilience.markLiveIntended(true);
     this.liveStationId = stationId;
     this.liveStationLabel = stationLabel || stationId;
     this._lastPlaybackKind = "live";
@@ -573,12 +588,15 @@ export class PlayerController {
     }
 
     try {
-      if (this.liveAudioEl.canPlayType("application/vnd.apple.mpegurl")) {
-        this.liveAudioEl.src = streamUrl;
-      } else if (typeof this.loadHlsConstructor === "function") {
+      // Prefer hls.js whenever MSE is supported (including Android Chrome, where
+      // canPlayType("application/vnd.apple.mpegurl") returns "maybe" but native HLS
+      // lacks background buffering/recovery). Fall back to native HLS on iOS Safari.
+      let usedHlsJs = false;
+      if (typeof this.loadHlsConstructor === "function") {
         const Hls = await this.loadHlsConstructor();
         if (requestId !== this._liveRequestId) return false;
         if (Hls && Hls.isSupported()) {
+          usedHlsJs = true;
           const hls = new Hls({ ...ANDROID_HLS_CONFIG });
           this._liveHls = hls;
 
@@ -638,15 +656,15 @@ export class PlayerController {
             await manifestReady;
             if (requestId !== this._liveRequestId) return false;
           }
-        } else {
-          this.liveAudioEl.src = streamUrl;
         }
-      } else {
+      }
+      if (!usedHlsJs) {
         this.liveAudioEl.src = streamUrl;
       }
 
       await this.liveAudioEl.play();
       if (requestId !== this._liveRequestId) return false;
+      this.resilience.resetLiveRetries();
       this.liveState = "liveOnAir";
       this.view.renderLiveState({ open: true, state: this.liveState, stationLabel: this.liveStationLabel });
       this._syncHeaderPlaybackToggle();
@@ -656,6 +674,10 @@ export class PlayerController {
     } catch (err) {
       if (requestId !== this._liveRequestId) return false;
       console.warn(`Live stream playback failed for ${stationId}:`, err);
+      if (err?.name === "NotAllowedError") {
+        this._intendedLivePlaying = false;
+        this.resilience.markLiveIntended(false);
+      }
       this.liveState = "liveError";
       this.view.renderLiveState({ open: true, state: this.liveState, stationLabel: this.liveStationLabel });
       this._syncHeaderPlaybackToggle();
@@ -664,8 +686,8 @@ export class PlayerController {
   }
 
   /**
-   * Pause Live Radio from lock-screen / headset controls while retaining the Media Session
-   * in "paused" state so pressing Play resumes the same live station.
+   * Pause Live Radio from lock-screen / headset controls while keeping the audio element
+   * and Media Session intact in "paused" state so pressing Play resumes cleanly.
    */
   pauseLive({ notify = true } = {}) {
     const wasLive = this.isLiveActive();
@@ -675,10 +697,17 @@ export class PlayerController {
       this._lastLiveTarget = { stationId: prevStationId, stationLabel: this.liveStationLabel };
     }
     this._liveRequestId += 1;
+    this._intendedLivePlaying = false;
+    this.resilience.markLiveIntended(false);
     this._livePaused = Boolean(prevStationId);
-    this._teardownLiveHls();
+    if (this._liveHls && typeof this._liveHls.stopLoad === "function") {
+      try {
+        this._liveHls.stopLoad();
+      } catch {
+        // Ignore stopLoad errors if HLS is already detached.
+      }
+    }
     this.liveAudioEl.pause();
-    this.liveAudioEl.removeAttribute("src");
     this.liveState = "";
     this.view.renderLiveState({ open: false, state: "", stationLabel: this.liveStationLabel });
     this._syncHeaderPlaybackToggle();
@@ -689,10 +718,12 @@ export class PlayerController {
     }
   }
 
-  stopLive({ notify = true } = {}) {
+  stopLive({ notify = true, clearMediaSession = true } = {}) {
     const wasLive = this.isLiveActive() || this.liveState === "liveError";
     const prevStationId = this.liveStationId;
     this._liveRequestId += 1;
+    this._intendedLivePlaying = false;
+    this.resilience.markLiveIntended(false);
     this._livePaused = false;
     this._teardownLiveHls();
     this.liveAudioEl.pause();
@@ -700,7 +731,9 @@ export class PlayerController {
     this.liveState = "";
     this.view.renderLiveState({ open: false, state: "", stationLabel: this.liveStationLabel });
     this._syncHeaderPlaybackToggle();
-    this._syncMediaSession();
+    if (clearMediaSession) {
+      this._syncMediaSession();
+    }
     this._emitPlaybackState();
     if (notify && wasLive) {
       this.onLiveStateChange({ active: false, stationId: prevStationId });
@@ -784,13 +817,12 @@ export class PlayerController {
     if (!track) return;
     this.trackIndex = index;
     this._livePaused = false;
+    this._transitioningArchive = Boolean(autoplay);
     if (this._pendingSeekHandler) {
       this.archiveAudioEl.removeEventListener("loadedmetadata", this._pendingSeekHandler);
       this._pendingSeekHandler = null;
     }
     const url = playerApi.buildArchiveUrl(track.relPath);
-    this.archiveAudioEl.src = url;
-    this._applyArchivePlaybackRate();
     if (seekSeconds > 0) {
       const applySeek = () => {
         const duration = this.archiveAudioEl.duration;
@@ -806,12 +838,13 @@ export class PlayerController {
         this._syncMediaSession();
       };
       this._pendingSeekHandler = applySeek;
-      if (this.archiveAudioEl.readyState >= 1) {
-        applySeek();
-      } else {
-        this.archiveAudioEl.addEventListener("loadedmetadata", applySeek);
-      }
+      this.archiveAudioEl.addEventListener("loadedmetadata", applySeek);
     }
+    this.archiveAudioEl.src = url;
+    if (typeof this.archiveAudioEl.load === "function") {
+      this.archiveAudioEl.load();
+    }
+    this._applyArchivePlaybackRate();
 
     this.view.renderTrackInfo({
       heading: this.programHeading || track.label,
@@ -824,6 +857,7 @@ export class PlayerController {
     if (autoplay) {
       this.play();
     } else {
+      this._transitioningArchive = false;
       this._intendedArchivePlaying = false;
       this.resilience.markArchiveIntended(false);
       this.view.renderPlayState(false);
@@ -855,6 +889,15 @@ export class PlayerController {
     this.archiveAudioEl.addEventListener("ratechange", () => this._syncMediaSession());
     this.archiveAudioEl.addEventListener("seeked", () => this._syncMediaSession());
     this.archiveAudioEl.addEventListener("pause", () => {
+      if (this._transitioningArchive) return;
+      if (this._intendedArchivePlaying && !this.archiveAudioEl.ended) {
+        const scheduled = this.resilience.scheduleBackgroundPauseRecovery("archive", () => {
+          if (this._intendedArchivePlaying && this.archiveAudioEl.paused && !this.archiveAudioEl.ended) {
+            this.play();
+          }
+        });
+        if (scheduled) return;
+      }
       this.view.renderPlayState(false);
       this._syncHeaderPlaybackToggle();
       this._syncMediaSession();
@@ -902,14 +945,45 @@ export class PlayerController {
       }
     });
 
-    // Keep the app-bar Play/Pause icon and sleep timer in sync with live audio events.
-    this.liveAudioEl.addEventListener("play", () => this._syncHeaderPlaybackToggle());
-    this.liveAudioEl.addEventListener("playing", () => {
+    // Keep the app-bar Play/Pause icon, Media Session, sleep timer, and background recovery
+    // in sync with live audio events.
+    this.liveAudioEl.addEventListener("play", () => {
       this._syncHeaderPlaybackToggle();
       this._syncMediaSession();
     });
-    this.liveAudioEl.addEventListener("pause", () => this._syncHeaderPlaybackToggle());
-    this.liveAudioEl.addEventListener("ended", () => this._syncHeaderPlaybackToggle());
+    this.liveAudioEl.addEventListener("playing", () => {
+      this.resilience.resetLiveRetries();
+      this._syncHeaderPlaybackToggle();
+      this._syncMediaSession();
+    });
+    this.liveAudioEl.addEventListener("pause", () => {
+      if (this._intendedLivePlaying && this.isLiveActive()) {
+        const scheduled = this.resilience.scheduleBackgroundPauseRecovery("live", () => {
+          if (this._intendedLivePlaying && this.liveAudioEl.paused && this.liveStationId) {
+            this._resumeOrReconnectLive();
+          }
+        });
+        if (scheduled) return;
+      }
+      this._syncHeaderPlaybackToggle();
+      this._syncMediaSession();
+    });
+    this.liveAudioEl.addEventListener("stalled", () => {
+      if (this._intendedLivePlaying && this.isLiveActive()) {
+        this.resilience.scheduleLiveRecovery("stalled");
+      }
+    });
+    this.liveAudioEl.addEventListener("error", () => {
+      if (this._intendedLivePlaying && this.isLiveActive()) {
+        this.resilience.scheduleLiveRecovery("error");
+      }
+    });
+    this.liveAudioEl.addEventListener("ended", () => {
+      this._syncHeaderPlaybackToggle();
+      if (this._intendedLivePlaying && this.isLiveActive()) {
+        this.resilience.scheduleLiveRecovery("ended");
+      }
+    });
     this.liveAudioEl.addEventListener("timeupdate", () => this.sleepTimer.check());
   }
 
@@ -922,6 +996,36 @@ export class PlayerController {
       this._liveHls.destroy();
     }
     this._liveHls = null;
+  }
+
+  _resumeOrReconnectLive() {
+    if (!this._intendedLivePlaying || !this.liveStationId) return;
+    if (this._liveHls && typeof this._liveHls.startLoad === "function") {
+      try {
+        this._liveHls.startLoad();
+      } catch {
+        // Fall through to play/reconnect.
+      }
+    }
+    this.liveAudioEl.play().catch((err) => {
+      if (err?.name === "NotAllowedError") {
+        this._intendedLivePlaying = false;
+        this.resilience.markLiveIntended(false);
+        this._syncHeaderPlaybackToggle();
+        this._syncMediaSession();
+        return;
+      }
+      if (this._intendedLivePlaying && this.liveStationId) {
+        this.startLive(this.liveStationId, this.liveStationLabel).catch((reconnectErr) => {
+          console.warn("Live stream background reconnect failed:", reconnectErr);
+        });
+      }
+    });
+  }
+
+  _recoverLivePlayback() {
+    if (!this._intendedLivePlaying || !this.liveStationId) return;
+    this._resumeOrReconnectLive();
   }
 
   _recoverArchivePlayback() {
@@ -938,6 +1042,10 @@ export class PlayerController {
     this.view.renderProgress(this.archiveAudioEl.currentTime, this.archiveAudioEl.duration);
     this.onPlaybackProgress(this.getPlaybackSnapshot());
     this._syncMediaSession();
+    if (this._intendedLivePlaying && this.liveAudioEl.paused && this.liveStationId) {
+      this._resumeOrReconnectLive();
+      return;
+    }
     if (
       this._intendedArchivePlaying &&
       this.archiveAudioEl.paused &&

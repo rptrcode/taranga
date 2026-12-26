@@ -21,6 +21,9 @@ export const ANDROID_HLS_CONFIG = Object.freeze({
 const MAX_HLS_NETWORK_RETRIES = 5;
 const MAX_HLS_MEDIA_RETRIES = 2;
 const MAX_ARCHIVE_RETRIES = 4;
+const MAX_LIVE_RETRIES = 4;
+const MAX_BACKGROUND_PAUSE_RETRIES = 2;
+const BACKGROUND_PAUSE_WINDOW_MS = 4_000;
 
 /**
  * Attach fatal error recovery with exponential backoff to an Hls.js instance.
@@ -105,11 +108,13 @@ export function attachHlsErrorRecovery(hls, Hls, { onFatalUnrecoverable, onRecov
 }
 
 /**
- * Coordinates archive stall/error backoff recovery and document/window lifecycle events
+ * Coordinates archive & live stall/error backoff recovery, bounded lock-screen
+ * unintended-pause recovery, and document/window lifecycle events
  * (`visibilitychange`, `pagehide`, `online`) for uninterrupted PWA background playback.
  */
 export function createPlaybackResilience({
   onArchiveRecover,
+  onLiveRecover,
   onLiveOnlineReconnect,
   onForeground,
   onBackground,
@@ -118,6 +123,14 @@ export function createPlaybackResilience({
   let archiveRetries = 0;
   let archiveRetryTimer = null;
 
+  let liveIntended = false;
+  let liveRetries = 0;
+  let liveRetryTimer = null;
+
+  let lastBackgroundAt = 0;
+  let bgPauseRetries = 0;
+  let bgPauseTimer = null;
+
   const clearArchiveTimer = () => {
     if (archiveRetryTimer !== null) {
       clearTimeout(archiveRetryTimer);
@@ -125,15 +138,48 @@ export function createPlaybackResilience({
     }
   };
 
+  const clearLiveTimer = () => {
+    if (liveRetryTimer !== null) {
+      clearTimeout(liveRetryTimer);
+      liveRetryTimer = null;
+    }
+  };
+
+  const clearBgPauseTimer = () => {
+    if (bgPauseTimer !== null) {
+      clearTimeout(bgPauseTimer);
+      bgPauseTimer = null;
+    }
+  };
+
+  const resetBackgroundPauseRetries = () => {
+    bgPauseRetries = 0;
+    clearBgPauseTimer();
+  };
+
   const resetArchiveRetries = () => {
     archiveRetries = 0;
     clearArchiveTimer();
+    resetBackgroundPauseRetries();
+  };
+
+  const resetLiveRetries = () => {
+    liveRetries = 0;
+    clearLiveTimer();
+    resetBackgroundPauseRetries();
   };
 
   const markArchiveIntended = (intended) => {
     archiveIntended = Boolean(intended);
     if (!archiveIntended) {
       resetArchiveRetries();
+    }
+  };
+
+  const markLiveIntended = (intended) => {
+    liveIntended = Boolean(intended);
+    if (!liveIntended) {
+      resetLiveRetries();
     }
   };
 
@@ -150,21 +196,63 @@ export function createPlaybackResilience({
     return true;
   };
 
+  const scheduleLiveRecovery = (reason = "stalled") => {
+    if (!liveIntended || liveRetryTimer !== null) return false;
+    if (liveRetries >= MAX_LIVE_RETRIES) return false;
+    liveRetries += 1;
+    const delayMs = Math.min(1500 * 2 ** (liveRetries - 1), 12_000);
+    liveRetryTimer = setTimeout(() => {
+      liveRetryTimer = null;
+      if (!liveIntended) return;
+      onLiveRecover?.(reason);
+    }, delayMs);
+    return true;
+  };
+
+  /**
+   * Bounded recovery for an unintended OS pause triggered right as the screen locks
+   * (`visibilitychange` -> `hidden` or `pagehide`). Only retries within a short window
+   * after backgrounding so incoming phone calls or other media apps are never overridden.
+   */
+  const scheduleBackgroundPauseRecovery = (kind, callback) => {
+    const intended = kind === "live" ? liveIntended : archiveIntended;
+    if (!intended || bgPauseTimer !== null) return false;
+    const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+    const recentlyBackgrounded = lastBackgroundAt > 0 && Date.now() - lastBackgroundAt <= BACKGROUND_PAUSE_WINDOW_MS;
+    if (!isHidden && !recentlyBackgrounded) return false;
+    if (!recentlyBackgrounded) return false;
+    if (bgPauseRetries >= MAX_BACKGROUND_PAUSE_RETRIES) return false;
+
+    bgPauseRetries += 1;
+    const delayMs = bgPauseRetries === 1 ? 350 : 1000;
+    bgPauseTimer = setTimeout(() => {
+      bgPauseTimer = null;
+      const stillIntended = kind === "live" ? liveIntended : archiveIntended;
+      if (!stillIntended) return;
+      callback?.();
+    }, delayMs);
+    return true;
+  };
+
   const handleVisibilityChange = () => {
     if (typeof document === "undefined") return;
     if (document.visibilityState === "visible") {
+      resetBackgroundPauseRetries();
       onForeground?.();
     } else if (document.visibilityState === "hidden") {
+      lastBackgroundAt = Date.now();
       onBackground?.();
     }
   };
 
   const handlePageHide = () => {
+    lastBackgroundAt = Date.now();
     onBackground?.();
   };
 
   const handleOnline = () => {
     resetArchiveRetries();
+    resetLiveRetries();
     onLiveOnlineReconnect?.();
     if (archiveIntended) {
       onArchiveRecover?.("online");
@@ -183,8 +271,14 @@ export function createPlaybackResilience({
     markArchiveIntended,
     resetArchiveRetries,
     scheduleArchiveRecovery,
+    markLiveIntended,
+    resetLiveRetries,
+    scheduleLiveRecovery,
+    scheduleBackgroundPauseRecovery,
     destroy() {
       clearArchiveTimer();
+      clearLiveTimer();
+      clearBgPauseTimer();
       if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
