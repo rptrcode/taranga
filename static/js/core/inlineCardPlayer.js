@@ -98,6 +98,12 @@ export function createPlayerIcon(name, className = "player-svg-icon") {
     addSvgEl(svg, "line", { x1: "12", y1: "15", x2: "12", y2: "3" });
     return svg;
   }
+  if (name === "remind") {
+    const svg = createSvg("0 0 24 24", className, strokeAttrs);
+    addSvgEl(svg, "path", { d: "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" });
+    addSvgEl(svg, "path", { d: "M13.73 21a2 2 0 0 1-3.46 0" });
+    return svg;
+  }
   // sleep (moon)
   const svg = createSvg("0 0 24 24", className, strokeAttrs);
   addSvgEl(svg, "path", { d: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" });
@@ -258,6 +264,15 @@ export function buildInlineCardPlayer(snap) {
   dlBtn.title = "Download with metadata";
   dlBtn.appendChild(createPlayerIcon("download"));
   controls.appendChild(dlBtn);
+
+  const remindBtn = document.createElement("button");
+  remindBtn.type = "button";
+  remindBtn.className = "btn inline-player-btn inline-player-remind";
+  remindBtn.dataset.inlinePlayerAction = "remind";
+  remindBtn.setAttribute("aria-label", "Add future program reminder");
+  remindBtn.title = "Add future program reminder";
+  remindBtn.appendChild(createPlayerIcon("remind"));
+  controls.appendChild(remindBtn);
 
   const seekRow = document.createElement("div");
   seekRow.className = "inline-player-seek-row";

@@ -273,6 +273,7 @@
     <span id="live-status" class="live-status" role="status"></span>
     <div class="live-panel-actions">
       <button id="live-bookmark-btn" type="button" class="btn btn-sm" data-i18n="save_live" title="Save current live program to Favorites">☆ Save Live</button>
+      <button id="live-remind-btn" type="button" class="btn btn-sm" data-i18n="remind_future" title="Add reminder for an announced future program">🔔 Remind</button>
       <button id="live-player-action" type="button" class="btn" data-i18n="stop">Stop</button>
     </div>
   </section>
@@ -561,14 +562,25 @@
     <p id="reminder-dialog-summary" class="status-inline" hidden></p>
     <form id="reminder-form" class="dialog-form reminder-form">
       <input id="reminder-id-input" type="hidden">
-      <input id="reminder-station-id-input" type="hidden">
       <input id="reminder-station-name-input" type="hidden">
       <input id="reminder-program-kn-input" type="hidden">
       <input id="reminder-program-en-input" type="hidden">
       <input id="reminder-program-rom-input" type="hidden">
 
+      <div class="reminder-field">
+        <label for="reminder-station-select">Station</label>
+        <select id="reminder-station-select" class="control" required></select>
+      </div>
+
       <label for="reminder-title-input">Program Title</label>
-      <input id="reminder-title-input" type="text" class="control" placeholder="Program name" required>
+      <input id="reminder-title-input" type="text" class="control" placeholder="Program name (e.g. Sunday Special Concert)" required>
+
+      <div id="reminder-quick-dates" class="reminder-quick-dates" role="group" aria-label="Quick date presets">
+        <button type="button" class="reminder-day-pill" data-quick-date="today">Today</button>
+        <button type="button" class="reminder-day-pill" data-quick-date="tomorrow">Tomorrow</button>
+        <button type="button" class="reminder-day-pill" data-quick-date="next-sat">Next Sat</button>
+        <button type="button" class="reminder-day-pill" data-quick-date="next-sun">Next Sun</button>
+      </div>
 
       <div class="reminder-form-grid">
         <div class="reminder-field">

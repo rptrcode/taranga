@@ -29,12 +29,36 @@ function getWeekdayCode(isoDate) {
   return codes[dt.getUTCDay()] || "MO";
 }
 
+function addDaysToIso(isoDate, deltaDays) {
+  const match = typeof isoDate === "string" ? isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  if (!match) return isoDate;
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function resolveQuickDateIso(preset) {
+  const today = getTodayIsoIst();
+  if (preset === "today") return today;
+  if (preset === "tomorrow") return addDaysToIso(today, 1);
+  const match = today.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return today;
+  const dow = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))).getUTCDay(); // 0=Sun..6=Sat
+  const targetDow = preset === "next-sun" ? 0 : preset === "next-sat" ? 6 : dow;
+  const delta = (targetDow - dow + 7) % 7 || 7;
+  return addDaysToIso(today, delta);
+}
+
 export class RemindersController {
   constructor(view, options = {}) {
     this.view = view;
     this.getLang = options.getLang || (() => "kn");
+    this.getStations = options.getStations || (() => []);
     this.getStationLabel = options.getStationLabel || (() => "");
-    this.getActiveStation = options.getActiveStation || (() => ({ id: "mysuru", name: "" }));
+    this.getActiveStation = options.getActiveStation || (() => ({ id: "AIR_Mysuru", name: "" }));
     this.onChange = options.onChange || null;
 
     this.reminders = [];
@@ -132,28 +156,31 @@ export class RemindersController {
         repeat_days: [getWeekdayCode(startDate)],
         lead_minutes: this.config.default_lead_minutes ?? 10,
       },
-      { isEdit: false, config: this.config },
+      { isEdit: false, config: this.config, stations: this.getStations(), lang },
     );
     this._dialogCtrl?.open();
   }
 
-  openCustomDialog() {
+  openCustomDialog({ stationId = "", repeatType = "once" } = {}) {
     const active = this.getActiveStation();
+    const resolvedStationId = stationId || active?.id || this.getStations()[0]?.id || "AIR_Mysuru";
+    const lang = this.getLang();
     const today = getTodayIsoIst();
     this.view.populateDialog(
       {
-        station_id: active?.id || "mysuru",
-        station_name: active?.name || this.getStationLabel(active?.id || "mysuru", this.getLang()),
+        station_id: resolvedStationId,
+        station_name: this.getStationLabel(resolvedStationId, lang) || active?.name || resolvedStationId,
         schedule_date: today,
-        slot_time: "08:00",
+        slot_time: "21:30",
         duration_minutes: this.config.default_duration_minutes || 30,
-        repeat_type: "daily",
+        repeat_type: repeatType,
         repeat_days: [getWeekdayCode(today)],
         lead_minutes: this.config.default_lead_minutes ?? 10,
       },
-      { isEdit: false, config: this.config },
+      { isEdit: false, config: this.config, stations: this.getStations(), lang },
     );
     this._dialogCtrl?.open();
+    setTimeout(() => this.view.titleInput?.focus(), 60);
   }
 
   openEditDialog(reminder) {
@@ -170,7 +197,7 @@ export class RemindersController {
       "";
     this.view.populateDialog(
       { ...reminder, display_title: displayTitle },
-      { isEdit: true, config: this.config },
+      { isEdit: true, config: this.config, stations: this.getStations(), lang },
     );
     this._dialogCtrl?.open();
   }
@@ -215,7 +242,7 @@ export class RemindersController {
       if (res?.reminder) {
         this.view.populateDialog(
           { ...res.reminder, display_title: data.program_kn || data.program_en || "" },
-          { isEdit: true, config: this.config },
+          { isEdit: true, config: this.config, stations: this.getStations(), lang: this.getLang() },
         );
       }
       showAppToast(
@@ -277,6 +304,13 @@ export class RemindersController {
 
     this.view.formEl?.addEventListener("submit", (event) => this._handleSubmit(event));
     this.view.repeatSelect?.addEventListener("change", () => this.view.syncRepeatVisibility());
+    this.view.quickDatesEl?.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-quick-date]");
+      if (!btn || !this.view.dateInput) return;
+      const iso = resolveQuickDateIso(btn.dataset.quickDate);
+      this.view.dateInput.value = iso;
+      this.view.setSelectedWeekdays([getWeekdayCode(iso)]);
+    });
     this.view.weekdaysGroupEl?.addEventListener("click", (event) => {
       const pill = event.target.closest(".reminder-day-pill");
       if (!pill) return;

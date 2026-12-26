@@ -55,8 +55,9 @@ export class RemindersView {
     this.dialogTitleEl = dom.dialogTitleEl || null;
     this.formEl = dom.formEl || null;
     this.idInput = dom.idInput || null;
-    this.stationIdInput = dom.stationIdInput || null;
+    this.stationSelect = dom.stationSelect || null;
     this.stationNameInput = dom.stationNameInput || null;
+    this.quickDatesEl = dom.quickDatesEl || null;
     this.programKnInput = dom.programKnInput || null;
     this.programEnInput = dom.programEnInput || null;
     this.programRomInput = dom.programRomInput || null;
@@ -166,13 +167,29 @@ export class RemindersView {
     return selected;
   }
 
-  populateDialog(reminder = {}, { isEdit = false, config = {} } = {}) {
+  renderStationOptions(stations = [], { lang = "kn", selectedId = "" } = {}) {
+    if (!this.stationSelect) return;
+    const options = [];
+    for (const st of stations) {
+      const label = lang === "kn" ? st.name_kn || st.name || st.id : st.name || st.name_kn || st.id;
+      options.push(new Option(label, st.id));
+    }
+    if (selectedId && !options.some((opt) => opt.value === selectedId)) {
+      options.push(new Option(selectedId, selectedId));
+    }
+    this.stationSelect.replaceChildren(...options);
+    if (selectedId) {
+      this.stationSelect.value = selectedId;
+    }
+  }
+
+  populateDialog(reminder = {}, { isEdit = false, config = {}, stations = [], lang = "kn" } = {}) {
     this.renderConfigOptions(config);
+    this.renderStationOptions(stations, { lang, selectedId: reminder.station_id || "" });
     if (this.dialogTitleEl) {
       this.dialogTitleEl.textContent = isEdit ? "Edit Program Reminder" : "Set Program Reminder";
     }
     if (this.idInput) this.idInput.value = isEdit && reminder.id ? String(reminder.id) : "";
-    if (this.stationIdInput) this.stationIdInput.value = reminder.station_id || "";
     if (this.stationNameInput) this.stationNameInput.value = reminder.station_name || "";
     if (this.programKnInput) this.programKnInput.value = reminder.program_kn || "";
     if (this.programEnInput) this.programEnInput.value = reminder.program_en || "";
@@ -247,10 +264,11 @@ export class RemindersView {
     const existingKn = (this.programKnInput?.value || "").trim();
     const existingEn = (this.programEnInput?.value || "").trim();
     const hasKannada = /[\u0C80-\u0CFF]/.test(rawTitle);
+    const selectedOpt = this.stationSelect?.selectedOptions?.[0];
     return {
       id: this.idInput?.value ? Number(this.idInput.value) : null,
-      station_id: (this.stationIdInput?.value || "").trim(),
-      station_name: (this.stationNameInput?.value || "").trim(),
+      station_id: (this.stationSelect?.value || "").trim(),
+      station_name: (selectedOpt?.textContent || this.stationNameInput?.value || "").trim(),
       program_kn: hasKannada ? rawTitle : existingKn,
       program_en: hasKannada ? existingEn : rawTitle || existingEn,
       program_rom: (this.programRomInput?.value || "").trim(),

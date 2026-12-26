@@ -298,6 +298,11 @@ async function bootstrap() {
         a.click();
         document.body.removeChild(a);
       }
+    } else if (action === "remind") {
+      const snap = playerController.getPlaybackSnapshot();
+      const stationId =
+        snap?.slotContext?.station_id || snap?.liveStationId || schedulesController?.activeStationId || "";
+      remindersController.openCustomDialog({ stationId, repeatType: "once" });
     } else if (action === "select-track" && trackIndex !== undefined) {
       playerController.selectTrack(trackIndex);
     } else if (action === "seek") {
@@ -372,6 +377,7 @@ async function bootstrap() {
     }),
     {
       getLang,
+      getStations: () => schedulesController?.stations || [],
       getStationLabel,
       getUiStrings,
       getPlaybackSnapshot: () => playerController.getPlaybackSnapshot(),
@@ -442,8 +448,9 @@ async function bootstrap() {
       dialogTitleEl: byId("reminder-dialog-title"),
       formEl: byId("reminder-form"),
       idInput: byId("reminder-id-input"),
-      stationIdInput: byId("reminder-station-id-input"),
+      stationSelect: byId("reminder-station-select"),
       stationNameInput: byId("reminder-station-name-input"),
+      quickDatesEl: byId("reminder-quick-dates"),
       programKnInput: byId("reminder-program-kn-input"),
       programEnInput: byId("reminder-program-en-input"),
       programRomInput: byId("reminder-program-rom-input"),
@@ -468,6 +475,7 @@ async function bootstrap() {
     }),
     {
       getLang,
+      getStations: () => schedulesController?.stations || [],
       getStationLabel,
       getActiveStation: () => ({
         id: schedulesController?.activeStationId || "mysuru",
@@ -1113,6 +1121,12 @@ async function bootstrap() {
       transcriptSearchController.refreshStationOptions();
       transcriptSearchController.view.focusInput();
     }
+  });
+
+  byId("live-remind-btn")?.addEventListener("click", () => {
+    const snap = playerController.getPlaybackSnapshot();
+    const stationId = snap?.liveStationId || schedulesController?.activeStationId || "";
+    remindersController.openCustomDialog({ stationId, repeatType: "once" });
   });
 
   byId("live-bookmark-btn")?.addEventListener("click", () => {

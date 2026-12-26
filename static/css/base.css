@@ -2147,3 +2147,9 @@ body {
   margin-top: 0.35rem;
   font-style: italic;
 }
+
+.reminder-quick-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
