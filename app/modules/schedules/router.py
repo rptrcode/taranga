@@ -17,6 +17,8 @@ from .schemas import (
     ScheduleSearchResponse,
     TranscriptBulletinResponse,
     TranscriptListResponse,
+    TranscriptReindexResponse,
+    TranscriptSearchResponse,
     TranscriptTextResponse,
 )
 
@@ -169,6 +171,44 @@ def run_archive_maintenance_endpoint(
                 sample_files=samples,
             )
     return JSONResponse(content={"ok": True, **res})
+
+
+@router.get(
+    "/api/schedules/transcript-search",
+    tags=["schedule"],
+    response_model=TranscriptSearchResponse,
+)
+def search_schedule_transcripts(
+    schedules_service: SchedulesServiceDep,
+    q: str = Query(..., min_length=1, max_length=200),
+    station_id: str | None = Query(default=None, max_length=64),
+    lang: str = Query(default="all", pattern="^(all|kn|en)$"),
+    recorded_only: bool = Query(default=False),
+    limit: int = Query(default=30, ge=1, le=100),
+) -> TranscriptSearchResponse:
+    """Listener-facing full-text search across cleaned Kannada and English bulletin transcripts."""
+    result = schedules_service.search_transcripts(
+        q,
+        station_id=station_id,
+        lang=None if lang == "all" else lang,
+        recorded_only=recorded_only,
+        limit=limit,
+    )
+    return TranscriptSearchResponse(**result)
+
+
+@router.post(
+    "/api/schedules/transcript-search/reindex",
+    tags=["schedule"],
+    dependencies=[Depends(require_admin)],
+    response_model=TranscriptReindexResponse,
+)
+def reindex_schedule_transcripts(
+    schedules_service: SchedulesServiceDep,
+) -> TranscriptReindexResponse:
+    """Force an incremental SQLite FTS5 reindex of cleaned bulletin transcripts."""
+    stats = schedules_service.reindex_transcripts()
+    return TranscriptReindexResponse(ok=True, **stats)
 
 
 @router.get("/data/{filename}", tags=["schedule"], response_model=None)

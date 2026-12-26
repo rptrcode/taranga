@@ -133,3 +133,25 @@ class SchedulesCliApi:
         if limit is not None:
             params["limit"] = limit
         return self._client.post("/api/schedules/archive-maintenance", params=params)
+
+    def search_transcripts(
+        self,
+        query: str,
+        *,
+        station_id: str | None = None,
+        lang: str = "all",
+        recorded_only: bool = False,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "q": query,
+            "lang": lang,
+            "recorded_only": str(bool(recorded_only)).lower(),
+            "limit": limit,
+        }
+        if station_id:
+            params["station_id"] = station_id
+        return self._client.get("/api/schedules/transcript-search", params=params)
+
+    def reindex_transcripts(self) -> dict[str, Any]:
+        return self._client.post("/api/schedules/transcript-search/reindex")

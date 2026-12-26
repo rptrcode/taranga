@@ -21,6 +21,7 @@ TRANSCRIPT_VARIANTS: dict[str, str] = {
 _ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _COMPACT_DATE_RE = re.compile(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)")
 _DMY_DATE_RE = re.compile(r"(?<!\d)(\d{2})[-_](\d{2})[-_](\d{4})(?!\d)")
+_DMY6_DATE_RE = re.compile(r"(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)")
 _TIME_HHMM_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*$")
 
 
@@ -75,6 +76,7 @@ def parse_broadcast_date_from_filename(path: Path) -> date | None:
         (_ISO_DATE_RE, "ymd"),
         (_COMPACT_DATE_RE, "ymd"),
         (_DMY_DATE_RE, "dmy"),
+        (_DMY6_DATE_RE, "dmy6"),
     ):
         match = pattern.search(name)
         if not match:
@@ -82,6 +84,8 @@ def parse_broadcast_date_from_filename(path: Path) -> date | None:
         try:
             if order == "ymd":
                 return date(int(match[1]), int(match[2]), int(match[3]))
+            if order == "dmy6":
+                return date(2000 + int(match[3]), int(match[2]), int(match[1]))
             return date(int(match[3]), int(match[2]), int(match[1]))
         except ValueError:
             continue

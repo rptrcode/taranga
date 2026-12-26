@@ -15,6 +15,8 @@ from .view import (
     render_schedule,
     render_search_results,
     render_stations,
+    render_transcript_reindex,
+    render_transcript_search_results,
     render_transcript_text,
     render_transcripts,
 )
@@ -185,5 +187,50 @@ def schedules_archive_maintenance(
             limit=limit,
         )
         render_archive_maintenance(data, as_json=ctx["as_json"])
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@schedules_group.command("search-transcripts")
+@click.argument("query")
+@click.option("--station", "station_id", default=None, help="Filter to a station ID (e.g. AIR_Dharwad).")
+@click.option(
+    "--lang",
+    default="all",
+    type=click.Choice(["all", "kn", "en"], case_sensitive=False),
+    help="Transcript language filter.",
+)
+@click.option("--recorded-only", is_flag=True, default=False, help="Only include slots with recordings.")
+@click.option("--limit", default=30, type=int, help="Maximum hits to return (1-100).")
+@click.pass_obj
+def schedules_search_transcripts(
+    ctx: dict,
+    query: str,
+    station_id: str | None,
+    lang: str,
+    recorded_only: bool,
+    limit: int,
+) -> None:
+    """Search inside cleaned Kannada and English bulletin transcripts."""
+    try:
+        data = SchedulesCliApi(ctx["client"]).search_transcripts(
+            query,
+            station_id=station_id,
+            lang=lang.lower(),
+            recorded_only=recorded_only,
+            limit=limit,
+        )
+        render_transcript_search_results(data, as_json=ctx["as_json"])
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@schedules_group.command("reindex-transcripts")
+@click.pass_obj
+def schedules_reindex_transcripts(ctx: dict) -> None:
+    """Force an incremental SQLite FTS5 reindex of cleaned bulletin transcripts (admin)."""
+    try:
+        data = SchedulesCliApi(ctx["client"]).reindex_transcripts()
+        render_transcript_reindex(data, as_json=ctx["as_json"])
     except CliApiError as exc:
         raise click.ClickException(str(exc)) from exc

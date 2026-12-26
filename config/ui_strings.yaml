@@ -111,6 +111,11 @@ kn:
   copy_feed_url: ಲಿಂಕ್ ನಕಲಿಸಿ
   subscribe_calendar: ಚಂದಾದಾರರಾಗಿ (webcal://)
   download_all_ics: ಎಲ್ಲವನ್ನೂ ಡೌನ್‌ಲೋಡ್ (.ics)
+  transcript_search: ವಾಚನ ಹುಡುಕಾಟ
+  transcript_search_title: ಕಾರ್ಯಕ್ರಮ ವಿವರ ಹುಡುಕಾಟ (Transcripts)
+  transcript_search_placeholder: ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಅತಿಥಿ, ವಿಷಯ ಅಥವಾ ಕಾರ್ಯಕ್ರಮ ಹುಡುಕಿ…
+  recorded_only: ರೆಕಾರ್ಡಿಂಗ್ ಇರುವವು ಮಾತ್ರ
+  search_btn: ಹುಡುಕಿ
 
 en:
   brand_title: Taranga
@@ -220,3 +225,8 @@ en:
   copy_feed_url: Copy URL
   subscribe_calendar: Subscribe (webcal://)
   download_all_ics: Download All (.ics)
+  transcript_search: Spoken Search
+  transcript_search_title: Search Spoken Transcripts
+  transcript_search_placeholder: Search inside Kannada or English transcripts (e.g. guest name, topic, concert)…
+  recorded_only: Recorded only
+  search_btn: Search

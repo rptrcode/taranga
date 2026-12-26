@@ -227,6 +227,9 @@
         <button id="reminders-btn" type="button" class="btn" aria-pressed="false" aria-controls="reminders-panel" data-i18n-title="reminders" title="Program Reminders">
           <span data-i18n="reminders">Reminders</span> (<span id="reminders-count">0</span>)
         </button>
+        <button id="transcript-search-btn" type="button" class="btn" aria-pressed="false" aria-controls="transcript-search-panel" data-i18n-title="transcript_search_title" title="Search Spoken Transcripts">
+          <span data-i18n="transcript_search">Spoken Search</span>
+        </button>
         <button id="carousel-theme-toggle" type="button" class="btn" title="Switch carousel theme">Style: Classic</button>
         <button id="carousel-height-toggle" type="button" class="btn" title="Cycle carousel height">Height: Compact</button>
       </div>
@@ -334,6 +337,37 @@
         </div>
       </div>
       <div id="reminders-list" class="reminders-list"></div>
+    </section>
+
+    <section id="transcript-search-panel" class="canvas-panel" hidden>
+      <div class="canvas-panel-header">
+        <h2 data-i18n="transcript_search_title">Search Spoken Transcripts</h2>
+      </div>
+      <form id="transcript-search-form" class="transcript-search-form">
+        <input
+          id="transcript-search-input"
+          type="search"
+          class="control transcript-search-input"
+          data-i18n-placeholder="transcript_search_placeholder"
+          placeholder="Search inside Kannada or English transcripts (e.g. guest name, topic, concert)…"
+          aria-label="Search inside spoken transcripts"
+        >
+        <select id="transcript-search-station" class="control" aria-label="Filter by station">
+          <option value="">All stations</option>
+        </select>
+        <select id="transcript-search-lang" class="control" aria-label="Transcript language">
+          <option value="all">All languages</option>
+          <option value="kn">ಕನ್ನಡ</option>
+          <option value="en">English</option>
+        </select>
+        <label class="transcript-search-check">
+          <input id="transcript-search-recorded" type="checkbox">
+          <span data-i18n="recorded_only">Recorded only</span>
+        </label>
+        <button type="submit" class="btn btn-primary" data-i18n="search_btn">Search</button>
+      </form>
+      <p id="transcript-search-status" class="status-inline" role="status"></p>
+      <div id="transcript-search-results" class="transcript-search-results"></div>
     </section>
 
     <section id="regular-programs-panel" class="canvas-panel" hidden>

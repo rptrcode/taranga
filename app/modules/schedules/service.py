@@ -13,6 +13,12 @@ from app.core.exceptions import NotFoundError, ValidationError
 
 from .interfaces import ProgramCatalogProvider, ScheduleDataRepository, TranscriptRepository
 from .title_normalizer import normalize_schedule_payload
+from .transcript_search import (
+    TranscriptSearchConfig,
+    TranscriptSearchRepository,
+    YamlTranscriptSearchConfigProvider,
+    build_snippet,
+)
 from .models import (
     ProgramCatalog,
     SCHEDULE_DATA_FILENAME_PATTERN,
@@ -89,10 +95,14 @@ class SchedulesService:
         catalog_provider: ProgramCatalogProvider,
         transcript_repository: TranscriptRepository,
         schedule_data_repository: ScheduleDataRepository,
+        transcript_search_repo: TranscriptSearchRepository | None = None,
+        transcript_search_config_provider: YamlTranscriptSearchConfigProvider | None = None,
     ) -> None:
         self._catalog_provider = catalog_provider
         self._transcript_repo = transcript_repository
         self._schedule_data_repo = schedule_data_repository
+        self._transcript_search_repo = transcript_search_repo
+        self._transcript_search_cfg_provider = transcript_search_config_provider
 
     def get_program_catalog(self) -> ProgramCatalog:
         """Return canonical recurring show headings and slot catalogs for UI display."""
@@ -286,4 +296,192 @@ class SchedulesService:
             "date": resolved_date,
             "time": resolved_time,
             "stations": stations_out,
+        }
+
+    def _resolve_transcripts_dir(self) -> Path | None:
+        resolver = getattr(self._transcript_repo, "_resolve_input_dir", None)
+        if callable(resolver):
+            return resolver()
+        return None
+
+    def _get_transcript_search_config(self) -> TranscriptSearchConfig:
+        if self._transcript_search_cfg_provider is not None:
+            return self._transcript_search_cfg_provider.get_config()
+        return TranscriptSearchConfig()
+
+    def _match_schedule_slot(
+        self,
+        schedule_cache: dict[str, dict[str, Any] | None],
+        station_id: str,
+        date_str: str,
+        slot_time: str,
+    ) -> dict[str, Any] | None:
+        if not station_id or not date_str:
+            return None
+        if station_id not in schedule_cache:
+            try:
+                schedule_cache[station_id] = self.load_normalized_schedule_json(f"{station_id}.json")
+            except (NotFoundError, OSError, ValueError):
+                schedule_cache[station_id] = None
+        payload = schedule_cache[station_id]
+        if not isinstance(payload, dict):
+            return None
+        slots = _extract_slots_for_date(payload, date_str)
+        if not slots:
+            return None
+        if not slot_time:
+            return slots[0]
+
+        target_mins = _parse_hhmm_minutes(slot_time)
+        exact = next((s for s in slots if str(s.get("time") or "").strip() == slot_time), None)
+        if exact is not None:
+            return exact
+        if target_mins is None:
+            return None
+
+        best_slot: dict[str, Any] | None = None
+        best_diff = 11  # within +-10 minutes
+        for slot in slots:
+            s_mins = _parse_hhmm_minutes(str(slot.get("time") or ""))
+            if s_mins is None:
+                continue
+            diff = abs(s_mins - target_mins)
+            if diff < best_diff:
+                best_diff = diff
+                best_slot = slot
+        return best_slot
+
+    def reindex_transcripts(self) -> dict[str, Any]:
+        """Force an immediate incremental sync of cleaned transcripts into SQLite FTS5."""
+        if self._transcript_search_repo is None:
+            return {
+                "files_indexed": 0,
+                "files_skipped": 0,
+                "files_pruned": 0,
+                "total_files": 0,
+                "total_segments": 0,
+                "duration_ms": 0.0,
+            }
+        cfg = self._get_transcript_search_config()
+        return self._transcript_search_repo.sync_index(
+            self._resolve_transcripts_dir(),
+            variants=cfg.variants,
+            force=True,
+            ttl_seconds=0,
+        )
+
+    def search_transcripts(
+        self,
+        query: str,
+        *,
+        station_id: str | None = None,
+        lang: str | None = None,
+        recorded_only: bool = False,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Search cleaned Kannada/English transcripts and link hits directly to broadcast slots."""
+        cfg = self._get_transcript_search_config()
+        clean_query = (query or "").strip()
+        if len(clean_query) < cfg.min_query_length:
+            raise ValidationError(
+                f"Search query must be at least {cfg.min_query_length} characters."
+            )
+        if self._transcript_search_repo is None or not cfg.enabled:
+            return {
+                "query": clean_query,
+                "count": 0,
+                "total_indexed_files": 0,
+                "total_indexed_segments": 0,
+                "results": [],
+            }
+
+        stats = self._transcript_search_repo.sync_index(
+            self._resolve_transcripts_dir(),
+            variants=cfg.variants,
+            force=False,
+            ttl_seconds=cfg.auto_sync_ttl_seconds,
+        )
+
+        resolved_limit = max(1, min(int(limit or cfg.default_limit), cfg.max_limit))
+        norm_station = (station_id or "").strip() or None
+        norm_lang = (lang or "").strip().lower()
+        if norm_lang not in ("kn", "en"):
+            norm_lang = None
+
+        # Fetch extra rows if recorded_only filtering is active so we still fill limit.
+        fetch_limit = min(cfg.max_limit * 3, resolved_limit * (3 if recorded_only else 1))
+        raw_hits = self._transcript_search_repo.search(
+            clean_query,
+            station_id=norm_station,
+            lang=norm_lang,
+            limit=fetch_limit,
+        )
+
+        manifest_by_id = {str(st["id"]): st for st in self.get_stations_manifest()}
+        schedule_cache: dict[str, dict[str, Any] | None] = {}
+        enriched: list[dict[str, Any]] = []
+
+        for hit in raw_hits:
+            st_id = str(hit.get("station_id") or "")
+            st_meta = manifest_by_id.get(st_id, {})
+            date_str = str(hit.get("broadcast_date") or "")
+            slot_time = str(hit.get("slot_time") or "")
+            matched_slot = self._match_schedule_slot(schedule_cache, st_id, date_str, slot_time)
+
+            archive_files: list[str] = []
+            prog_kn = ""
+            prog_en = ""
+            prog_rom = ""
+            resolved_time = slot_time
+            if matched_slot is not None:
+                resolved_time = str(matched_slot.get("time") or slot_time).strip()
+                files = matched_slot.get("archive_files")
+                if isinstance(files, list):
+                    archive_files = [
+                        str(f.get("rel_path") if isinstance(f, dict) else f)
+                        for f in files
+                        if (isinstance(f, dict) and f.get("rel_path")) or isinstance(f, str)
+                    ]
+                slot_info = _slot_to_on_now_dict(matched_slot)
+                prog_kn = slot_info["kn"]
+                prog_en = slot_info["en"]
+                prog_rom = slot_info["rom"]
+
+            has_recording = bool(archive_files)
+            if recorded_only and not has_recording:
+                continue
+
+            snippet, match_ranges = build_snippet(
+                str(hit.get("content") or ""),
+                clean_query,
+                max_chars=cfg.snippet_max_chars,
+            )
+            enriched.append(
+                {
+                    "station_id": st_id,
+                    "station_name": str(st_meta.get("name") or st_id),
+                    "station_name_kn": str(st_meta.get("name_kn") or st_meta.get("name") or st_id),
+                    "date": date_str,
+                    "time": resolved_time,
+                    "lang": str(hit.get("lang") or ""),
+                    "filename": str(hit.get("filename") or ""),
+                    "line_no": int(hit.get("line_no") or 0),
+                    "snippet": snippet,
+                    "match_ranges": match_ranges,
+                    "program_kn": prog_kn,
+                    "program_en": prog_en,
+                    "program_rom": prog_rom,
+                    "archive_files": archive_files,
+                    "has_recording": has_recording,
+                }
+            )
+            if len(enriched) >= resolved_limit:
+                break
+
+        return {
+            "query": clean_query,
+            "count": len(enriched),
+            "total_indexed_files": int(stats.get("total_files") or 0),
+            "total_indexed_segments": int(stats.get("total_segments") or 0),
+            "results": enriched,
         }

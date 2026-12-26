@@ -91,3 +91,45 @@ class OnNowResponse(BaseModel):
     date: str
     time: str
     stations: list[OnNowStationResponse] = Field(default_factory=list)
+
+
+class TranscriptSearchHitResponse(BaseModel):
+    """Single listener-facing spoken-transcript search hit linked to its broadcast slot."""
+
+    station_id: str
+    station_name: str
+    station_name_kn: str
+    date: str
+    time: str
+    lang: str
+    filename: str
+    line_no: int
+    snippet: str
+    match_ranges: list[list[int]] = Field(default_factory=list)
+    program_kn: str = ""
+    program_en: str = ""
+    program_rom: str = ""
+    archive_files: list[str] = Field(default_factory=list)
+    has_recording: bool = False
+
+
+class TranscriptSearchResponse(BaseModel):
+    """Response for GET /api/schedules/transcript-search."""
+
+    query: str
+    count: int
+    total_indexed_files: int = 0
+    total_indexed_segments: int = 0
+    results: list[TranscriptSearchHitResponse] = Field(default_factory=list)
+
+
+class TranscriptReindexResponse(BaseModel):
+    """Response for POST /api/schedules/transcript-search/reindex."""
+
+    ok: bool = True
+    files_indexed: int = 0
+    files_skipped: int = 0
+    files_pruned: int = 0
+    total_files: int = 0
+    total_segments: int = 0
+    duration_ms: float = 0.0

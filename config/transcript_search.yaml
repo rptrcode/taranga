@@ -1,0 +1,20 @@
+# Taranga Listener-Facing Transcript Full-Text Search Configuration
+#
+# Read live (mtime-cached) without restarting the server.
+# Indexes cleaned Kannada and English bulletin transcripts in SQLite FTS5.
+
+enabled: true
+
+# Which cleaned transcript variants to index (clean_kannada | english).
+variants:
+  - clean_kannada
+  - english
+
+# Minimum seconds between automatic incremental directory scans on query.
+auto_sync_ttl_seconds: 300
+
+# Query validation and result pagination bounds.
+min_query_length: 2
+default_limit: 30
+max_limit: 100
+snippet_max_chars: 180

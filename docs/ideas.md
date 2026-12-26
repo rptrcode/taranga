@@ -19,7 +19,6 @@
 - **Two-Tier `config/app.example.yaml` Split:** Track a host-neutral `config/app.example.yaml` while gitignoring host-specific paths in `config/app.yaml` if Taranga is ever shared across multiple developer machines.
 
 ## Long-Term / Exploratory Candidates (`Not planned`)
-- **Listener-Facing Transcript Full-Text Search:** Index cleaned Kannada/English bulletin transcripts so listeners can search *inside* spoken content (not just program titles) and jump directly to the matching broadcast slot.
 - **Daily "Special Programs Today" Highlight Digest:** Auto-generate a concise morning summary (Telegram or Web card) of notable non-routine specials (concerts, dramas, yakshagana, interviews) across stations by filtering out routine daily repeats.
 - **Automated Program Clipping & Shareable Audio Snippets:** Export a trimmed `.m4a`/`.mp3` excerpt of a chosen start/end timestamp range from an archived broadcast (with lossless ID3/MP4 tags) for easy WhatsApp/Telegram sharing.
 - **Android Auto / Car Bluetooth Media Browse:** Explore a lightweight Trusted Web Activity (TWA) or companion Android wrapper exposing Taranga's station list, Favorites, and Recently Played via `MediaBrowserService` for hands-free car playback.

@@ -2053,3 +2053,86 @@ body {
   color: var(--text-muted);
   margin-right: 0.2rem;
 }
+
+/* --- Listener-Facing Transcript Full-Text Search --- */
+.transcript-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.transcript-search-input {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.transcript-search-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.transcript-search-results {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.transcript-hit-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 12px);
+  background: var(--surface);
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.transcript-hit-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.transcript-hit-meta {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.transcript-hit-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.transcript-hit-title {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.transcript-hit-snippet {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.48;
+}
+
+.transcript-search-mark {
+  background: color-mix(in srgb, var(--accent, #f59e0b) 35%, transparent);
+  color: inherit;
+  padding: 0 0.15rem;
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.transcript-hit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.15rem;
+}

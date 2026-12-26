@@ -137,3 +137,38 @@ def render_archive_maintenance(data: dict[str, Any], *, as_json: bool = False) -
             f"  Tagging (ID3/MP4): {tagging.get('tagged_count', 0)} tagged, "
             f"{tagging.get('skipped_count', 0)} skipped"
         )
+
+
+def render_transcript_search_results(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    results = data.get("results") or []
+    click.echo(
+        f"Transcript matches for {data.get('query')!r}: {data.get('count', 0)} "
+        f"(indexed {data.get('total_indexed_files', 0)} files / {data.get('total_indexed_segments', 0)} lines)"
+    )
+    if not results:
+        click.echo("No matching spoken transcript lines found.")
+        return
+    for item in results:
+        rec = " [REC]" if item.get("has_recording") else ""
+        station = item.get("station_name") or item.get("station_id") or ""
+        title = item.get("program_en") or item.get("program_kn") or ""
+        header = f"  [{item.get('date')} {item.get('time') or '--:--'}] {station} ({item.get('lang')}){rec}"
+        if title:
+            header += f" — {title}"
+        click.echo(header)
+        click.echo(f"    {item.get('snippet', '')}")
+
+
+def render_transcript_reindex(data: dict[str, Any], *, as_json: bool = False) -> None:
+    if as_json:
+        click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    click.echo(
+        f"Reindexed transcripts in {data.get('duration_ms', 0)}ms: "
+        f"indexed={data.get('files_indexed', 0)}, skipped={data.get('files_skipped', 0)}, "
+        f"pruned={data.get('files_pruned', 0)}, total_files={data.get('total_files', 0)}, "
+        f"total_segments={data.get('total_segments', 0)}"
+    )

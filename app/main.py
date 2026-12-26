@@ -48,6 +48,8 @@ from app.modules.schedules import (
     FileSystemTranscriptRepository,
     SchedulesService,
     StationConfigCatalogRepository,
+    TranscriptSearchRepository,
+    YamlTranscriptSearchConfigProvider,
     router as schedules_router,
 )
 from app.modules.settings import (
@@ -149,6 +151,10 @@ def create_app(
             transcripts_dir=resolved_config.transcripts_dir,
         ),
         schedule_data_repository=schedule_data_repo,
+        transcript_search_repo=TranscriptSearchRepository(database),
+        transcript_search_config_provider=YamlTranscriptSearchConfigProvider(
+            resolved_config.transcript_search_config_path
+        ),
     )
     favorites_service = FavoritesService(
         repository=FavoritesRepository(database),

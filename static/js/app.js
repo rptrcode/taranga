@@ -41,6 +41,8 @@ import { SyncJobsController } from "./modules/sync_jobs/syncJobsController.js";
 import { SyncJobsView } from "./modules/sync_jobs/syncJobsView.js";
 import { TagsController } from "./modules/tags/tagsController.js";
 import { TagsView } from "./modules/tags/tagsView.js";
+import { TranscriptSearchController } from "./modules/transcript_search/transcriptSearchController.js";
+import { TranscriptSearchView } from "./modules/transcript_search/transcriptSearchView.js";
 
 const byId = (id) => document.getElementById(id);
 
@@ -52,6 +54,7 @@ async function bootstrap() {
   let historyController = null;
   let favoritesController = null;
   let remindersController = null;
+  let transcriptSearchController = null;
   let tagsController = null;
   let regularProgramsController = null;
   let syncJobsController = null;
@@ -73,6 +76,7 @@ async function bootstrap() {
     tags: byId("tags-panel"),
     history: byId("history-panel"),
     reminders: byId("reminders-panel"),
+    "transcript-search": byId("transcript-search-panel"),
     sync: byId("sync-jobs-panel"),
   };
   const canvasToggleBtns = {
@@ -82,6 +86,7 @@ async function bootstrap() {
     tags: byId("tags-btn"),
     history: byId("history-btn"),
     reminders: byId("reminders-btn"),
+    "transcript-search": byId("transcript-search-btn"),
     sync: byId("sync-jobs-btn"),
   };
 
@@ -469,6 +474,74 @@ async function bootstrap() {
         name: getStationLabel(schedulesController?.activeStationId || "mysuru", getLang()),
       }),
       onChange: rerenderSchedules,
+    },
+  );
+
+  transcriptSearchController = new TranscriptSearchController(
+    new TranscriptSearchView({
+      panelEl: byId("transcript-search-panel"),
+      formEl: byId("transcript-search-form"),
+      queryInput: byId("transcript-search-input"),
+      stationSelect: byId("transcript-search-station"),
+      langSelect: byId("transcript-search-lang"),
+      recordedOnlyCheckbox: byId("transcript-search-recorded"),
+      statusEl: byId("transcript-search-status"),
+      resultsEl: byId("transcript-search-results"),
+    }),
+    {
+      getLang,
+      getStations: () => schedulesController?.stations || [],
+      onJumpToSlot: async (hit) => {
+        if (!hit?.station_id) return;
+        setCanvasMode("schedule");
+        const meta = await schedulesController.applyDeepLink({
+          station: hit.station_id,
+          date: hit.date || "",
+          time: hit.time || "",
+        });
+        if (meta) {
+          schedulesView.scrollToSlotCard(meta.stationId, meta.date, meta.time, { highlight: true });
+          syncBrowserDeepLink({ stationId: meta.stationId, date: meta.date, time: meta.time });
+        }
+      },
+      onPlaySlot: async (hit) => {
+        if (!hit?.station_id) return;
+        setCanvasMode("schedule");
+        const meta = await schedulesController.applyDeepLink({
+          station: hit.station_id,
+          date: hit.date || "",
+          time: hit.time || "",
+        });
+        const tracks =
+          meta?.tracks?.length
+            ? meta.tracks
+            : (hit.archive_files || []).map((relPath) => ({
+                relPath,
+                label: relPath.split("/").pop() || relPath,
+              }));
+        if (tracks.length) {
+          const heading =
+            meta?.heading ||
+            (getLang() === "kn" ? hit.program_kn || hit.program_en : hit.program_en || hit.program_kn) ||
+            hit.time ||
+            "";
+          playerController.loadQueue(tracks, {
+            heading,
+            slotContext: {
+              station_id: hit.station_id,
+              schedule_date: hit.date || "",
+              slot_time: hit.time || "",
+            },
+            autoplay: true,
+          });
+          if (meta) {
+            schedulesView.scrollToSlotCard(meta.stationId, meta.date, meta.time, { highlight: true });
+          }
+          syncBrowserDeepLink({ stationId: hit.station_id, date: hit.date || "", time: hit.time || "" });
+        } else {
+          showAppToast("No recording available for this broadcast slot.");
+        }
+      },
     },
   );
 
@@ -1010,6 +1083,15 @@ async function bootstrap() {
     }
   });
 
+  transcriptSearchController.bindEvents();
+  byId("transcript-search-btn")?.addEventListener("click", () => {
+    const opened = toggleCanvasMode("transcript-search");
+    if (opened) {
+      transcriptSearchController.refreshStationOptions();
+      transcriptSearchController.view.focusInput();
+    }
+  });
+
   // --- Initial Load ---
   const initialDeepLink = parseDeepLinkParams();
   const hasDeepLink = Boolean(initialDeepLink.station || initialDeepLink.date || initialDeepLink.time);
@@ -1052,6 +1134,7 @@ async function bootstrap() {
   favoritesController.refreshView();
   historyController.refreshView();
   remindersController.render();
+  transcriptSearchController.refreshView();
   tagsController.refreshView();
   playerApi.setLiveStreams(schedulesController.stations);
   if (schedulesController.activeStationId) {

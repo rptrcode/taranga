@@ -10,6 +10,7 @@ from .repository import (
 )
 from .router import router
 from .service import SchedulesService
+from .transcript_search import TranscriptSearchRepository, YamlTranscriptSearchConfigProvider
 
 __all__ = [
     "FileSystemScheduleDataRepository",
@@ -18,5 +19,7 @@ __all__ = [
     "SchedulesService",
     "StationConfigCatalogRepository",
     "TranscriptBulletin",
+    "TranscriptSearchRepository",
+    "YamlTranscriptSearchConfigProvider",
     "router",
 ]
