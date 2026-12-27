@@ -1,0 +1,115 @@
+/* ==========================================================================
+   Taranga React Design Tokens — Dark/Light + 8 Accent Themes + Kannada Type
+   ========================================================================== */
+
+:root {
+  --ui-zoom: 1;
+  --font-sans: "Noto Sans Kannada", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Default Dark Theme (Aurora) */
+  --bg: #071318;
+  --bg-elevated: #0c1f26;
+  --surface: rgba(15, 34, 42, 0.88);
+  --surface-solid: #0f222a;
+  --surface-hover: #15313d;
+  --surface-glass: rgba(10, 25, 32, 0.84);
+  --border: rgba(148, 185, 200, 0.16);
+  --border-strong: rgba(148, 185, 200, 0.3);
+
+  --text-strong: #f1f7f9;
+  --text: #cbd8df;
+  --text-muted: #86a0ad;
+
+  --accent: #14b8a6;
+  --accent-soft: rgba(20, 184, 166, 0.16);
+  --accent-strong: #2dd4bf;
+  --accent-contrast: #042022;
+  --warm: #f59e0b;
+  --warm-soft: rgba(245, 158, 11, 0.16);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.16);
+  --live: #f43f5e;
+  --live-soft: rgba(244, 63, 94, 0.16);
+
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.48);
+
+  --header-h: 64px;
+  --dock-h: 84px;
+  --card-title-lines: 2;
+  --card-subheading-lines: 3;
+}
+
+:root[data-theme="light"] {
+  --bg: #f3f7f8;
+  --bg-elevated: #e8f0f2;
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-solid: #ffffff;
+  --surface-hover: #f0f6f8;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --border: rgba(15, 45, 58, 0.11);
+  --border-strong: rgba(15, 45, 58, 0.22);
+
+  --text-strong: #0c222b;
+  --text: #27414d;
+  --text-muted: #5a7480;
+
+  --accent: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.12);
+  --accent-strong: #0d9488;
+  --accent-contrast: #ffffff;
+  --shadow-sm: 0 2px 8px rgba(12, 34, 43, 0.06);
+  --shadow-md: 0 10px 26px rgba(12, 34, 43, 0.1);
+  --shadow-lg: 0 20px 44px rgba(12, 34, 43, 0.16);
+}
+
+/* 8 Accent / Carousel Themes */
+:root[data-carousel-theme="classic"] {
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-strong: #60a5fa;
+  --accent-contrast: #ffffff;
+}
+:root[data-carousel-theme="vibrant"] {
+  --accent: #f97316;
+  --accent-soft: rgba(249, 115, 22, 0.16);
+  --accent-strong: #fb923c;
+  --accent-contrast: #ffffff;
+}
+:root[data-carousel-theme="editorial"] {
+  --accent: #d97706;
+  --accent-soft: rgba(217, 119, 6, 0.16);
+  --accent-strong: #f59e0b;
+  --accent-contrast: #1a1205;
+}
+:root[data-carousel-theme="minimal"] {
+  --accent: #64748b;
+  --accent-soft: rgba(100, 116, 139, 0.16);
+  --accent-strong: #94a3b8;
+  --accent-contrast: #ffffff;
+}
+:root[data-carousel-theme="retro"] {
+  --accent: #e11d48;
+  --accent-soft: rgba(225, 29, 72, 0.16);
+  --accent-strong: #fb7185;
+  --accent-contrast: #ffffff;
+}
+:root[data-carousel-theme="vivid"] {
+  --accent: #8b5cf6;
+  --accent-soft: rgba(139, 92, 246, 0.18);
+  --accent-strong: #a78bfa;
+  --accent-contrast: #ffffff;
+}
+:root[data-carousel-theme="pastel"] {
+  --accent: #10b981;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-strong: #34d399;
+  --accent-contrast: #052e16;
+}

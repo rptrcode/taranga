@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { formatShortMonth, getCurrentIstHHMM, getTodayIstIso } from "./core/dateFormat";
 import { parseDeepLinkParams, syncBrowserDeepLink } from "./core/deepLinks";
 import { pickStrictStationLabel } from "./core/langFilter";
 import { useToastStore } from "./core/toastStore";
@@ -11,6 +10,7 @@ import { FavoritesPanel } from "./modules/favorites/FavoritesPanel";
 import { useFavoritesStore } from "./modules/favorites/favoritesStore";
 import { HistoryPanel } from "./modules/history/HistoryPanel";
 import { OnNowPanel } from "./modules/on_now/OnNowPanel";
+import { NowPlayingDock } from "./modules/player/NowPlayingDock";
 import { parseCsvNumbers, setOnArchiveQueueEnded, usePlayerStore } from "./modules/player/playerStore";
 import { RegularProgramsPanel } from "./modules/regular_programs/RegularProgramsPanel";
 import { useRegularProgramsStore } from "./modules/regular_programs/regularProgramsStore";
@@ -25,7 +25,8 @@ import {
 import { SchedulesPanel } from "./modules/schedules/SchedulesPanel";
 import { extractArchiveFiles, useSchedulesStore } from "./modules/schedules/schedulesStore";
 import { AdminSettingsPanel } from "./modules/settings/AdminSettingsPanel";
-import { FONT_SIZE_LABELS, useSettingsStore } from "./modules/settings/settingsStore";
+import { AppearanceDrawer } from "./modules/settings/AppearanceDrawer";
+import { useSettingsStore } from "./modules/settings/settingsStore";
 import { SyncJobsPanel } from "./modules/sync_jobs/SyncJobsPanel";
 import { RowTagDialog, TagsPanel } from "./modules/tags/TagsPanel";
 import { useTagsStore } from "./modules/tags/tagsStore";
@@ -33,8 +34,7 @@ import { TranscriptSearchPanel } from "./modules/transcript_search/TranscriptSea
 
 export const App: React.FC = () => {
   const [canvasMode, setCanvasMode] = useState<CanvasMode>("schedule");
-  const [mobileToolbarOpen, setMobileToolbarOpen] = useState(false);
-  const [fanOpen, setFanOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
@@ -50,42 +50,24 @@ export const App: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAdmin = useAuthStore((s) => s.authenticated);
-  const listenerName = useAuthStore((s) => s.listenerName);
-  const presenceCounts = useAuthStore((s) => s.presenceCounts);
   const initSession = useAuthStore((s) => s.initSession);
-  const logout = useAuthStore((s) => s.logout);
   const sendPresence = useAuthStore((s) => s.sendPresence);
-  const setAuthDialogOpen = useAuthStore((s) => s.setAuthDialogOpen);
-  const setUsernameDialogOpen = useAuthStore((s) => s.setUsernameDialogOpen);
-  const setNowPlayingDialogOpen = useAuthStore((s) => s.setNowPlayingDialogOpen);
 
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const toggleLanguage = useSettingsStore((s) => s.toggleLanguage);
-  const cycleTheme = useSettingsStore((s) => s.cycleTheme);
-  const cycleFontColor = useSettingsStore((s) => s.cycleFontColor);
-  const cycleCarouselTheme = useSettingsStore((s) => s.cycleCarouselTheme);
-  const cycleCarouselHeight = useSettingsStore((s) => s.cycleCarouselHeight);
-  const stepZoom = useSettingsStore((s) => s.stepZoom);
 
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
   const activeDate = useSchedulesStore((s) => s.activeDate);
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
-  const searchQuery = useSchedulesStore((s) => s.searchQuery);
-  const timeFilter = useSchedulesStore((s) => s.timeFilter);
   const initStationsAndCatalog = useSchedulesStore((s) => s.initStationsAndCatalog);
   const selectStation = useSchedulesStore((s) => s.selectStation);
   const setLiveMode = useSchedulesStore((s) => s.setLiveMode);
-  const setSearchQuery = useSchedulesStore((s) => s.setSearchQuery);
-  const runCrossStationSearch = useSchedulesStore((s) => s.runCrossStationSearch);
   const getStationById = useSchedulesStore((s) => s.getStationById);
-  const getStationLabel = useSchedulesStore((s) => s.getStationLabel);
 
   const playerMode = usePlayerStore((s) => s.mode);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const isBuffering = usePlayerStore((s) => s.isBuffering);
-  const liveStatusText = usePlayerStore((s) => s.liveStatusText);
   const historyCount = usePlayerStore((s) => s.history.length);
   const playLive = usePlayerStore((s) => s.playLive);
   const playArchive = usePlayerStore((s) => s.playArchive);
@@ -100,18 +82,14 @@ export const App: React.FC = () => {
   const cycleSleepTimer = usePlayerStore((s) => s.cycleSleepTimer);
 
   const favoritesCount = useFavoritesStore((s) => s.items.length);
-  const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
   const regularsCount = useRegularProgramsStore((s) => s.groups.length);
   const tagsCount = useTagsStore((s) => s.tags.length);
   const remindersCount = useRemindersStore((s) => s.items.length);
   const loadReminders = useRemindersStore((s) => s.load);
-  const openReminderModal = useRemindersStore((s) => s.openModal);
 
   const toastMessage = useToastStore((s) => s.message);
   const toastVisible = useToastStore((s) => s.visible);
-  const showToast = useToastStore((s) => s.showToast);
 
-  // Initial bootstrap: session, settings, deep-linked station/date, reminders
   useEffect(() => {
     const deep = parseDeepLinkParams();
     void (async () => {
@@ -125,14 +103,12 @@ export const App: React.FC = () => {
     })();
   }, [initSession, loadSettings, initStationsAndCatalog, loadReminders]);
 
-  // Sync browser deep link when station/date changes
   useEffect(() => {
     if (activeStationId) {
       syncBrowserDeepLink({ stationId: activeStationId, date: activeDate });
     }
   }, [activeStationId, activeDate]);
 
-  // Presence heartbeat every 45s and on playback state transitions
   useEffect(() => {
     const send = () => void sendPresence(usePlayerStore.getState().getPresencePayload());
     send();
@@ -140,7 +116,6 @@ export const App: React.FC = () => {
     return () => clearInterval(id);
   }, [sendPresence, playerMode, isPlaying, activeStationId]);
 
-  // Continuous catch-up auto-play across slots
   useEffect(() => {
     setOnArchiveQueueEnded(() => {
       const pState = usePlayerStore.getState();
@@ -171,7 +146,6 @@ export const App: React.FC = () => {
     return () => setOnArchiveQueueEnded(null);
   }, [playArchive]);
 
-  // Online/offline banner listeners
   useEffect(() => {
     const onOnline = () => setIsOffline(false);
     const onOffline = () => setIsOffline(true);
@@ -183,7 +157,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Desktop keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -236,6 +209,7 @@ export const App: React.FC = () => {
           break;
         case "/":
           e.preventDefault();
+          setCanvasMode("schedule");
           searchInputRef.current?.focus();
           break;
         case "c":
@@ -314,14 +288,24 @@ export const App: React.FC = () => {
 
   const activeStation = getStationById(activeStationId);
   const activeStationLabel = activeStation ? pickStrictStationLabel(activeStation, lang) : "";
-  const dayNum = activeDate ? activeDate.slice(8, 10).replace(/^0/, "") : "";
-  const shortMonth = formatShortMonth(activeDate, lang);
-  const activeListeners = presenceCounts.active_listeners ?? presenceCounts.total ?? 0;
+
+  const navItems: Array<{ mode: CanvasMode; label: string; badge?: number; adminOnly?: boolean }> = [
+    { mode: "schedule", label: translateUi(uiStrings, "schedule", lang, "Schedule") },
+    { mode: "on-now", label: translateUi(uiStrings, "on_now", lang, "On Now") },
+    { mode: "favorites", label: translateUi(uiStrings, "favorites", lang, "Favorites"), badge: favoritesCount || undefined },
+    { mode: "regulars", label: translateUi(uiStrings, "regulars", lang, "Regulars"), badge: regularsCount || undefined },
+    { mode: "tags", label: translateUi(uiStrings, "tags", lang, "Tags"), badge: tagsCount || undefined },
+    { mode: "history", label: translateUi(uiStrings, "recent", lang, "Recent"), badge: historyCount || undefined },
+    { mode: "reminders", label: translateUi(uiStrings, "reminders", lang, "Reminders"), badge: remindersCount || undefined },
+    { mode: "transcript-search", label: translateUi(uiStrings, "transcript_search", lang, "Spoken Search") },
+    { mode: "sync", label: "⚡ Sync", adminOnly: true },
+    { mode: "admin-settings", label: "⚙ Settings", adminOnly: true },
+  ];
 
   return (
     <>
       <header id="app-header" className="app-header">
-        <div className="header-top">
+        <div className="header-bar">
           <div className="header-left">
             <button
               id="city-picker-btn"
@@ -333,9 +317,7 @@ export const App: React.FC = () => {
               <span id="city-picker-label" className="city-picker-label">
                 {activeStationLabel || "Stations"}
               </span>
-              <span className="city-picker-caret" aria-hidden="true">
-                ▾
-              </span>
+              <span aria-hidden="true">▾</span>
             </button>
           </div>
 
@@ -369,246 +351,66 @@ export const App: React.FC = () => {
           </h1>
 
           <div className="header-right">
-            {playerMode !== "idle" && (
+            {activeStation?.live_stream_url && (
               <button
-                id="header-playback-toggle"
+                id="header-live"
                 type="button"
-                className={`btn btn-playback-toggle${isPlaying ? " is-playing" : ""}`}
-                aria-pressed={isPlaying}
-                onClick={() => void togglePlayPause()}
+                className={`btn btn-sm btn-live${playerMode === "live" ? " is-active" : ""}`}
+                aria-pressed={playerMode === "live"}
+                onClick={() => {
+                  if (playerMode === "live") {
+                    stopAll();
+                    setLiveMode(false);
+                  } else {
+                    setLiveMode(true);
+                    void playLive(activeStation, activeStationLabel, settings);
+                  }
+                }}
               >
-                <span className="header-btn-label">{isBuffering ? "…" : isPlaying ? "Pause" : "Resume"}</span>
+                <span className="live-dot" aria-hidden="true" />
+                <span>{translateUi(uiStrings, "live", lang, "Live")}</span>
               </button>
             )}
+
             <button
-              id="mobile-toolbar-toggle"
+              id="lang-toggle"
               type="button"
-              className="btn mobile-only-btn"
-              aria-expanded={mobileToolbarOpen}
-              onClick={() => setMobileToolbarOpen((v) => !v)}
+              className="btn btn-sm"
+              title="Switch language"
+              onClick={() => void toggleLanguage(isAdmin)}
+            >
+              {lang === "kn" ? "EN" : "ಕನ್ನಡ"}
+            </button>
+
+            <button
+              id="menu-toggle-btn"
+              type="button"
+              className="btn btn-sm btn-icon"
+              aria-label="Appearance and menu"
+              title="Appearance & Menu"
+              onClick={() => setAppearanceOpen(true)}
             >
               ☰
             </button>
           </div>
         </div>
 
-        <nav id="header-quickbar" className={`header-quickbar${fanOpen ? " is-fan-open" : ""}`} aria-label="Quick tools">
-          <button
-            id="date-picker-btn"
-            type="button"
-            className={`btn quickbar-btn quickbar-secondary quickbar-date-pill${canvasMode === "schedule" ? " is-active" : ""}`}
-            onClick={() => {
-              if (canvasMode !== "schedule") setCanvasMode("schedule");
-              else setDatePickerOpen(true);
-            }}
-          >
-            <svg className="quickbar-icon calendar-page-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2.5" ry="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              <path d="M3 9.2h18" fill="none" stroke="currentColor" strokeWidth="1.6" />
-              <text className="calendar-day-num" x="12" y="18.3" textAnchor="middle">
-                {dayNum}
-              </text>
-            </svg>
-            <span className="quickbar-label quickbar-date-month">{shortMonth}</span>
-            <span className="date-picker-caret" aria-hidden="true">
-              ▾
-            </span>
-          </button>
-
-          <div id="view-fan-group" className={`view-fan-group${fanOpen ? " is-open" : ""}`}>
-            <button
-              id="view-fan-toggle"
-              type="button"
-              className={`btn quickbar-btn view-fan-toggle${["favorites", "regulars", "tags"].includes(canvasMode) ? " is-active" : ""}`}
-              aria-expanded={fanOpen}
-              onClick={() => setFanOpen((v) => !v)}
-            >
-              <span className="quickbar-label">{translateUi(uiStrings, "favorites", lang, "Browse")}</span>
-              <span className="view-fan-caret" aria-hidden="true">
-                ▸
-              </span>
-            </button>
-
-            <div id="view-fan-tray" className="view-fan-tray" aria-hidden={!fanOpen}>
-              <div className="view-fan-tray-inner">
-                <button
-                  id="favorites-btn"
-                  type="button"
-                  className={`btn quickbar-btn${canvasMode === "favorites" ? " is-active" : ""}`}
-                  onClick={() => {
-                    setCanvasMode("favorites");
-                    setFanOpen(false);
-                  }}
-                >
-                  <span className="quickbar-label">{translateUi(uiStrings, "favorites", lang, "Favorites")}</span>
-                  <span className="quickbar-badge">{favoritesCount}</span>
-                </button>
-                <button
-                  id="regular-programs-btn"
-                  type="button"
-                  className={`btn quickbar-btn${canvasMode === "regulars" ? " is-active" : ""}`}
-                  onClick={() => {
-                    setCanvasMode("regulars");
-                    setFanOpen(false);
-                  }}
-                >
-                  <span className="quickbar-label">{translateUi(uiStrings, "regulars", lang, "Regulars")}</span>
-                  <span className="quickbar-badge">{regularsCount}</span>
-                </button>
-                <button
-                  id="tags-btn"
-                  type="button"
-                  className={`btn quickbar-btn${canvasMode === "tags" ? " is-active" : ""}`}
-                  onClick={() => {
-                    setCanvasMode("tags");
-                    setFanOpen(false);
-                  }}
-                >
-                  <span className="quickbar-label">{translateUi(uiStrings, "tags", lang, "Tags")}</span>
-                  <span className="quickbar-badge">{tagsCount}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {activeStation?.live_stream_url && (
-            <button
-              id="header-live"
-              type="button"
-              className={`btn quickbar-btn quickbar-secondary btn-live${playerMode === "live" ? " is-active" : ""}`}
-              aria-pressed={playerMode === "live"}
-              onClick={() => {
-                if (playerMode === "live") {
-                  stopAll();
-                  setLiveMode(false);
-                } else {
-                  setLiveMode(true);
-                  void playLive(activeStation, activeStationLabel, settings);
-                }
-              }}
-            >
-              <span className="quickbar-label">{translateUi(uiStrings, "live", lang, "Live")}</span>
-            </button>
-          )}
-
-          <button
-            id="on-now-btn"
-            type="button"
-            className={`btn quickbar-btn quickbar-secondary${canvasMode === "on-now" ? " is-active" : ""}`}
-            onClick={() => setCanvasMode(canvasMode === "on-now" ? "schedule" : "on-now")}
-          >
-            <span className="quickbar-label">{translateUi(uiStrings, "on_now", lang, "On Now")}</span>
-          </button>
+        <nav className="primary-nav" aria-label="Views">
+          {navItems
+            .filter((item) => !item.adminOnly || isAdmin)
+            .map((item) => (
+              <button
+                key={item.mode}
+                type="button"
+                className={`nav-pill${canvasMode === item.mode ? " is-active" : ""}`}
+                aria-pressed={canvasMode === item.mode}
+                onClick={() => setCanvasMode(item.mode)}
+              >
+                <span>{item.label}</span>
+                {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
+              </button>
+            ))}
         </nav>
-
-        <div id="app-toolbar" className={`toolbar${mobileToolbarOpen ? " is-open" : ""}`} role="toolbar">
-          <div className="toolbar-group">
-            <button id="time-picker-btn" type="button" className="btn time-picker-trigger" onClick={() => setTimePickerOpen(true)}>
-              <span>{timeFilter?.label || translateUi(uiStrings, "all_times", lang, "All times")}</span>
-            </button>
-            <input
-              ref={searchInputRef}
-              id="search-input"
-              type="search"
-              className="control search-input"
-              placeholder={translateUi(uiStrings, "search_placeholder", lang, "Search programs…")}
-              value={searchQuery}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSearchQuery(v);
-                if (v.trim().length >= 2) void runCrossStationSearch(v);
-              }}
-            />
-            <button
-              id="history-btn"
-              type="button"
-              className={`btn${canvasMode === "history" ? " is-active" : ""}`}
-              onClick={() => setCanvasMode(canvasMode === "history" ? "schedule" : "history")}
-            >
-              {translateUi(uiStrings, "recent", lang, "Recent")} ({historyCount})
-            </button>
-            <button
-              id="reminders-btn"
-              type="button"
-              className={`btn${canvasMode === "reminders" ? " is-active" : ""}`}
-              onClick={() => setCanvasMode(canvasMode === "reminders" ? "schedule" : "reminders")}
-            >
-              {translateUi(uiStrings, "reminders", lang, "Reminders")} ({remindersCount})
-            </button>
-            <button
-              id="transcript-search-btn"
-              type="button"
-              className={`btn${canvasMode === "transcript-search" ? " is-active" : ""}`}
-              onClick={() => setCanvasMode(canvasMode === "transcript-search" ? "schedule" : "transcript-search")}
-            >
-              {translateUi(uiStrings, "transcript_search", lang, "Spoken Search")}
-            </button>
-            <button type="button" className="btn" onClick={() => void cycleCarouselTheme(isAdmin)}>
-              Style: {String(settings.carousel_theme || "aurora")}
-            </button>
-            <button type="button" className="btn" onClick={() => void cycleCarouselHeight(isAdmin)}>
-              Height: {String(settings.carousel_height_preset || "compact")}
-            </button>
-          </div>
-
-          <div className="toolbar-group">
-            <button id="lang-toggle" type="button" className="btn btn-lang" onClick={() => void toggleLanguage(isAdmin)}>
-              Language: {lang === "kn" ? "ಕನ್ನಡ" : "English"}
-            </button>
-            <button type="button" className="btn" onClick={() => void cycleTheme(isAdmin)}>
-              Theme
-            </button>
-            <button type="button" className="btn" onClick={() => void cycleFontColor(isAdmin)}>
-              Color
-            </button>
-            <button type="button" className="btn" onClick={() => void stepZoom(-1, isAdmin)}>
-              A−
-            </button>
-            <span className="zoom-label">{FONT_SIZE_LABELS[String(settings.font_size || "125")] || "125%"}</span>
-            <button type="button" className="btn" onClick={() => void stepZoom(1, isAdmin)}>
-              A+
-            </button>
-            <button type="button" className="btn desktop-only-btn" onClick={() => setShortcutsOpen(true)}>
-              ?
-            </button>
-            <button type="button" className="btn" onClick={() => setUsernameDialogOpen(true)}>
-              {listenerName || "Set Name"}
-            </button>
-            <button
-              id="auth-btn"
-              type="button"
-              className="btn"
-              onClick={() => (isAdmin ? void logout() : setAuthDialogOpen(true))}
-            >
-              {isAdmin ? "🔓 Sign Out" : "🔒 Admin"}
-            </button>
-            {isAdmin && (
-              <>
-                <button type="button" className="btn" onClick={() => setNowPlayingDialogOpen(true)}>
-                  Now Playing
-                </button>
-                <button type="button" className="btn" onClick={() => setTranscriptsOpen(true)}>
-                  Transcripts
-                </button>
-                <button
-                  type="button"
-                  className={`btn${canvasMode === "sync" ? " is-active" : ""}`}
-                  onClick={() => setCanvasMode(canvasMode === "sync" ? "schedule" : "sync")}
-                >
-                  ⚡ Sync
-                </button>
-                <button
-                  type="button"
-                  className={`btn${canvasMode === "admin-settings" ? " is-active" : ""}`}
-                  onClick={() => setCanvasMode(canvasMode === "admin-settings" ? "schedule" : "admin-settings")}
-                >
-                  ⚙ Settings
-                </button>
-              </>
-            )}
-            {activeListeners > 0 && <span className="presence-counts">🎧 {activeListeners}</span>}
-          </div>
-        </div>
       </header>
 
       {isOffline && (
@@ -617,73 +419,15 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {playerMode === "live" && (
-        <section id="live-player" className="live-panel">
-          <span id="live-status" className="live-status" role="status">
-            {liveStatusText || `Live: ${activeStationLabel}`}
-          </span>
-          <div className="live-panel-actions">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                const nowTime = getCurrentIstHHMM();
-                const today = getTodayIstIso();
-                await toggleFavorite(
-                  {
-                    station_id: activeStationId,
-                    station_name: getStationLabel(activeStationId, lang),
-                    schedule_date: today,
-                    slot_time: nowTime,
-                    program_kn: `${activeStationLabel} Live (${nowTime})`,
-                    program_en: `${activeStationLabel} Live (${nowTime})`,
-                    is_live_bookmark: true,
-                    resolved: false,
-                  },
-                  isAdmin,
-                );
-                showToast("Saved Live bookmark to Favorites");
-              }}
-            >
-              ☆ Save Live
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                openReminderModal({
-                  station_id: activeStationId,
-                  station_name: activeStationLabel,
-                  title: "",
-                  schedule_date: getTodayIstIso(),
-                  slot_time: getCurrentIstHHMM(),
-                  duration_minutes: 30,
-                  repeat_type: "once",
-                  repeat_weekdays: [],
-                  repeat_until: "",
-                  lead_minutes: 10,
-                  notes: "",
-                })
-              }
-            >
-              🔔 Remind
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                stopAll();
-                setLiveMode(false);
-              }}
-            >
-              {translateUi(uiStrings, "stop", lang, "Stop")}
-            </button>
-          </div>
-        </section>
-      )}
-
       <main id="app-main" className="app-main">
-        {canvasMode === "schedule" && <SchedulesPanel onOpenTagModal={(slot) => setTagSlotTarget(slot)} />}
+        {canvasMode === "schedule" && (
+          <SchedulesPanel
+            searchInputRef={searchInputRef}
+            onOpenDatePicker={() => setDatePickerOpen(true)}
+            onOpenTimePicker={() => setTimePickerOpen(true)}
+            onOpenTagModal={(slot) => setTagSlotTarget(slot)}
+          />
+        )}
         {canvasMode === "on-now" && <OnNowPanel />}
         {canvasMode === "favorites" && <FavoritesPanel />}
         {canvasMode === "regulars" && <RegularProgramsPanel />}
@@ -695,6 +439,15 @@ export const App: React.FC = () => {
         {canvasMode === "admin-settings" && isAdmin && <AdminSettingsPanel />}
       </main>
 
+      <NowPlayingDock />
+
+      <AppearanceDrawer
+        open={appearanceOpen}
+        onClose={() => setAppearanceOpen(false)}
+        onNavigate={(mode) => setCanvasMode(mode)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenTranscripts={() => setTranscriptsOpen(true)}
+      />
       <CityPickerDialog
         open={cityPickerOpen}
         onClose={() => setCityPickerOpen(false)}
@@ -714,7 +467,7 @@ export const App: React.FC = () => {
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {toastVisible && (
-        <div id="app-toast" className="app-toast is-visible" role="status" aria-live="polite">
+        <div id="app-toast" className="app-toast" role="status" aria-live="polite">
           {toastMessage}
         </div>
       )}

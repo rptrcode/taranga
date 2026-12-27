@@ -1,8 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "./styles/base.css";
-import "./styles/carousel.css";
-import "./styles/mobile.css";
+import "./styles/tokens.css";
+import "./styles/app.css";
 import { App } from "./App";
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
