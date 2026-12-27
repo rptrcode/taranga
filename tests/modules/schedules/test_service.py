@@ -261,7 +261,7 @@ class TestSchedulesService(unittest.TestCase):
                 '{"days": {"2026-12-25": {"slots": ['
                 '{"time": "06:00", "program": {"kn": "ಸುಪ್ರಭಾತ", "en": "Suprabhata"}},'
                 '{"time": "07:00", "program": {"kn": "ವಾರ್ತೆಗಳು", "en": "News"}},'
-                '{"time": "08:30", "program": {"kn": "ಸಂಗೀತ", "en": "Music"}}'
+                '{"time": "08:30", "program": {"kn": "ಸಂಗೀತ", "en": "Music\\nClassical concert"}}'
                 ']}}}',
                 encoding="utf-8",
             )
@@ -277,6 +277,7 @@ class TestSchedulesService(unittest.TestCase):
             self.assertEqual(by_id["mysuru"]["current"]["en"], "News")
             self.assertEqual(by_id["mysuru"]["next"]["time"], "08:30")
             self.assertEqual(by_id["mysuru"]["next"]["en"], "Music")
+            self.assertEqual(by_id["mysuru"]["next"]["subheading"], {"en": "Classical concert"})
 
             self.assertFalse(by_id["dharwad"]["has_live_stream"])
             self.assertIsNone(by_id["dharwad"]["current"])

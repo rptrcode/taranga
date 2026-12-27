@@ -172,6 +172,7 @@ def create_app(
         catalog_provider=YamlRegularCatalogProvider(
             resolved_config.station_config_path,
             resolved_config.regular_programs_dir,
+            resolved_config.regular_programs_config_path,
         ),
     )
     tags_service = TagsService(

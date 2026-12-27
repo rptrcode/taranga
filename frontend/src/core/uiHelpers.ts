@@ -62,16 +62,28 @@ export function truncateText(text: string, maxChars: number): { text: string; fu
 }
 
 export function translateUi(
-  uiStrings: Record<string, { kn?: string; en?: string }> | null | undefined,
+  uiStrings: Record<string, Record<string, string | undefined>> | null | undefined,
   key: string,
   lang: string = "kn",
   fallback: string = "",
 ): string {
   const norm = normalizeUiLang(lang);
-  const entry = uiStrings?.[key];
-  if (entry) {
-    const val = entry[norm] || entry.en || entry.kn;
-    if (val) return val;
+  if (uiStrings && typeof uiStrings === "object") {
+    // Primary API shape from /api/program-catalog: { kn: { key: "..." }, en: { key: "..." } }
+    const langBucket = uiStrings[norm];
+    if (langBucket && typeof langBucket === "object" && typeof langBucket[key] === "string" && langBucket[key]) {
+      return langBucket[key] as string;
+    }
+    const enBucket = uiStrings.en;
+    if (enBucket && typeof enBucket === "object" && typeof enBucket[key] === "string" && enBucket[key]) {
+      return enBucket[key] as string;
+    }
+    // Legacy/test key-first shape: { key: { kn: "...", en: "..." } }
+    const entry = uiStrings[key];
+    if (entry && typeof entry === "object") {
+      const val = entry[norm] || entry.en || entry.kn;
+      if (val) return val;
+    }
   }
   return fallback || key;
 }

@@ -176,6 +176,9 @@ class FileSystemRegularScheduleProvider:
         return corpus
 
 
+DEFAULT_MIN_AUTO_DETECTED_DAYS = 10
+
+
 class YamlRegularCatalogProvider:
     """Reads configured daily and weekly recurring slots from YAML configs with mtime caching."""
 
@@ -183,12 +186,18 @@ class YamlRegularCatalogProvider:
         self,
         station_config_path: Path,
         regular_programs_dir: Path | None = None,
+        regular_programs_config_path: Path | None = None,
     ) -> None:
         self._station_path = Path(station_config_path)
         self._regular_dir = Path(regular_programs_dir) if regular_programs_dir is not None else None
+        self._config_path = (
+            Path(regular_programs_config_path) if regular_programs_config_path is not None else None
+        )
         self._lock = threading.Lock()
         self._cached_sig: tuple[tuple[str, int, int], ...] | None = None
         self._cached_slots: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
+        self._cached_excluded_titles: dict[str, tuple[str, ...]] = {}
+        self._cached_min_auto_detected_days: int = DEFAULT_MIN_AUTO_DETECTED_DAYS
 
     def _compute_sig(self) -> tuple[list[Path], tuple[tuple[str, int, int], ...]]:
         files: list[Path] = []
@@ -198,6 +207,12 @@ class YamlRegularCatalogProvider:
                 st = self._station_path.stat()
                 sig.append((str(self._station_path), st.st_mtime_ns, st.st_size))
                 files.append(self._station_path)
+            except OSError:
+                pass
+        if self._config_path and self._config_path.is_file():
+            try:
+                st = self._config_path.stat()
+                sig.append((str(self._config_path), st.st_mtime_ns, st.st_size))
             except OSError:
                 pass
         if self._regular_dir and self._regular_dir.is_dir():
@@ -354,7 +369,49 @@ class YamlRegularCatalogProvider:
                             if item:
                                 daily_list.append(item)
 
+        excluded_titles: dict[str, tuple[str, ...]] = {}
+        for path in files:
+            if path == self._station_path:
+                continue
+            raw_doc = load_yaml_mapping(path)
+            station_id = str(raw_doc.get("station_id") or path.stem)
+            raw_exclusions = raw_doc.get("exclude_auto_detected_titles", [])
+            if isinstance(raw_exclusions, list):
+                normalized = tuple(
+                    normalize_match_text(str(title))
+                    for title in raw_exclusions
+                    if normalize_match_text(str(title))
+                )
+                if normalized:
+                    excluded_titles[station_id] = normalized
+
+        min_auto_detected_days = DEFAULT_MIN_AUTO_DETECTED_DAYS
+        if self._config_path and self._config_path.is_file():
+            cfg_doc = load_yaml_mapping(self._config_path)
+            raw_min = cfg_doc.get("min_auto_detected_days")
+            if raw_min is not None:
+                try:
+                    parsed = int(raw_min)
+                    if parsed >= 1:
+                        min_auto_detected_days = parsed
+                except (TypeError, ValueError):
+                    pass
+
         with self._lock:
             self._cached_sig = sig
             self._cached_slots = result
+            self._cached_excluded_titles = excluded_titles
+            self._cached_min_auto_detected_days = min_auto_detected_days
         return result
+
+    def load_excluded_auto_detected_titles(self) -> dict[str, tuple[str, ...]]:
+        """Return per-station titles excluded from auto-detected regular programs."""
+        self.load_station_slots()
+        with self._lock:
+            return dict(self._cached_excluded_titles)
+
+    def load_min_auto_detected_days(self) -> int:
+        """Return minimum airing count required to display an auto-detected regular program."""
+        self.load_station_slots()
+        with self._lock:
+            return self._cached_min_auto_detected_days

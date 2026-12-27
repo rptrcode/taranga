@@ -13,9 +13,41 @@ from .models import (
     RegularScheduleSlot,
     apply_regular_title_parts,
     cleanup_title_matches,
+    date_to_weekday,
     normalize_tag,
     regular_titles_match,
 )
+
+_WEEKDAY_ORDER: tuple[str, ...] = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
+
+def _ordered_weekdays(raw_days: set[str]) -> list[str]:
+    """Return weekday names in canonical Monday-Sunday order."""
+    return [day for day in _WEEKDAY_ORDER if day in raw_days]
+
+
+def _observed_weekdays(
+    station_id: str,
+    clock: str,
+    dates: list[str],
+    slots_by_key: dict[str, RegularScheduleSlot],
+) -> list[str]:
+    """Derive canonical Monday-Sunday weekdays from an auto-detected show's airing dates."""
+    found: set[str] = set()
+    for day in dates:
+        slot = slots_by_key.get(f"{station_id}|{day}|{clock}")
+        wday = slot.weekday if slot and slot.weekday else date_to_weekday(day)
+        if wday:
+            found.add(wday)
+    return _ordered_weekdays(found)
 
 
 def _merge_unique_tags(*tag_groups: tuple[str, ...] | list[str]) -> list[str]:
@@ -149,6 +181,8 @@ class RegularProgramsService:
         """Resolve YAML catalog shows, unmatched detected clusters, episode overrides, and tags."""
         catalog = self._catalog.load_station_slots()
         catalog_by_station = self._build_catalog_groups(catalog)
+        excluded_titles = self._catalog.load_excluded_auto_detected_titles()
+        min_auto_detected_days = max(1, int(self._catalog.load_min_auto_detected_days()))
 
         regular_episodes: dict[str, dict[str, str]] = {}
         regular_episode_title_parts: dict[str, dict[str, dict[str, str]]] = {}
@@ -213,6 +247,7 @@ class RegularProgramsService:
                         "tags": list(entry["tags"]),
                         "dates": dates,
                         "days_count": len(dates),
+                        "weekdays": _ordered_weekdays(entry["weekdays"]),
                         "recorded_dates": recorded_dates,
                         "recorded_days_count": len(recorded_dates),
                         "yaml_configured": True,
@@ -231,6 +266,16 @@ class RegularProgramsService:
                 source_prog = _suggestion_program(suggestion)
                 if not any(source_prog.values()):
                     continue
+                normalized_titles = {normalize_tag(value).lower() for value in source_prog.values() if normalize_tag(value)}
+                if normalized_titles.intersection(excluded_titles.get(station_id, ())):
+                    continue
+                days_count = int(
+                    suggestion.get("days_count")
+                    or suggestion.get("count")
+                    or len(sugg_dates)
+                )
+                if days_count < min_auto_detected_days:
+                    continue
                 recorded_dates = [
                     day
                     for day in sugg_dates
@@ -246,10 +291,12 @@ class RegularProgramsService:
                         "title_parts": {},
                         "tags": [],
                         "dates": sugg_dates,
-                        "days_count": int(
-                            suggestion.get("days_count")
-                            or suggestion.get("count")
-                            or len(sugg_dates)
+                        "days_count": days_count,
+                        "weekdays": _observed_weekdays(
+                            station_id,
+                            clock,
+                            sugg_dates,
+                            corpus.slots_by_key,
                         ),
                         "recorded_dates": recorded_dates,
                         "recorded_days_count": len(recorded_dates),

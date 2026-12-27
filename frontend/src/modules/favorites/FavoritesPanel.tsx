@@ -1,6 +1,8 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { formatShortDate } from "../../core/dateFormat";
 import { CloseIcon } from "../../core/Icons";
+import { buildTopicBuckets, TopicFilterBar } from "../../core/TopicFilterBar";
+import type { FavoriteItem } from "../../core/types";
 import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
@@ -31,15 +33,48 @@ export const FavoritesPanel: React.FC = () => {
   const playArchive = usePlayerStore((s) => s.playArchive);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
 
+  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [groupByTopic, setGroupByTopic] = useState(false);
+
   useEffect(() => {
     void resolvePending();
   }, [resolvePending]);
+
+  const resolveFavoriteTopic = (fav: FavoriteItem) => {
+    const title =
+      lang === "kn"
+        ? fav.program_kn || fav.program_en || fav.slot_time
+        : fav.program_en || fav.program_kn || fav.slot_time;
+    return resolveCarouselTopic(
+      { heading: title, program_kn: fav.program_kn, program_en: fav.program_en },
+      carouselTopics,
+      lang,
+    );
+  };
+
+  const topicBuckets = useMemo(
+    () => buildTopicBuckets(items, resolveFavoriteTopic, carouselTopics, lang),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, carouselTopics, lang],
+  );
+
+  const filteredItems = useMemo(() => {
+    if (!selectedTopicId) return items;
+    return items.filter((fav) => (resolveFavoriteTopic(fav)?.id || "other") === selectedTopicId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, selectedTopicId, carouselTopics, lang]);
+
+  const displayBuckets = useMemo(() => {
+    if (!selectedTopicId) return topicBuckets;
+    return topicBuckets.filter((b) => b.id === selectedTopicId);
+  }, [topicBuckets, selectedTopicId]);
 
   return (
     <section id="favorites-panel" className="canvas-panel">
       <div className="canvas-panel-header">
         <h2>
-          {translateUi(uiStrings, "personal_favorites", lang, "Personal Favorites")} ({items.length})
+          {translateUi(uiStrings, "personal_favorites", lang, "Personal Favorites")} ({filteredItems.length}
+          {selectedTopicId ? `/${items.length}` : ""})
         </h2>
         <div className="dialog-actions">
           <button type="button" className="btn btn-sm" onClick={() => void importShared()}>
@@ -47,16 +82,31 @@ export const FavoritesPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {items.length > 0 && (
+        <TopicFilterBar
+          buckets={topicBuckets}
+          totalCount={items.length}
+          selectedTopicId={selectedTopicId}
+          onSelectTopic={setSelectedTopicId}
+          groupByTopic={groupByTopic}
+          onToggleGroupByTopic={() => setGroupByTopic((v) => !v)}
+          uiStrings={uiStrings}
+          lang={lang}
+          ariaLabel="Filter or group favorites by topic"
+        />
+      )}
+
       {statusText && (
         <p className="status-inline" role="status">
           {statusText}
         </p>
       )}
-      <div id="favorites-list" className="program-grid">
-        {!items.length && (
-          <p className="status-inline">{translateUi(uiStrings, "no_favorites", lang, "No favorites saved yet.")}</p>
-        )}
-        {items.map((fav) => {
+      {!items.length && (
+        <p className="status-inline">{translateUi(uiStrings, "no_favorites", lang, "No favorites saved yet.")}</p>
+      )}
+      {(() => {
+        const renderFavoriteCard = (fav: FavoriteItem) => {
           const key = makeFavoriteKey(fav.station_id, fav.schedule_date, fav.slot_time);
           const title =
             lang === "kn"
@@ -185,8 +235,42 @@ export const FavoritesPanel: React.FC = () => {
               {isCurrent && <InlineTilePlayer />}
             </article>
           );
-        })}
-      </div>
+        };
+
+        if (!filteredItems.length) return null;
+
+        if (groupByTopic && displayBuckets.length > 0) {
+          return (
+            <div id="favorites-list" className="topic-sections-list">
+              {displayBuckets.map((bucket) => (
+                <div key={bucket.id} className="topic-section">
+                  <div
+                    className="topic-section-head"
+                    style={
+                      bucket.accent
+                        ? ({ "--topic-accent": bucket.accent } as React.CSSProperties)
+                        : undefined
+                    }
+                  >
+                    <span className="topic-chip-dot" aria-hidden="true" />
+                    <strong>{bucket.label}</strong>
+                    <span className="topic-section-count">({bucket.items.length})</span>
+                  </div>
+                  <div className="program-grid">
+                    {bucket.items.map((fav) => renderFavoriteCard(fav))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        }
+
+        return (
+          <div id="favorites-list" className="program-grid">
+            {filteredItems.map((fav) => renderFavoriteCard(fav))}
+          </div>
+        );
+      })()}
     </section>
   );
 };

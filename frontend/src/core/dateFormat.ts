@@ -26,6 +26,31 @@ const WEEKDAY_FORMATTERS: Record<UiLang, Intl.DateTimeFormat> = {
   kn: new Intl.DateTimeFormat("kn-IN", { weekday: "short", timeZone: "UTC" }),
 };
 
+const WEEKDAY_LONG_FORMATTERS: Record<UiLang, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" }),
+  kn: new Intl.DateTimeFormat("kn-IN", { weekday: "long", timeZone: "UTC" }),
+};
+
+const WEEKDAY_ORDER = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
+const WEEKDAY_UTC_DAY_OFFSET: Record<string, number> = {
+  Sunday: 0,
+  Monday: 1,
+  Tuesday: 2,
+  Wednesday: 3,
+  Thursday: 4,
+  Friday: 5,
+  Saturday: 6,
+};
+
 export function normalizeUiLang(value: string | null | undefined): UiLang {
   const raw = String(value || "").trim().toLowerCase();
   if (raw === "english" || raw === "en") return "en";
@@ -84,6 +109,40 @@ export function getWeekdayShortLabels(lang: string = "kn"): string[] {
     }
   }
   return labels;
+}
+
+export function formatWeekdaySchedule(
+  weekdays: string[] | undefined,
+  isDaily: boolean,
+  lang: string = "kn",
+  dailyLabel?: string,
+): string {
+  const key = normalizeUiLang(lang);
+  const resolvedDaily = dailyLabel || (key === "kn" ? "ಪ್ರತಿದಿನ" : "Daily");
+  const normalized = WEEKDAY_ORDER.filter((day) =>
+    (weekdays || []).some((raw) => String(raw || "").trim().toLowerCase() === day.toLowerCase()),
+  );
+
+  if (isDaily || normalized.length === 7) {
+    return resolvedDaily;
+  }
+  if (normalized.length === 0) {
+    return "";
+  }
+
+  const fmt = normalized.length === 1 ? WEEKDAY_LONG_FORMATTERS[key] : WEEKDAY_FORMATTERS[key];
+  const formattedDays = normalized.map((day) => {
+    const offset = WEEKDAY_UTC_DAY_OFFSET[day];
+    if (offset === undefined) return day;
+    try {
+      return fmt.format(new Date(Date.UTC(2026, 0, 4 + offset)));
+    } catch {
+      return day;
+    }
+  });
+
+  const prefix = key === "kn" ? "ಪ್ರತಿ" : "Every";
+  return `${prefix} ${formattedDays.join(", ")}`;
 }
 
 export function getTodayIstIso(): string {

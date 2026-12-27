@@ -1,0 +1,6 @@
+# Regular Programs Display & Detection Settings
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+
+# Minimum number of airings (days_count) required before an auto-detected
+# recurring program is displayed. YAML-configured shows are always shown.
+min_auto_detected_days: 10

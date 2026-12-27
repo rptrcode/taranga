@@ -71,6 +71,7 @@ class OnNowSlotResponse(BaseModel):
     kn: str = ""
     en: str = ""
     rom: str = ""
+    subheading: dict[str, str] = Field(default_factory=dict)
 
 
 class OnNowStationResponse(BaseModel):

@@ -10,11 +10,20 @@
 
 station_id: AIR_Mysuru
 
+# Exclude transcript-fragment titles from automatic regular-program detection.
+exclude_auto_detected_titles:
+  - and
+  - and again
+
 programs:
   - time: ["06:00", "12:30", "18:00", "23:00"]
     title:
       kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
       en: "Schedule"
+  - time: "06:10"
+    title:
+      kn: "ಗೀತಾರಾಧನ"
+      en: "Geetharadhana"
   - time: "06:30"
     title:
       kn: "ಚಿಂತನ"
@@ -24,6 +33,14 @@ programs:
     title:
       kn: "ಮಾತಿನ ಓಡಲು ಮುತ್ತಿನ ಕಡಲು"
       en: "Maatina Odalu Muttina Kadalu"
+  - time: "06:40"
+    title:
+      kn: "ಪದ ಸಂಸ್ಕೃತಿ"
+      en: "Pada Samskruthi"
+  - time: "06:50"
+    title:
+      kn: "ರೈತರಿಗೆ ಸಲಹೆಗಳು"
+      en: "Advice for Farmers"
   - time: ["06:55","18:20"]
     title:
       kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
@@ -62,6 +79,14 @@ programs:
     title:
       kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
       en: "Carnatic Classical Music"
+  - time: "11:00"
+    title:
+      kn: "ನಿಮ್ಮೊಂದಿಗೆ ಮೈಸೂರು ಆಕಾಶವಾಣಿಯಲ್ಲಿ"
+      en: "Nimmondige Mysuru Akashvani"
+  - time: "12:05"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanitha Vihara"
   - time: "12:35"
     title:
       kn: "ಭಕ್ತಿ ಗೀತೆಗಳು"
@@ -82,6 +107,10 @@ programs:
     title:
       kn: "ಶ್ರೋತೃಗಳ ಮೆಚ್ಚಿನ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Listener Request Film Songs"
+  - time: "15:00"
+    title:
+      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Carnatic Classical Music"
   - time: "15:30"
     days: [Saturday]
     title:
@@ -102,6 +131,16 @@ programs:
     title:
       kn: "ನಾಟಕ"
       en: "Drama/Naataka"
+  - time: "16:45"
+    days: [Monday, Wednesday]
+    title:
+      kn: "ಭಾಷಾ ಭಾರತಿ ವಿಶೇಷ ಹಿಂದಿ ಪಾಠ"
+      en: "Bhasha Bharathi Special Hindi Lesson"
+  - time: "17:00"
+    days: [Monday, Tuesday, Thursday]
+    title:
+      kn: "ನಾರಾಯಣ ಆಸ್ಪತ್ರೆ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
+      en: "Narayana Hospital Sponsored Health Program"
   - time: "18:10"
     days: [Friday]
     title:
@@ -116,11 +155,20 @@ programs:
     title:
       kn: "ಕೃಷಿರಂಗ"
       en: "Krishiranga"
+  - time: "19:30"
+    days: [Monday, Thursday, Saturday]
+    title:
+      kn: "ಸೇವಾ ವಾಹಿನಿ"
+      en: "Seva Vahini"
   - time: "19:45"
     days: [Saturday]
     title:
       kn: "ಸಮಾಚಾರ ದರ್ಶನ"
       en: "Samachara Darshana"
+  - time: "20:30"
+    title:
+      kn: "ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Hindi Film Songs"
   - time: "21:15"
     title:
       kn: "ಸ್ಪಾಟ್ಲೈಟ್"
@@ -130,3 +178,7 @@ programs:
     title:
       kn: "ಯುವ ವಾಹಿನಿ"
       en: "Yuva vaahini"
+  - time: "22:30"
+    title:
+      kn: "ಸವಿ ನೆನಪು"
+      en: "Savi Nenapu"

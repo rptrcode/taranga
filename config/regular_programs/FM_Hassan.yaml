@@ -11,6 +11,11 @@
 station_id: FM_Hassan
 
 programs:
+  - time: "06:10"
+    days: [Monday, Thursday, Friday]
+    title:
+      kn: "ಸ್ತುತಿ ಮಲ್ಲಿಕಾ"
+      en: "Stuti Mallika"
   - time: "06:30"
     title:
       kn: "ಚಿಂತನ"
@@ -19,6 +24,11 @@ programs:
     title:
       kn: "ರೈತರಿಗೆ ಸಲಹೆ"
       en: "Advice for Farmers"
+  - time: "08:45"
+    days: [Sunday]
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
   - time: "11:30"
     days: [Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
     title:
@@ -28,6 +38,10 @@ programs:
     title:
       kn: "ವನಿತಾ ವಿಹಾರ"
       en: "Vanita Vihara"
+  - time: "12:35"
+    title:
+      kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
+      en: "Health Program"
   - time: "13:00"
     title:
       kn: "ಪ್ರಗತಿ ಪಥ"
@@ -36,11 +50,29 @@ programs:
     title:
       kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Kannada Film Songs"
+  - time: "15:00"
+    title:
+      kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Mumbai Vividh Bharati Hindi Programs"
   - time: "17:00"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Sunday]
     title:
       kn: "ನಿಮ್ಮ ಸಂದೇಶ ಮೇಲೆ ಸಂಗೀತ"
       en: "Nimma Sandesha Film Songs"
+  - time: "17:30"
+    days: [Saturday]
+    title:
+      kn: "ನಿಮ್ಮ ಸಂದೇಶ"
+      en: "Nimma Sandesha"
+  - time: "18:10"
+    days: [Tuesday, Friday, Saturday]
+    title:
+      kn: "ಸೇವಾ ಮಾಹಿತಿ"
+      en: "Service Information"
+  - time: "18:15"
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
   - time: "21:15"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
     title:

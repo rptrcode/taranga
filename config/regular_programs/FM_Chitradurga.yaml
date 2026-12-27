@@ -23,19 +23,37 @@ programs:
     title:
       kn: "ರೈತರಿಗೆ ಸಲಹೆ"
       en: "Advice for Farmers"
+  - time: "07:30"
+    days: [Tuesday, Friday, Sunday]
+    title:
+      kn: "ಸೇವಾ ಮಾಹಿತಿ"
+      en: "Service Information"
   - time: "07:45"
     title:
       kn: "ಆರೋಗ್ಯ ಸಂಜೀವಿನಿ"
       en: "Arogya Sanjeevini"
+  - time: "07:50"
+    days: [Monday, Tuesday, Friday]
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
   - time: "11:00"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
     title:
       kn: "ಜನಪದ ಗೀತೆಗಳು"
       en: "Folk Songs"
+  - time: "11:30"
+    title:
+      kn: "ಮಾಹಿತಿ ಕಣಜ"
+      en: "Mahiti Kanaja"
   - time: "12:05"
     title:
       kn: "ವನಿತಾ ವಿಹಾರ"
       en: "Vanita Vihara"
+  - time: "12:35"
+    title:
+      kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
+      en: "Health Program"
   - time: "13:00"
     title:
       kn: "ಪ್ರಗತಿ ಪಥ"
@@ -48,3 +66,11 @@ programs:
     title:
       kn: "ಸುದ್ದಿ ಮಾರ್ದನಿ ಸ್ಥಳೀಯ ಸುದ್ದಿಗಳು"
       en: "Local News"
+  - time: "18:15"
+    title:
+      kn: "ಜನಪದ ಸಂಗೀತ"
+      en: "Folk Music"
+  - time: "20:45"
+    title:
+      kn: "ವಚನಗಳು"
+      en: "Vachanas"

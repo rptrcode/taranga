@@ -23,6 +23,10 @@ programs:
     title:
       kn: "ಕೆಎಂಸಿ ರೇಡಿಯೋ ಡಾಕ್ಟರ್"
       en: "KMC Radio Doctor"
+  - time: "06:50"
+    title:
+      kn: "ರೈತರಿಗೆ ಸಲಹೆ"
+      en: "Advice for Farmers"
   - time: "06:55"
     title:
       kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
@@ -43,6 +47,10 @@ programs:
     title:
       kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
       en: "Carnatic Classical Music"
+  - time: "12:05"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
   - time: "12:35"
     title:
       kn: "ಆರೋಗ್ಯ ಸಂಚಿಕೆ"
@@ -63,3 +71,18 @@ programs:
     title:
       kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Kannada Film Songs"
+  - time: "18:00"
+    days: [Thursday]
+    title:
+      kn: "ತುಳು ಸುದ್ದಿ ಸಾರಾಂಶ"
+      en: "Tulu News Summary"
+  - time: "21:15"
+    days: [Monday, Friday, Saturday]
+    title:
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Spotlight"
+  - time: "22:30"
+    days: [Monday, Thursday, Friday]
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"

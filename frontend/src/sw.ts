@@ -7,9 +7,6 @@ declare const self: ServiceWorkerGlobalScope & {
 
 const RUNTIME_CACHE = "taranga-runtime-v1";
 
-precacheAndRoute(self.__WB_MANIFEST || []);
-cleanupOutdatedCaches();
-
 self.addEventListener("install", () => {
   void self.skipWaiting();
 });
@@ -18,6 +15,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Register network-first navigation/assets handler BEFORE precacheAndRoute so fresh builds
+// load immediately on reload while keeping Workbox precache as offline fallback.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -71,3 +70,6 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+precacheAndRoute(self.__WB_MANIFEST || []);
+cleanupOutdatedCaches();

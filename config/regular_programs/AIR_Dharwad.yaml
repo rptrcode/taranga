@@ -53,6 +53,15 @@ programs:
     title:
       kn: "ಆಯುಷ್ವಾಣಿ"
       en: "Ayushvani"
+  - time: "09:00"
+    title:
+      kn: "ಮಧುಮೇಹಿ ಪಾದ ನಿರ್ಲಕ್ಷ್ಯ ಬೇಡ"
+      en: "Madhumehi Paada Nirlakshya Beda"
+  - time: "09:15"
+    days: [Monday, Friday, Saturday]
+    title:
+      kn: "ಅರ್ಪಣ ಭಕ್ತಿ ಗೀತೆಗಳು"
+      en: "Arpana Devotional Songs"
   - time: "09:30"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
     title:

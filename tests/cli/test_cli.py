@@ -34,7 +34,8 @@ class TestTarangaCliFrontend(unittest.TestCase):
                     "days": {
                         "2026-04-10": {
                             "slots": [
-                                {"time": "06:30", "program": {"kn": "ಚಿಂತನ", "en": "Chintana"}},
+                                {"time": "06:30", "program": {"kn": "ಚಿಂತನ", "en": "Chintana"},
+                                 "subheading": {"kn": "ಇಂದಿನ ಚಿಂತನೆ", "en": "Thought for Today"}},
                             ]
                         }
                     }
@@ -217,6 +218,10 @@ class TestTarangaCliFrontend(unittest.TestCase):
         self.assertEqual(reg_list.exit_code, 0, reg_list.output)
         self.assertIn("programs", json.loads(reg_list.output))
 
+        reg_text = self._invoke("regular-programs", "list", "--station", "mysuru")
+        self.assertEqual(reg_text.exit_code, 0, reg_text.output)
+        self.assertIn("Daily", reg_text.output)
+
         # Sync Jobs CLI commands (status, schedules create/list/delete)
         sync_status = self._invoke("--json", "sync-jobs", "status")
         self.assertEqual(sync_status.exit_code, 0, sync_status.output)
@@ -323,6 +328,11 @@ class TestTarangaCliFrontend(unittest.TestCase):
         self.assertEqual(payload["stations"][0]["station_id"], "mysuru")
         self.assertEqual(payload["stations"][0]["current"]["time"], "06:30")
         self.assertEqual(payload["stations"][0]["current"]["kn"], "ಚಿಂತನ")
+        self.assertEqual(payload["stations"][0]["current"]["subheading"]["en"], "Thought for Today")
+
+        text = self._invoke("schedules", "on-now", "--date", "2026-04-10", "--time", "06:45")
+        self.assertEqual(text.exit_code, 0, text.output)
+        self.assertIn("ಚಿಂತನ — ಇಂದಿನ ಚಿಂತನೆ", text.output)
 
 
 if __name__ == "__main__":

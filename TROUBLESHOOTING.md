@@ -2,6 +2,38 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Kannada UI Displays English Fallback Labels (e.g., `"44 episodes"` Instead of `"44 ಕಂತುಗಳು"`)
+
+- **Symptoms:** Even when the Web UI is in Kannada mode, chrome labels such as `episodes`, `Regular Programs`, `Search`, and `Favorites` render in English.
+- **Root Cause:** `GET /api/program-catalog` returns `ui_strings` keyed by language (`{ kn: { episodes_label: "ಕಂತುಗಳು" }, en: { episodes_label: "Episodes" } }`), whereas `translateUi()` in `frontend/src/core/uiHelpers.ts` only looked up `uiStrings[key][lang]` and fell back to the hardcoded English fallback string.
+- **Fix ([`frontend/src/core/uiHelpers.ts`](frontend/src/core/uiHelpers.ts), [`frontend/src/core/types.ts`](frontend/src/core/types.ts), [`frontend/src/modules/schedules/schedulesStore.ts`](frontend/src/modules/schedules/schedulesStore.ts)):** Updated `translateUi()` to resolve language-keyed `{ kn: { key }, en: { key } }` buckets first while keeping fallback support for key-first `{ key: { kn, en } }` objects.
+- **Prevention / Verification:** Run `npm --prefix frontend test -- --run` and `npm --prefix frontend run build`, then switch to Kannada in the Web UI and confirm localized labels from `config/ui_strings.yaml` (`ಕಂತುಗಳು`, `ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು`, `ಪ್ರತಿದಿನ`) render properly.
+
+## Regular Program Cards Missing Days / Weekdays in the Program List
+
+- **Symptoms:** Opening **Regular Programs** for a station (e.g., `Regular Programs · ಮೈಸೂರು`) shows program times and episode counts without displaying days/weekdays (or shows stale pre-update cards in an installed PWA).
+- **Root Cause:**
+  1. `RegularProgramsService` previously returned `weekdays: []` for both YAML daily shows and auto-detected recurring clusters, so only the small subset of YAML weekly shows displayed a weekday label (12 of 144 in `AIR_Mysuru`).
+  2. `RegularProgramsPanel.tsx` omitted a `Daily` / `ಪ್ರತಿದಿನ` label for daily YAML shows and formatted weekdays in English only, while `app/cli/modules/regular_programs/view.py` and `RegularProgramItemResponse` omitted `weekdays`.
+  3. `frontend/src/sw.ts` called `precacheAndRoute()` before registering the custom network-first `fetch` listener, allowing stale precached `index.html` shells to persist across frontend rebuilds.
+- **Fix ([`app/modules/regular_programs/service.py`](app/modules/regular_programs/service.py), [`app/modules/regular_programs/schemas.py`](app/modules/regular_programs/schemas.py), [`app/cli/modules/regular_programs/view.py`](app/cli/modules/regular_programs/view.py), [`frontend/src/core/dateFormat.ts`](frontend/src/core/dateFormat.ts), [`frontend/src/modules/regular_programs/RegularProgramsPanel.tsx`](frontend/src/modules/regular_programs/RegularProgramsPanel.tsx), [`frontend/src/sw.ts`](frontend/src/sw.ts), [`config/ui_strings.yaml`](config/ui_strings.yaml)):**
+  - Derived canonical Monday–Sunday observed `weekdays` for auto-detected clusters from their airing dates and exposed `weekdays`, `recorded_dates`, and `recorded_days_count` on `RegularProgramItemResponse`.
+  - Added localized `formatWeekdaySchedule()` showing `Daily` / `ಪ್ರತಿದಿನ` for daily YAML shows (or 7-day schedules) and localized weekdays for weekly/multi-day shows in both Web UI and CLI.
+  - Registered the network-first navigation/assets `fetch` handler before `precacheAndRoute()` in `frontend/src/sw.ts`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/regular_programs/test_service.py tests/cli/test_cli.py`, `npm --prefix frontend test`, and `npm --prefix frontend run build`, restart `taranga.service`, and confirm `GET /api/regular-programs?station_id=AIR_Mysuru` and the Web UI show `Daily` and weekday schedules across all recurring programs.
+
+## Regular Programs Includes Entries Named “and” or “and again”
+
+- **Cause:** Automatic regular-program detection can group short transcript fragments such as “and” and “and again” as recurring shows.
+- **Fix:** Station owners configure `exclude_auto_detected_titles` in `config/regular_programs/<station_id>.yaml`. The regular-program service applies those exclusions only to auto-detected groups. Scheduled YAML programs and their episode data are unaffected.
+- **Verification:** Run `.venv/bin/pytest -q tests/modules/regular_programs/test_service.py` and inspect `GET /api/regular-programs?station_id=AIR_Mysuru` for connector-only groups.
+
+## What's On Now Across Stations Shows Times Without Program Titles
+
+- **Cause:** The React cards looked for nested title fields, but the On Now response carries flat `kn`, `en`, and `rom` titles. The response also lacked a dedicated subheading field.
+- **Fix:** The cards read the localized API titles directly. The schedules service exposes subheadings for both current and upcoming slots, including detail stored after a newline in schedule titles. The CLI displays the same data.
+- **Verification:** Run `npm --prefix frontend test` and `.venv/bin/pytest -q tests/modules/schedules/test_service.py tests/cli/test_cli.py`. For a live check, open **On Now** during a scheduled program with a subheading and compare the card with the station schedule.
+
 ## FastAPI TestClient Hangs on the First Request in a Restricted Sandbox
 
 - **Symptoms:** `.venv/bin/pytest -vv` stops at the first CLI integration test. A request to a minimal FastAPI app through `TestClient` also hangs.

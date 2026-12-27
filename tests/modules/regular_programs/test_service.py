@@ -25,11 +25,23 @@ class FakeScheduleProvider:
 
 
 class FakeCatalogProvider:
-    def __init__(self, slots: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]]) -> None:
+    def __init__(
+        self,
+        slots: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+        *,
+        min_auto_detected_days: int = 1,
+    ) -> None:
         self.slots = slots
+        self.min_auto_detected_days = min_auto_detected_days
 
     def load_station_slots(self) -> dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
         return self.slots
+
+    def load_excluded_auto_detected_titles(self) -> dict[str, tuple[str, ...]]:
+        return {"AIR_Mysuru": ("and", "and again")}
+
+    def load_min_auto_detected_days(self) -> int:
+        return self.min_auto_detected_days
 
 
 def _make_sample_corpus() -> RegularScheduleCorpus:
@@ -201,8 +213,11 @@ class TestRegularProgramsService(unittest.TestCase):
         # Multi-weekday Umang collapses into a single card at 15:30
         self.assertEqual(by_time["15:30"]["dates"], ["2026-04-10"])
         self.assertEqual(by_time["15:30"]["tags"], ["ಉಮಂಗ್"])
-        # Unmatched raw cluster at 09:00 stays visible as read-only
+        self.assertEqual(by_time["15:30"]["weekdays"], ["Friday", "Sunday"])
+        self.assertEqual(by_time["06:30"]["weekdays"], [])
+        # Unmatched raw cluster at 09:00 stays visible as read-only with observed weekdays
         self.assertFalse(by_time["09:00"]["yaml_configured"])
+        self.assertEqual(by_time["09:00"]["weekdays"], ["Friday"])
         self.assertEqual(by_time["09:00"]["tags"], [])
 
     def test_yaml_provider_parses_default_explicit_empty_tags_and_time_lists(self) -> None:
@@ -242,6 +257,35 @@ class TestRegularProgramsService(unittest.TestCase):
             self.assertEqual(by_time["17:02"]["tags"], ("ಹೊನ್ನ ತೇರು",))
             self.assertEqual(by_time["07:15"]["tags"], ("Morning", "Bhakti"))
             self.assertEqual(by_time["06:00"]["tags"], ())
+
+    def test_connector_only_auto_detected_programs_are_filtered(self) -> None:
+        corpus = _make_sample_corpus()
+        corpus.regular_programs["AIR_Mysuru"] = [
+            {
+                "time": "06:35",
+                "program": {"kn": "ಹಾಗೂ", "en": "and", "rom": "hagoo"},
+                "dates": ["2026-04-10", "2026-04-11"],
+                "days_count": 2,
+            },
+            {
+                "time": "08:30",
+                "program": {"kn": "ಹಾಗೂ", "en": "and again", "rom": "hagoo"},
+                "dates": ["2026-04-10", "2026-04-11"],
+                "days_count": 2,
+            },
+            {
+                "time": "06:10",
+                "program": {"kn": "ಗೀತಾರಾಧನ", "en": "Geetharadhana", "rom": ""},
+                "dates": ["2026-04-10"],
+                "days_count": 1,
+            },
+        ]
+        svc = RegularProgramsService(FakeScheduleProvider(corpus), self.catalog)
+        programs = svc.list_regular_programs(station_id="AIR_Mysuru")["programs"]
+        titles = [item["program"].get("en") for item in programs]
+        self.assertNotIn("and", titles)
+        self.assertNotIn("and again", titles)
+        self.assertIn("Geetharadhana", titles)
 
     def test_recorded_dates_only_counts_slots_with_archive_files(self) -> None:
         corpus = _make_sample_corpus()
@@ -382,6 +426,52 @@ class TestRegularProgramsService(unittest.TestCase):
 
         blank_items = [p for p in listed["programs"] if p["time"] == "08:00"]
         self.assertEqual(blank_items, [])
+
+    def test_auto_detected_programs_below_min_days_threshold_are_hidden_while_yaml_shows_remain(self) -> None:
+        corpus = _make_sample_corpus()
+        ten_dates = [f"2026-04-{day:02d}" for day in range(1, 11)]
+        nine_dates = [f"2026-04-{day:02d}" for day in range(1, 10)]
+        corpus = RegularScheduleCorpus(
+            slots_by_key=corpus.slots_by_key,
+            regular_programs={
+                "AIR_Mysuru": [
+                    {
+                        "time": "09:00",
+                        "program": {"kn": "ಸಣ್ಣ ಸರಣಿ", "en": "Short Series", "rom": ""},
+                        "dates": nine_dates,
+                        "days_count": 9,
+                    },
+                    {
+                        "time": "10:00",
+                        "program": {"kn": "ದೀರ್ಘ ಸರಣಿ", "en": "Long Series", "rom": ""},
+                        "dates": ten_dates,
+                        "days_count": 10,
+                    },
+                ]
+            },
+        )
+        strict_catalog = FakeCatalogProvider(self.catalog.slots, min_auto_detected_days=10)
+        svc = RegularProgramsService(FakeScheduleProvider(corpus), strict_catalog)
+        listed = svc.list_regular_programs(station_id="AIR_Mysuru")
+        by_time = {item["time"]: item for item in listed["programs"]}
+
+        # Auto-detected < 10 is hidden; >= 10 is shown
+        self.assertNotIn("09:00", by_time)
+        self.assertIn("10:00", by_time)
+        self.assertEqual(by_time["10:00"]["days_count"], 10)
+        # YAML-configured shows with < 10 airings remain visible
+        self.assertIn("06:30", by_time)
+        self.assertIn("15:30", by_time)
+
+    def test_yaml_provider_reads_min_auto_detected_days_from_config_yaml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_path = root / "regular_programs.yaml"
+            provider = YamlRegularCatalogProvider(root / "stations.yaml", root / "regular_programs", cfg_path)
+            self.assertEqual(provider.load_min_auto_detected_days(), 10)
+
+            cfg_path.write_text("min_auto_detected_days: 12\n", encoding="utf-8")
+            self.assertEqual(provider.load_min_auto_detected_days(), 12)
 
 
 if __name__ == "__main__":

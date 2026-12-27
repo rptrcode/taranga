@@ -30,7 +30,7 @@
 | Localization & i18n | Medium | High | Done | #15 Full Settings & Controls Localization | Live `config/ui_strings.yaml` exposed on `/api/program-catalog` and applied via `applyUiStrings()`. Shared Settings editing requires admin access, with overrides in `web/state/user_settings.json` by default. |
 | Player & Carousel | Medium | High | Done | #16 Integrated Carousel-Only Player & Unified SVG Icons | Removed bottom player bar; unified inline card player across Schedule & Favorites with animated equalizer icons. |
 | Player & Carousel | Medium | Medium | Done | #17 Additional Carousel Themes & Theme-Colored Live Icon | Added `vivid`, `aurora`, and `pastel` themes (8 total) and theme-inherited Live wave colors. |
-| Regular Programs | Medium | Medium | Done | #18 Interactive Regular Program Episodes View | Clicking a Regular Program card opens its dated episodes list with click-to-play support. |
+| Regular Programs | Medium | Medium | Done | #18 Interactive Regular Program Episodes View with configured recurring weekdays | Clicking a Regular Program card opens its dated episodes list with click-to-play support. |
 | PWA & Mobile Polish | Medium | High | Done | #19 PWA App Optimizations | Versioned `static/sw.js` shell caching, `#offline-banner`, and `#pwa-install-btn`. |
 | Telegram & Ops | Medium | Medium | Done | #20 5-Minute Active-User Listening Updates | `app/modules/telegram/` reporter with idle suppression, deduplication, `config/telegram.yaml`, and CLI commands. |
 | PWA & Mobile Polish | Difficult | High | Done | #21 Background PWA Playback — Android Chrome | Persistent `<audio>` elements, Media Session artwork/actions, `playerResilience.js` HLS/archive recovery, Range-safe SW. |
@@ -47,7 +47,7 @@
 | Player & Carousel | Easy | Medium | Done | #31 Continuous Catch-Up Auto-Play | Auto-advances to next chronological recorded slot (including next day) when a slot queue finishes. |
 | Discovery & Sharing | Easy | Low | Done | #32 Desktop Keyboard Shortcuts | `static/js/core/keyboardShortcuts.js` with input/dialog guards and `#shortcuts-dialog` help modal. |
 | Discovery & Sharing | Medium | High | Done | #33 Cross-Date / Cross-Station Full-Text Search | `GET /api/schedules/search` and CLI `schedules search` across Kannada, English, romanized titles, and tags. |
-| Discovery & Sharing | Medium | High | Done | #34 Multi-Station "What's On Now" Live Overview Grid | `GET /api/schedules/on-now`, `#on-now-panel` with 60s refresh & one-tap Live stream, and CLI `schedules on-now`. |
+| Discovery & Sharing | Medium | High | Done | #34 Multi-Station "What's On Now" Live Overview Grid | `GET /api/schedules/on-now`, The Web panel shows localized current and upcoming titles and subheadings, with 60s refresh and one-tap Live streaming. CLI `schedules on-now` includes titles and subheadings in text and JSON. |
 | PWA & Mobile Polish | Difficult | Medium | Planned | #35 Offline Episode Pinning / Downloads in PWA | Pin/cache specific recorded episodes via Cache Storage / IndexedDB with storage-quota indicators and one-tap removal. |
 | Reminders & Calendar | Medium–Difficult | High | Done | #36 Program Reminders & Calendar Export | SQLite `program_reminders`, `config/reminders.yaml`, RFC 5545 live `/feeds/reminders.ics` + single `.ics` + Google Calendar quick-add, card bell UI, and CLI `reminders`. |
 | Audio Polish | Medium | Medium | Planned | #37 Volume Leveling / Loudness Normalization | Consistent loudness across stations/recordings via Web Audio dynamics compression and/or EBU R128 pipeline normalization. |

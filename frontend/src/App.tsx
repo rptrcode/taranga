@@ -646,7 +646,6 @@ export const App: React.FC = () => {
         open={cityPickerOpen}
         onClose={() => setCityPickerOpen(false)}
         onSelectStation={(stId) => {
-          setCanvasMode("schedule");
           void selectStation(stId);
         }}
       />

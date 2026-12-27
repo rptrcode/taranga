@@ -12,6 +12,8 @@ kn:
   today: ಇಂದು
   select_time: ಸಮಯ ಆಯ್ಕೆಮಾಡಿ
   all_times: ಎಲ್ಲಾ ಸಮಯ
+  all_label: ಎಲ್ಲಾ
+  filters_label: ಫಿಲ್ಟರ್
   time_morning: ಬೆಳಿಗ್ಗೆ
   time_afternoon: ಮಧ್ಯಾಹ್ನ
   time_evening: ಸಂಜೆ
@@ -26,6 +28,12 @@ kn:
   regular_programs: ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು
   tags: ಟ್ಯಾಗ್‌ಗಳು
   topic_tags: ವಿಷಯ ಟ್ಯಾಗ್‌ಗಳು
+  by_topic: ವಿಷಯವಾರು
+  all_topics: ಎಲ್ಲಾ ವಿಷಯಗಳು
+  filter_tags_placeholder: ಟ್ಯಾಗ್ ಹುಡುಕಿ…
+  show_all_tags: ಎಲ್ಲಾ ಟ್ಯಾಗ್‌ಗಳು
+  show_fewer: ಕಡಿಮೆ ತೋರಿಸಿ
+  show_more: ಇನ್ನಷ್ಟು ತೋರಿಸಿ
   live: ನೇರ
   close: ಮುಚ್ಚಿ
   cancel: ರದ್ದು
@@ -63,6 +71,10 @@ kn:
   style_minimal: ಸರಳ
   back_to_regulars: ← ಎಲ್ಲಾ ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು
   episodes_label: ಕಂತುಗಳು
+  daily_label: ಪ್ರತಿದಿನ
+  weekly_label: ಸಾಪ್ತಾಹಿಕ
+  play_latest: ಇತ್ತೀಚಿನದು ಪ್ಲೇ
+  filter_regulars_placeholder: ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮ ಹುಡುಕಿ…
   no_episodes: ಈ ಕಾರ್ಯಕ್ರಮದ ಕಂತುಗಳು ಲಭ್ಯವಿಲ್ಲ.
   no_recording_present: ರೆಕಾರ್ಡಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ
   live_no_schedule: ಈ ಸಮಯದಲ್ಲಿ ಕಾರ್ಯಕ್ರಮ ಪಟ್ಟಿ ಲಭ್ಯವಿಲ್ಲ
@@ -125,6 +137,8 @@ en:
   today: Today
   select_time: Select Time
   all_times: All times
+  all_label: All
+  filters_label: Filters
   time_morning: Morning
   time_afternoon: Afternoon
   time_evening: Evening
@@ -139,6 +153,12 @@ en:
   regular_programs: Regular Programs
   tags: Tags
   topic_tags: Topic Tags
+  by_topic: By topic
+  all_topics: All topics
+  filter_tags_placeholder: Search tags…
+  show_all_tags: All tags
+  show_fewer: Show fewer
+  show_more: Show more
   live: Live
   close: Close
   cancel: Cancel
@@ -176,6 +196,10 @@ en:
   style_minimal: Minimal
   back_to_regulars: ← All Regular Programs
   episodes_label: Episodes
+  daily_label: Daily
+  weekly_label: Weekly
+  play_latest: Play latest
+  filter_regulars_placeholder: Filter regular programs…
   no_episodes: No airings found for this show.
   no_recording_present: No recording present
   live_no_schedule: No schedule available at this point

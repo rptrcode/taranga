@@ -27,5 +27,12 @@ def render_regular_programs(data: dict[str, Any], *, as_json: bool) -> None:
             title = prog.get("kn") or prog.get("en") or prog.get("rom") or "(untitled)"
             tags = ", ".join(item.get("tags") or [])
             tags_part = f" | tags: {tags}" if tags else ""
+            weekdays = item.get("weekdays") or []
+            if len(weekdays) == 7 or (item.get("yaml_configured") and not weekdays):
+                days_part = " | Daily"
+            elif weekdays:
+                days_part = f" | {', '.join(weekdays)}"
+            else:
+                days_part = ""
             days_count = item.get("days_count", 0)
-            click.echo(f"  - {item.get('station_id')} | {title} ({days_count} airings){tags_part}")
+            click.echo(f"  - {item.get('station_id')} | {title} ({days_count} airings){days_part}{tags_part}")

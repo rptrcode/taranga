@@ -87,6 +87,23 @@ def _slot_to_on_now_dict(slot: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _summarize_on_now_slot(slot: dict[str, Any]) -> dict[str, Any]:
+    """Preserve localized titles and details from normalized schedule slots."""
+    summary = _slot_to_on_now_dict(slot)
+    heading = slot.get("heading")
+    subheading = slot.get("subheading")
+    details: dict[str, str] = {}
+    for language in ("kn", "en", "rom"):
+        title, _, inline_detail = summary[language].partition("\n")
+        explicit_title = heading.get(language) if isinstance(heading, dict) else None
+        explicit_detail = subheading.get(language) if isinstance(subheading, dict) else None
+        summary[language] = str(explicit_title or "").strip() or title.strip()
+        detail = str(explicit_detail or "").strip() or inline_detail.strip()
+        if detail:
+            details[language] = detail
+    return {**summary, "subheading": details}
+
+
 class SchedulesService:
     """Coordinates read-only schedule catalog, schedule JSON, and bulletin transcript operations."""
 
@@ -272,8 +289,8 @@ class SchedulesService:
             icon_svg = str(st.get("icon_svg") or "")
             has_live = bool(st.get("live_stream_url"))
 
-            current_slot: dict[str, str] | None = None
-            next_slot: dict[str, str] | None = None
+            current_slot: dict[str, Any] | None = None
+            next_slot: dict[str, Any] | None = None
 
             try:
                 payload = self.load_normalized_schedule_json(f"{st_id}.json")
@@ -291,9 +308,9 @@ class SchedulesService:
 
                 for mins, slot in timed_slots:
                     if mins <= now_mins:
-                        current_slot = _slot_to_on_now_dict(slot)
+                        current_slot = _summarize_on_now_slot(slot)
                     elif next_slot is None:
-                        next_slot = _slot_to_on_now_dict(slot)
+                        next_slot = _summarize_on_now_slot(slot)
                         break
 
             stations_out.append(

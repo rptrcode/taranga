@@ -19,3 +19,9 @@ class RegularCatalogProviderProtocol(Protocol):
 
     def load_station_slots(self) -> dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
         ...
+
+    def load_excluded_auto_detected_titles(self) -> dict[str, tuple[str, ...]]:
+        ...
+
+    def load_min_auto_detected_days(self) -> int:
+        ...

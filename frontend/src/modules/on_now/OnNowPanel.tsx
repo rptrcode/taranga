@@ -54,15 +54,17 @@ export const OnNowPanel: React.FC = () => {
           };
           const label = pickStrictStationLabel(stMeta, lang);
           const curTitle = entry.current
-            ? pickStrictLocalizedText(entry.current.heading || entry.current.program, lang) || entry.current.time
+            ? pickStrictLocalizedText(entry.current, lang) || entry.current.time
             : "—";
           const nextTitle = entry.next
-            ? pickStrictLocalizedText(entry.next.heading || entry.next.program, lang) || entry.next.time
+            ? pickStrictLocalizedText(entry.next, lang) || entry.next.time
             : "";
+          const currentDetail = pickStrictLocalizedText(entry.current?.subheading, lang);
+          const nextDetail = pickStrictLocalizedText(entry.next?.subheading, lang);
           const isLiveHere = playerMode === "live" && playerStationId === entry.station_id && playerPlaying;
           const topic = entry.current
             ? resolveCarouselTopic(
-                { heading: curTitle, program: entry.current.program, tags: entry.current.tags },
+                { heading: curTitle, program: entry.current, subheading: currentDetail },
                 carouselTopics,
                 lang,
               )
@@ -105,13 +107,19 @@ export const OnNowPanel: React.FC = () => {
 
               <div className="on-now-current">
                 {entry.current?.time && <span className="slot-time-badge">{entry.current.time}</span>}
-                <span className="on-now-current-title">{curTitle}</span>
+                <div className="on-now-program">
+                  <span className="on-now-current-title">{curTitle}</span>
+                  {currentDetail && <span>{currentDetail}</span>}
+                </div>
               </div>
 
               {nextTitle && (
                 <div className="on-now-next">
                   <span className="on-now-next-label">Next {entry.next?.time || ""}</span>
-                  <span>{nextTitle}</span>
+                  <div className="on-now-program">
+                    <span>{nextTitle}</span>
+                    {nextDetail && <span>{nextDetail}</span>}
+                  </div>
                 </div>
               )}
             </article>

@@ -95,6 +95,14 @@ def render_deep_link(data: dict[str, Any], *, as_json: bool = False) -> None:
         click.echo(summary)
 
 
+def _on_now_program_text(slot: dict[str, Any], fallback: str = "") -> str:
+    details = slot.get("subheading") or {}
+    for language in ("kn", "en", "rom"):
+        if title := slot.get(language):
+            return " — ".join(filter(None, (title, details.get(language))))
+    return fallback
+
+
 def render_on_now(data: dict[str, Any], *, as_json: bool = False) -> None:
     if as_json:
         render_json(data)
@@ -104,11 +112,11 @@ def render_on_now(data: dict[str, Any], *, as_json: bool = False) -> None:
         cur = st.get("current") or {}
         nxt = st.get("next") or {}
         live_tag = " [LIVE]" if st.get("has_live_stream") else ""
-        cur_title = cur.get("kn") or cur.get("en") or "(no schedule)"
+        cur_title = _on_now_program_text(cur, "(no schedule)")
         cur_time = cur.get("time") or "--:--"
         nxt_part = ""
         if nxt:
-            nxt_title = nxt.get("kn") or nxt.get("en") or ""
+            nxt_title = _on_now_program_text(nxt)
             nxt_part = f"  | Next {nxt.get('time', '')}: {nxt_title}"
         click.echo(f"  {st.get('station_id', ''):<16}{live_tag:<7}  {cur_time}  {cur_title}{nxt_part}")
 

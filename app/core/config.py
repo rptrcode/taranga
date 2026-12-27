@@ -37,6 +37,7 @@ class AppConfig:
     oci_config_path: Path = Path("config/oci.yaml")
     reminders_config_path: Path = Path("config/reminders.yaml")
     transcript_search_config_path: Path = Path("config/transcript_search.yaml")
+    regular_programs_config_path: Path = Path("config/regular_programs.yaml")
     regular_programs_dir: Path = Path("config/regular_programs")
     state_dir: Path = Path("web/state")
     host: str = DEFAULT_HOST
@@ -65,6 +66,7 @@ class AppConfig:
         oci_config_path: Path | None = None,
         reminders_config_path: Path | None = None,
         transcript_search_config_path: Path | None = None,
+        regular_programs_config_path: Path | None = None,
         regular_programs_dir: Path | None = None,
         host: str | None = None,
         port: int | None = None,
@@ -168,6 +170,11 @@ class AppConfig:
             "TARANGA_TRANSCRIPT_SEARCH_CONFIG_PATH",
             config_dir / "transcript_search.yaml",
         )
+        resolved_regular_programs_cfg = _resolve_path(
+            regular_programs_config_path,
+            "TARANGA_REGULAR_PROGRAMS_CONFIG_PATH",
+            config_dir / "regular_programs.yaml",
+        )
         resolved_regular_programs_dir = _resolve_path(
             regular_programs_dir,
             "TARANGA_REGULAR_PROGRAMS_DIR",
@@ -200,6 +207,7 @@ class AppConfig:
             oci_config_path=resolved_oci_cfg,
             reminders_config_path=resolved_reminders_cfg,
             transcript_search_config_path=resolved_transcript_search_cfg,
+            regular_programs_config_path=resolved_regular_programs_cfg,
             regular_programs_dir=resolved_regular_programs_dir,
             state_dir=resolved_state_dir,
             host=resolved_host,

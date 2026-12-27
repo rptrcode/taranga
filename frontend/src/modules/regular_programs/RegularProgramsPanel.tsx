@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { formatShortDate } from "../../core/dateFormat";
-import { ChevronDownIcon, StarIcon } from "../../core/Icons";
+import React, { useEffect, useMemo, useState } from "react";
+import { formatShortDate, formatWeekdaySchedule } from "../../core/dateFormat";
+import { ChevronDownIcon, PauseIcon, PlayIcon, StarIcon } from "../../core/Icons";
 import { pickStrictLocalizedText } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
+import { buildTopicBuckets } from "../../core/TopicFilterBar";
+import { InlinePicker, TopicTreeBranch } from "../../core/TopicTree";
 import type { RegularProgramEpisode, RegularProgramGroup, StationScheduleData } from "../../core/types";
 import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { useFavoritesStore } from "../favorites/favoritesStore";
@@ -12,6 +14,34 @@ import { usePlayerStore } from "../player/playerStore";
 import { extractArchiveFiles, extractSlotsForDate, useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
 import { useRegularProgramsStore } from "./regularProgramsStore";
+
+type FrequencyFilter = "all" | "daily" | "weekly";
+type PeriodFilter = "all" | "morning" | "afternoon" | "evening" | "night";
+
+const WEEKDAY_STRIP: ReadonlyArray<{ key: string; en: string; kn: string }> = [
+  { key: "Monday", en: "M", kn: "ಸೋ" },
+  { key: "Tuesday", en: "T", kn: "ಮಂ" },
+  { key: "Wednesday", en: "W", kn: "ಬು" },
+  { key: "Thursday", en: "T", kn: "ಗು" },
+  { key: "Friday", en: "F", kn: "ಶು" },
+  { key: "Saturday", en: "S", kn: "ಶ" },
+  { key: "Sunday", en: "S", kn: "ಭಾ" },
+];
+
+function isDailyGroup(grp: RegularProgramGroup): boolean {
+  const wd = grp.weekdays || [];
+  return wd.length === 7 || (Boolean(grp.yaml_configured) && wd.length === 0);
+}
+
+function getSlotPeriod(slotTime: string): PeriodFilter {
+  const match = String(slotTime || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return "all";
+  const hour = Number(match[1]);
+  if (hour >= 5 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 17) return "afternoon";
+  if (hour >= 17 && hour < 21) return "evening";
+  return "night";
+}
 
 interface ResolvedEpisode {
   date: string;
@@ -109,36 +139,273 @@ export const RegularProgramsPanel: React.FC = () => {
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showAllMap, setShowAllMap] = useState<Record<string, boolean>>({});
+  const [freqFilter, setFreqFilter] = useState<FrequencyFilter>("all");
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [groupByTopic, setGroupByTopic] = useState(false);
+  const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   useEffect(() => {
     setOpenKey(null);
+    setFreqFilter("all");
+    setPeriodFilter("all");
+    setSearchQuery("");
+    setSelectedTopicId("");
+    setExpandedTopics({});
     if (activeStationId) {
       void load(activeStationId);
     }
   }, [activeStationId, load]);
 
-  const stationGroups = activeStationId
-    ? groups.filter((g) => !g.station_id || g.station_id === activeStationId)
-    : groups;
+  const stationGroups = useMemo(
+    () => (activeStationId ? groups.filter((g) => !g.station_id || g.station_id === activeStationId) : groups),
+    [activeStationId, groups],
+  );
   const stationLabel = activeStationId ? getStationLabel(activeStationId, lang) : "";
+
+  const counts = useMemo(() => {
+    let daily = 0;
+    let weekly = 0;
+    for (const grp of stationGroups) {
+      if (isDailyGroup(grp)) daily += 1;
+      else weekly += 1;
+    }
+    return { all: stationGroups.length, daily, weekly };
+  }, [stationGroups]);
+
+  const baseFilteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return stationGroups.filter((grp) => {
+      const daily = isDailyGroup(grp);
+      if (freqFilter === "daily" && !daily) return false;
+      if (freqFilter === "weekly" && daily) return false;
+      const slotTime = grp.time || grp.slot_time || "";
+      if (periodFilter !== "all" && getSlotPeriod(slotTime) !== periodFilter) return false;
+      if (q) {
+        const progObj = typeof grp.program === "object" && grp.program ? grp.program : null;
+        const titleObj = typeof grp.title === "object" && grp.title ? grp.title : null;
+        const topic = resolveCarouselTopic(
+          { heading: progObj?.kn || progObj?.en || "", program: grp.program, tags: grp.tags },
+          carouselTopics,
+          lang,
+        );
+        const haystack = [
+          slotTime,
+          progObj?.kn,
+          progObj?.en,
+          progObj?.rom,
+          titleObj?.kn,
+          titleObj?.en,
+          grp.title_kn,
+          grp.title_en,
+          topic?.displayLabel,
+          ...(grp.tags || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [stationGroups, freqFilter, periodFilter, searchQuery, carouselTopics, lang]);
+
+  const resolveGroupTopic = (grp: RegularProgramGroup) => {
+    const slotTime = grp.time || grp.slot_time || "";
+    const title =
+      pickStrictLocalizedText(grp.program || grp.title, lang) ||
+      (lang === "kn" ? grp.title_kn || grp.title_en : grp.title_en || grp.title_kn) ||
+      slotTime;
+    return resolveCarouselTopic(
+      { heading: title, program: grp.program, tags: grp.tags },
+      carouselTopics,
+      lang,
+    );
+  };
+
+  const topicBuckets = useMemo(
+    () => buildTopicBuckets(baseFilteredGroups, resolveGroupTopic, carouselTopics, lang),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseFilteredGroups, carouselTopics, lang],
+  );
+
+  const filteredGroups = useMemo(() => {
+    if (!selectedTopicId) return baseFilteredGroups;
+    return baseFilteredGroups.filter((grp) => (resolveGroupTopic(grp)?.id || "other") === selectedTopicId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseFilteredGroups, selectedTopicId, carouselTopics, lang]);
+
+  const displayBuckets = useMemo(() => {
+    if (!selectedTopicId) return topicBuckets;
+    return topicBuckets.filter((b) => b.id === selectedTopicId);
+  }, [topicBuckets, selectedTopicId]);
+
+  const hasActiveFilters =
+    freqFilter !== "all" || periodFilter !== "all" || searchQuery.trim().length > 0 || selectedTopicId !== "";
 
   return (
     <section id="regular-programs-panel" className="canvas-panel">
       <div className="canvas-panel-header">
         <h2>
           {translateUi(uiStrings, "regular_programs", lang, "Regular Programs")}
-          {stationLabel ? ` · ${stationLabel}` : ""} ({stationGroups.length})
+          {stationLabel ? ` · ${stationLabel}` : ""} ({filteredGroups.length}
+          {hasActiveFilters ? `/${stationGroups.length}` : ""})
         </h2>
       </div>
+
+      {!loading && stationGroups.length > 0 && (
+        <div className={`regulars-toolbar${mobileFiltersOpen || periodFilter !== "all" || searchQuery ? " is-expanded" : ""}`} role="region" aria-label="Filter regular programs">
+          <div className="regulars-primary-row">
+            <div className="regulars-chip-group" role="group" aria-label="Frequency">
+              <button
+                type="button"
+                className={`regulars-chip${freqFilter === "all" ? " is-active" : ""}`}
+                aria-pressed={freqFilter === "all"}
+                onClick={() => setFreqFilter("all")}
+              >
+                {translateUi(uiStrings, "all_label", lang, lang === "kn" ? "ಎಲ್ಲಾ" : "All")} ({counts.all})
+              </button>
+              <button
+                type="button"
+                className={`regulars-chip${freqFilter === "daily" ? " is-active" : ""}`}
+                aria-pressed={freqFilter === "daily"}
+                onClick={() => setFreqFilter("daily")}
+              >
+                {translateUi(uiStrings, "daily_label", lang, lang === "kn" ? "ಪ್ರತಿದಿನ" : "Daily")} ({counts.daily})
+              </button>
+              <button
+                type="button"
+                className={`regulars-chip${freqFilter === "weekly" ? " is-active" : ""}`}
+                aria-pressed={freqFilter === "weekly"}
+                onClick={() => setFreqFilter("weekly")}
+              >
+                {translateUi(uiStrings, "weekly_label", lang, lang === "kn" ? "ಸಾಪ್ತಾಹಿಕ" : "Weekly")} ({counts.weekly})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`regulars-chip regulars-mobile-filter-toggle${mobileFiltersOpen || periodFilter !== "all" || searchQuery ? " is-active" : ""}`}
+              aria-expanded={mobileFiltersOpen || periodFilter !== "all" || Boolean(searchQuery)}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+            >
+              <span>{translateUi(uiStrings, "filters_label", lang, lang === "kn" ? "ಫಿಲ್ಟರ್" : "Filters")}</span>
+              <ChevronDownIcon className={`ui-icon chevron-icon${mobileFiltersOpen ? " is-rotated" : ""}`} />
+            </button>
+          </div>
+
+          <div className="regulars-secondary-row">
+            <div className="regulars-chip-group" role="group" aria-label="Time of day">
+              {(
+                [
+                  { id: "all", key: "all_times", fallback: "All times" },
+                  { id: "morning", key: "time_morning", fallback: "Morning" },
+                  { id: "afternoon", key: "time_afternoon", fallback: "Afternoon" },
+                  { id: "evening", key: "time_evening", fallback: "Evening" },
+                  { id: "night", key: "time_night", fallback: "Night" },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`regulars-chip regulars-chip-subtle${periodFilter === p.id ? " is-active" : ""}`}
+                  aria-pressed={periodFilter === p.id}
+                  onClick={() => setPeriodFilter(p.id)}
+                >
+                  {translateUi(uiStrings, p.key, lang, p.fallback)}
+                </button>
+              ))}
+            </div>
+
+            <div className="regulars-search-wrap">
+              <input
+                type="search"
+                className="control regulars-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={translateUi(
+                  uiStrings,
+                  "filter_regulars_placeholder",
+                  lang,
+                  lang === "kn" ? "ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮ ಹುಡುಕಿ…" : "Filter regular programs…",
+                )}
+                aria-label={translateUi(
+                  uiStrings,
+                  "filter_regulars_placeholder",
+                  lang,
+                  "Filter regular programs",
+                )}
+              />
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="btn btn-sm regulars-reset-btn"
+                  onClick={() => {
+                    setFreqFilter("all");
+                    setPeriodFilter("all");
+                    setSearchQuery("");
+                    setSelectedTopicId("");
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!loading && baseFilteredGroups.length > 0 && topicBuckets.length > 0 && (
+        <div className="regulars-topic-row" role="region" aria-label="Filter or group regular programs by topic">
+          <button
+            type="button"
+            className={`regulars-chip topic-group-toggle${groupByTopic ? " is-active" : ""}`}
+            aria-pressed={groupByTopic}
+            onClick={() => setGroupByTopic((v) => !v)}
+          >
+            {translateUi(uiStrings, "by_topic", lang, lang === "kn" ? "ವಿಷಯವಾರು" : "By topic")}
+          </button>
+
+          {topicBuckets.length > 1 && (
+            <InlinePicker
+              className="regulars-topic-select"
+              ariaLabel={translateUi(uiStrings, "all_topics", lang, "Filter by topic")}
+              value={selectedTopicId}
+              options={[
+                {
+                  value: "",
+                  label: translateUi(uiStrings, "all_topics", lang, lang === "kn" ? "ಎಲ್ಲಾ ವಿಷಯಗಳು" : "All topics"),
+                  count: baseFilteredGroups.length,
+                },
+                ...topicBuckets.map((bucket) => ({
+                  value: bucket.id,
+                  label: bucket.label,
+                  count: bucket.items.length,
+                  accent: bucket.accent,
+                })),
+              ]}
+              onChange={(nextId) => {
+                setSelectedTopicId(nextId);
+                if (nextId) {
+                  setExpandedTopics((prev) => ({ ...prev, [nextId]: true }));
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
+
       {loading && <p className="status-inline">Loading…</p>}
       {error && <p className="status-inline error-text">{error}</p>}
-      {!loading && !stationGroups.length && (
+      {!loading && !filteredGroups.length && (
         <p className="status-inline">
           {translateUi(uiStrings, "no_programs_found", lang, "No regular programs found for this channel.")}
         </p>
       )}
-      <div id="regular-programs-groups" className="regular-programs-groups">
-        {stationGroups.map((grp, idx) => {
+      {(() => {
+        const renderGroupCard = (grp: RegularProgramGroup, idx: number) => {
           const slotTime = grp.time || grp.slot_time || "";
           const grpStationId = grp.station_id || activeStationId;
           const key = `${grpStationId}|${slotTime}|${idx}`;
@@ -149,6 +416,7 @@ export const RegularProgramsPanel: React.FC = () => {
           const isOpen = openKey === key;
           const stationData = scheduleCache[grpStationId];
           const allEpisodes = resolveGroupEpisodes(grp, stationData, lang, title);
+          const latestPlayable = allEpisodes.find((ep) => ep.recordings.length > 0);
           const episodeCount =
             allEpisodes.length || grp.recorded_days_count || grp.days_count || (grp.dates?.length ?? 0);
           const groupTopic = resolveCarouselTopic(
@@ -165,35 +433,139 @@ export const RegularProgramsPanel: React.FC = () => {
             playerMode === "archive" && playerStationId === grpStationId && playerTime === slotTime;
           const showAll = Boolean(showAllMap[key]);
           const visibleEpisodes = showAll ? allEpisodes : allEpisodes.slice(0, 12);
+          const daily = isDailyGroup(grp);
+          const normalizedWeekdays = new Set((grp.weekdays || []).map((w) => String(w || "").trim().toLowerCase()));
+          const scheduleDaysLabel = formatWeekdaySchedule(
+            grp.weekdays,
+            daily,
+            lang,
+            translateUi(uiStrings, "daily_label", lang, lang === "kn" ? "ಪ್ರತಿದಿನ" : "Daily"),
+          );
+          const useWeekdayStrip = !daily && (grp.weekdays?.length || 0) >= 2 && (grp.weekdays?.length || 0) < 7;
+
+          const handlePlayLatest = (e: React.MouseEvent) => {
+            e.stopPropagation();
+            if (isGroupPlaying) {
+              void togglePlayPause();
+              return;
+            }
+            if (!latestPlayable) return;
+            void playArchive(
+              {
+                stationId: grpStationId,
+                stationLabel: getStationLabel(grpStationId, lang),
+                date: latestPlayable.date,
+                time: latestPlayable.time,
+                titleKn: latestPlayable.titleKn,
+                titleEn: latestPlayable.titleEn,
+                recordings: latestPlayable.recordings,
+              },
+              settings,
+            );
+          };
 
           return (
             <article
               key={key}
-              className={`regular-program-card${isGroupPlaying ? " is-playing" : ""}`}
+              className={`regular-program-card${isOpen ? " is-open" : ""}${isGroupPlaying ? " is-playing" : ""}`}
+              data-topic={groupTopic?.id || undefined}
               style={groupStyle}
             >
-              <button
-                type="button"
-                className="regular-program-head"
-                aria-expanded={isOpen}
-                onClick={() => setOpenKey(isOpen ? null : key)}
-              >
-                <div className="regular-program-head-info">
-                  <div className="regular-program-head-title-row">
-                    <strong>{title}</strong>
-                    {isGroupPlaying && playerDate && (
-                      <span className="slot-time-badge">
-                        ▶ {formatShortDate(playerDate, lang)}
+              <div className="regular-program-head-wrap">
+                <button
+                  type="button"
+                  className="regular-program-head"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenKey(isOpen ? null : key)}
+                >
+                  <div className="regular-program-head-top">
+                    <span className="regular-time-pill">{slotTime}</span>
+                    {daily ? (
+                      <span className="regular-day-pill is-daily">{scheduleDaysLabel}</span>
+                    ) : useWeekdayStrip ? (
+                      <span
+                        className="regular-weekday-strip"
+                        title={scheduleDaysLabel}
+                        aria-label={scheduleDaysLabel}
+                      >
+                        {WEEKDAY_STRIP.map((d) => {
+                          const active = normalizedWeekdays.has(d.key.toLowerCase());
+                          return (
+                            <span
+                              key={d.key}
+                              className={`regular-weekday-dot${active ? " is-active" : ""}`}
+                              aria-hidden="true"
+                            >
+                              {lang === "kn" ? d.kn : d.en}
+                            </span>
+                          );
+                        })}
                       </span>
-                    )}
+                    ) : scheduleDaysLabel ? (
+                      <span className="regular-day-pill is-weekly">{scheduleDaysLabel}</span>
+                    ) : null}
                   </div>
-                  <div className="status-inline">
-                    {slotTime} · {episodeCount} {translateUi(uiStrings, "episodes_label", lang, "episodes")}
-                    {groupTopic?.displayLabel ? ` · ${groupTopic.displayLabel}` : ""}
+
+                  <div className="regular-program-head-info">
+                    <div className="regular-program-head-title-row">
+                      <strong className="regular-program-title">{title}</strong>
+                      {isGroupPlaying && playerDate && (
+                        <span className="slot-time-badge">
+                          ▶ {formatShortDate(playerDate, lang)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="regular-program-meta">
+                      <span>
+                        {episodeCount} {translateUi(uiStrings, "episodes_label", lang, "episodes")}
+                      </span>
+                      {!groupByTopic && groupTopic?.displayLabel && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="regular-topic-label">{groupTopic.displayLabel}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
+                </button>
+
+                <div className="regular-head-actions">
+                  {latestPlayable && (
+                    <button
+                      type="button"
+                      className={`regular-play-latest-btn${isGroupPlaying && playerPlaying ? " is-playing" : ""}`}
+                      aria-label={
+                        isGroupPlaying && playerPlaying
+                          ? translateUi(uiStrings, "pause", lang, "Pause")
+                          : `${translateUi(uiStrings, "play_latest", lang, "Play latest")}: ${title}`
+                      }
+                      title={
+                        isGroupPlaying && playerPlaying
+                          ? translateUi(uiStrings, "pause", lang, "Pause")
+                          : `${translateUi(uiStrings, "play_latest", lang, "Play latest")} (${formatShortDate(latestPlayable.date, lang)})`
+                      }
+                      onClick={handlePlayLatest}
+                    >
+                      {isGroupPlaying && playerBuffering ? (
+                        <span className="tile-spinner" aria-hidden="true" />
+                      ) : isGroupPlaying && playerPlaying ? (
+                        <PauseIcon className="ui-icon" />
+                      ) : (
+                        <PlayIcon className="ui-icon" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="regular-expand-btn"
+                    aria-expanded={isOpen}
+                    aria-label={isOpen ? "Collapse episodes" : "Expand episodes"}
+                    onClick={() => setOpenKey(isOpen ? null : key)}
+                  >
+                    <ChevronDownIcon className={`ui-icon chevron-icon${isOpen ? " is-rotated" : ""}`} />
+                  </button>
                 </div>
-                <ChevronDownIcon className={`ui-icon chevron-icon${isOpen ? " is-rotated" : ""}`} />
-              </button>
+              </div>
 
               {/* Main-tile inline player when any sub-tile of this show is playing */}
               {isGroupPlaying && (
@@ -332,8 +704,44 @@ export const RegularProgramsPanel: React.FC = () => {
               )}
             </article>
           );
-        })}
-      </div>
+        };
+
+        if (groupByTopic && displayBuckets.length > 0) {
+          const autoExpandAll = Boolean(selectedTopicId || searchQuery.trim());
+          return (
+            <div id="regular-programs-groups" className="topic-tree-list" role="tree" aria-label="Regular programs by topic">
+              {displayBuckets.map((bucket, bIdx) => {
+                const expanded =
+                  autoExpandAll ||
+                  (bucket.id in expandedTopics ? Boolean(expandedTopics[bucket.id]) : bIdx === 0);
+                return (
+                  <TopicTreeBranch
+                    key={bucket.id}
+                    id={bucket.id}
+                    label={bucket.label}
+                    count={bucket.items.length}
+                    accent={bucket.accent}
+                    expanded={expanded}
+                    onToggle={() =>
+                      setExpandedTopics((prev) => ({ ...prev, [bucket.id]: !expanded }))
+                    }
+                  >
+                    <div className="regular-programs-groups topic-tree-cards">
+                      {bucket.items.map((grp, idx) => renderGroupCard(grp, idx))}
+                    </div>
+                  </TopicTreeBranch>
+                );
+              })}
+            </div>
+          );
+        }
+
+        return (
+          <div id="regular-programs-groups" className="regular-programs-groups">
+            {filteredGroups.map((grp, idx) => renderGroupCard(grp, idx))}
+          </div>
+        );
+      })()}
     </section>
   );
 };

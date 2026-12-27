@@ -82,7 +82,7 @@ interface SchedulesState {
   scheduleCache: Record<string, StationScheduleData>;
   carouselTopics: CarouselTopic[];
   tagTranslations: Record<string, { kn?: string; en?: string }>;
-  uiStrings: Record<string, { kn?: string; en?: string }>;
+  uiStrings: Record<string, Record<string, string | undefined>>;
   searchQuery: string;
   searchResults: Array<Record<string, unknown>> | null;
   timeFilter: TimeFilter | null;

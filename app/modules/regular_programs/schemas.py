@@ -18,6 +18,9 @@ class RegularProgramItemResponse(BaseModel):
     tags: list[str] = Field(default_factory=list)
     dates: list[str] = Field(default_factory=list)
     days_count: int = 0
+    weekdays: list[str] = Field(default_factory=list)
+    recorded_dates: list[str] = Field(default_factory=list)
+    recorded_days_count: int = 0
     yaml_configured: bool = False
 
 

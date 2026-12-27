@@ -85,7 +85,7 @@ export interface ProgramCatalogResponse {
   headings?: unknown[];
   carousel_topics?: CarouselTopic[];
   tag_translations?: Record<string, { kn?: string; en?: string }>;
-  ui_strings?: Record<string, { kn?: string; en?: string }>;
+  ui_strings?: Record<string, Record<string, string> | { kn?: string; en?: string }>;
 }
 
 export interface SettingsMap {
@@ -128,6 +128,11 @@ export interface FavoriteItem {
   created_at?: string;
 }
 
+export interface OnNowSlot extends LocalizedText {
+  time: string;
+  subheading?: LocalizedText;
+}
+
 export interface OnNowEntry {
   station_id: string;
   name?: string;
@@ -137,8 +142,8 @@ export interface OnNowEntry {
   icon_svg?: string;
   has_live_stream?: boolean;
   live_stream_url?: string;
-  current?: ScheduleSlot | null;
-  next?: ScheduleSlot | null;
+  current?: OnNowSlot | null;
+  next?: OnNowSlot | null;
   schedule_date?: string;
 }
 
@@ -161,10 +166,12 @@ export interface RegularProgramGroup {
   title_kn?: string;
   title_en?: string;
   days?: string[];
+  weekdays?: string[];
   dates?: string[];
   recorded_dates?: string[];
   days_count?: number;
   recorded_days_count?: number;
+  yaml_configured?: boolean;
   tags?: string[];
   episodes?: RegularProgramEpisode[];
   episode_count?: number;

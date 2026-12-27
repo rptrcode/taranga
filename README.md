@@ -41,6 +41,9 @@ python3 -m venv .venv
 # Run the web server (default port 8069 — live hosted)
 .venv/bin/python -m app.cli serve
 
+# Automatically restart the local development server after Python changes
+.venv/bin/python -m app.cli serve --reload
+
 # Run frontend tests, documentation checks, or the full Python test suite
 (cd frontend && npm run typecheck && npm test)
 .venv/bin/pytest -q tests/test_documentation.py
@@ -59,7 +62,8 @@ Local and OCI overnight runs use `app.pipeline sync` with different stage select
 ./scripts/deploy_oci.sh
 ```
 
-- **OCI deployment scope:** The deploy script copies code under `app/`, configs, the worker, scripts, and dependency manifests. Web assets, templates, service management, and post-deploy health checks require separate steps. Use `--dry-run` to preview transfers.
+- **OCI deployment:** `scripts/deploy_oci.sh` builds and syncs backend code, YAML, scripts, dependency manifests, and `frontend/dist/`, then restarts `taranga.service` and checks `http://127.0.0.1:8069/api/health`. Use `--dry-run` to preview transfers without building or restarting. Use `--no-restart` only when the host operator will restart and verify the service separately.
+- **Service restarts:** Use `serve --reload` for local development only. After deploying backend files to OCI, restart the production service on the host and verify `/api/health`.
 - **OCI Overnight Runner:** [`scripts/run_oci_overnight.sh`](scripts/run_oci_overnight.sh) runs `python -m app.pipeline sync --stages prep,colab --apply` under a `flock` lock during the 00:00–05:00 IST window by default. The wrapper sets this window and passes GPU and batch options from its environment or command line. The Colab runner reads its other settings from [config/oci.yaml](config/oci.yaml).
 - **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
   - `glossary.json` — combines `manual_words` from [`config/program_headings.yaml`](config/program_headings.yaml) + [`config/stations.yaml`](config/stations.yaml) with auto-learned Kannada word frequencies (`glossary`, `stopwords`, `files_scanned`) computed incrementally from local `transcripts/*/*_combined_clean_kannada.txt`.
