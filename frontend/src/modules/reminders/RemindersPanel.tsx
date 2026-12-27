@@ -90,10 +90,15 @@ export const RemindersPanel: React.FC = () => {
       {loading && <p className="status-inline">Loading reminders…</p>}
       <div id="reminders-list" className="reminders-list">
         {!items.length && !loading && <p className="status-inline">No reminders scheduled yet.</p>}
-        {items.map((rem) => (
+        {items.map((rem) => {
+          const remTitle =
+            (lang === "kn" ? rem.program_kn || rem.program_en : rem.program_en || rem.program_kn) ||
+            rem.title ||
+            rem.slot_time;
+          return (
           <article key={rem.id} className="favorite-item">
             <div>
-              <strong>{rem.title}</strong>
+              <strong>{remTitle}</strong>
               <div className="status-inline">
                 {rem.station_name || rem.station_id} · {rem.schedule_date} {rem.slot_time} IST · {rem.repeat_type} (alert{" "}
                 {rem.lead_minutes}m before)
@@ -116,7 +121,7 @@ export const RemindersPanel: React.FC = () => {
                     id: rem.id,
                     station_id: rem.station_id,
                     station_name: rem.station_name,
-                    title: rem.title,
+                    title: remTitle,
                     program_kn: rem.program_kn,
                     program_en: rem.program_en,
                     program_rom: rem.program_rom,
@@ -124,7 +129,7 @@ export const RemindersPanel: React.FC = () => {
                     slot_time: rem.slot_time,
                     duration_minutes: rem.duration_minutes,
                     repeat_type: rem.repeat_type,
-                    repeat_weekdays: rem.repeat_weekdays || [],
+                    repeat_weekdays: rem.repeat_days || rem.repeat_weekdays || [],
                     repeat_until: rem.repeat_until || "",
                     lead_minutes: rem.lead_minutes,
                     notes: rem.notes || "",
@@ -138,7 +143,8 @@ export const RemindersPanel: React.FC = () => {
               </button>
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

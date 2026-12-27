@@ -48,7 +48,7 @@ export function extractArchiveFiles(slot: ScheduleSlot): string[] {
 
 export function extractSlotsForDate(data: StationScheduleData | undefined, dateIso: string): ScheduleSlot[] {
   if (!data || !dateIso) return [];
-  const rawDates = data.dates || data.schedules || {};
+  const rawDates = data.days || data.dates || data.schedules || {};
   const entry = rawDates[dateIso];
   if (!entry) return [];
   if (Array.isArray(entry)) return entry;
@@ -61,7 +61,7 @@ export function extractSlotsForDate(data: StationScheduleData | undefined, dateI
 
 export function extractAvailableDates(data: StationScheduleData | undefined, recordedOnly = false): string[] {
   if (!data) return [];
-  const rawDates = data.dates || data.schedules || {};
+  const rawDates = data.days || data.dates || data.schedules || {};
   const allDates = Object.keys(rawDates).sort().reverse();
   if (!recordedOnly) return allDates;
   return allDates.filter((d) => extractSlotsForDate(data, d).some((s) => extractArchiveFiles(s).length > 0));
@@ -154,7 +154,11 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
     try {
       let data = get().scheduleCache[stationId];
       if (!data) {
-        data = await schedulesApi.getStationSchedule(stationId);
+        try {
+          data = await schedulesApi.getStationSchedule(stationId);
+        } catch {
+          data = { days: {} };
+        }
         set((s) => ({ scheduleCache: { ...s.scheduleCache, [stationId]: data } }));
       }
       const recordedDates = extractAvailableDates(data, true);

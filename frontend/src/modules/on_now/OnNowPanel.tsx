@@ -44,8 +44,8 @@ export const OnNowPanel: React.FC = () => {
         {entries.map((entry) => {
           const stMeta = getStationById(entry.station_id) || {
             id: entry.station_id,
-            name: entry.station_name || entry.station_id,
-            name_kn: entry.station_name_kn,
+            name: entry.name || entry.station_name || entry.station_id,
+            name_kn: entry.name_kn || entry.station_name_kn,
             live_stream_url: entry.live_stream_url,
           };
           const label = pickStrictStationLabel(stMeta, lang);

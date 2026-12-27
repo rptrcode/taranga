@@ -64,6 +64,8 @@ export interface ScheduleSlot {
 
 export interface StationScheduleData {
   station_id?: string;
+  station?: StationMeta;
+  days?: Record<string, ScheduleSlot[] | { date?: string; slots?: ScheduleSlot[]; programs?: ScheduleSlot[] }>;
   dates?: Record<string, ScheduleSlot[] | { slots?: ScheduleSlot[]; programs?: ScheduleSlot[]; recordings?: Record<string, string[]> }>;
   schedules?: Record<string, ScheduleSlot[]>;
   recordings?: Record<string, Record<string, string[]>>;
@@ -133,9 +135,12 @@ export interface FavoriteItem {
 
 export interface OnNowEntry {
   station_id: string;
+  name?: string;
+  name_kn?: string;
   station_name?: string;
   station_name_kn?: string;
   icon_svg?: string;
+  has_live_stream?: boolean;
   live_stream_url?: string;
   current?: ScheduleSlot | null;
   next?: ScheduleSlot | null;
@@ -154,11 +159,17 @@ export interface RegularProgramGroup {
   id?: string;
   station_id: string;
   station_name?: string;
-  slot_time: string;
+  time?: string;
+  slot_time?: string;
+  program?: LocalizedText | string;
   title?: LocalizedText | string;
   title_kn?: string;
   title_en?: string;
   days?: string[];
+  dates?: string[];
+  recorded_dates?: string[];
+  days_count?: number;
+  recorded_days_count?: number;
   tags?: string[];
   episodes?: RegularProgramEpisode[];
   episode_count?: number;
@@ -203,7 +214,7 @@ export interface ReminderItem {
   id: number;
   station_id: string;
   station_name?: string;
-  title: string;
+  title?: string;
   program_kn?: string;
   program_en?: string;
   program_rom?: string;
@@ -211,6 +222,7 @@ export interface ReminderItem {
   slot_time: string;
   duration_minutes: number;
   repeat_type: string;
+  repeat_days?: string[];
   repeat_weekdays?: string[];
   repeat_until?: string | null;
   lead_minutes: number;

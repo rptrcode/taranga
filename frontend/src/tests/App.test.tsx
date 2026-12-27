@@ -14,19 +14,22 @@ function mockFetchForApp() {
     if (url.startsWith("/api/admin/session")) return jsonResp({ configured: true, authenticated: false });
     if (url.startsWith("/api/settings")) return jsonResp({ settings: { theme: "dark", station_name_language: "english" } });
     if (url.startsWith("/data/stations.json")) {
-      return jsonResp([{ id: "AIR_Mysuru", name: "AIR Mysuru", name_kn: "ಆಕಾಶವಾಣಿ ಮೈಸೂರು" }]);
+      return jsonResp({ stations: [{ id: "AIR_Mysuru", name: "AIR Mysuru", name_kn: "ಆಕಾಶವಾಣಿ ಮೈಸೂರು" }] });
     }
     if (url.startsWith("/data/AIR_Mysuru.json")) {
       return jsonResp({
-        station_id: "AIR_Mysuru",
-        dates: {
-          "2026-12-20": [
-            {
-              time: "06:30",
-              program: { kn: "ಭಕ್ತಿಗೀತೆ", en: "Devotional Songs" },
-              archive_files: ["AIR_Mysuru/2026-12-20/06-30.m4a"],
-            },
-          ],
+        station: { id: "AIR_Mysuru", name: "AIR Mysuru" },
+        days: {
+          "2026-12-20": {
+            date: "2026-12-20",
+            slots: [
+              {
+                time: "06:30",
+                program: { kn: "ಭಕ್ತಿಗೀತೆ", en: "Devotional Songs" },
+                archive_files: ["AIR_Mysuru/2026-12-20/06-30.m4a"],
+              },
+            ],
+          },
         },
       });
     }

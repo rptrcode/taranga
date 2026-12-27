@@ -26,7 +26,7 @@ export const useRegularProgramsStore = create<RegularProgramsState>((set) => ({
     set({ loading: true, error: "" });
     try {
       const resp = await regularProgramsApi.list(stationId);
-      set({ groups: resp.groups || resp.programs || [], loading: false });
+      set({ groups: resp.programs || resp.groups || [], loading: false });
     } catch (err) {
       set({ loading: false, error: err instanceof Error ? err.message : "Failed to load regular programs" });
     }
