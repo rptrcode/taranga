@@ -729,7 +729,12 @@ def _build_job_title(params: dict[str, Any]) -> str:
     stages = "→".join(params.get("stages") or [])
     mode = "Apply" if params.get("apply") else "Dry-Run"
     stations = params.get("stations") or []
-    st_part = f" · {', '.join(stations)}" if stations else ""
+    if not stations or len(stations) >= 6:
+        st_part = " · All stations"
+    elif len(stations) >= 4:
+        st_part = f" · {len(stations)} stations"
+    else:
+        st_part = f" · {', '.join(stations)}"
     date_part = " · Today" if params.get("date_mode") == "today" else ""
     return f"Sync ({stages}) [{mode}]{date_part}{st_part}"
 

@@ -10,7 +10,7 @@ In practice, Taranga's long-term workflow is **Automation-First**: recurring sho
 2. **Automatic Unification & Auto-Tagging:** `RegularProgramsService` matches each station's YAML slots (`station_id`, `slot_time`, optional `days`, and title/prefix aliases) against loaded broadcasts to:
    - Unify spelling variants automatically under the canonical YAML heading while preserving per-airing subheadings.
    - Automatically propagate `tags` to matching episodes via `TagsService` (`episode_tags`), defaulting to the Kannada title (`title.kn`) when `tags` is omitted, or using explicit `tags: [...]` / `tags: []`.
-   - Keep single-date suppression working via SQLite `tag_exclusions` and guest visibility via `hidden_tags`.
+   - Keep single-date suppression working via SQLite `tag_exclusions` and guest visibility via the `hidden_tags` setting.
 3. **Read-Only Web UI & CLI:** Remove browser editing, schedule promotion, and Scan & Clean Up UI/API/CLI commands, retaining `GET /api/regular-programs`, the read-only Regular Programs view (grouped cards, tags, episode accordion, inline playback), and `taranga regular-programs list`.
 
 ## Trade-Offs

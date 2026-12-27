@@ -89,60 +89,81 @@ export const RemindersPanel: React.FC = () => {
 
       {loading && <p className="status-inline">Loading reminders…</p>}
       <div id="reminders-list" className="reminders-list">
-        {!items.length && !loading && <p className="status-inline">No reminders scheduled yet.</p>}
+        {!items.length && !loading && (
+          <p className="sync-empty-state">No reminders scheduled yet. Tap &ldquo;+ Add Reminder&rdquo; to create one.</p>
+        )}
         {items.map((rem) => {
           const remTitle =
             (lang === "kn" ? rem.program_kn || rem.program_en : rem.program_en || rem.program_kn) ||
             rem.title ||
             rem.slot_time;
+          const repeatLabel =
+            rem.repeat_type === "custom_weekdays" && (rem.repeat_days?.length || rem.repeat_weekdays?.length)
+              ? `Custom (${(rem.repeat_days || rem.repeat_weekdays || []).join(", ")})`
+              : rem.repeat_type.replace(/_/g, " ");
           return (
-          <article key={rem.id} className="favorite-item">
-            <div>
-              <strong>{remTitle}</strong>
-              <div className="status-inline">
-                {rem.station_name || rem.station_id} · {rem.schedule_date} {rem.slot_time} IST · {rem.repeat_type} (alert{" "}
-                {rem.lead_minutes}m before)
+            <article key={rem.id} className="reminder-item-card">
+              <div className="sync-job-main">
+                <div className="sync-job-title-row">
+                  <strong>{remTitle}</strong>
+                  <span className="slot-time-badge">
+                    {rem.schedule_date} · {rem.slot_time} IST
+                  </span>
+                </div>
+                <div className="sync-chip-list">
+                  <span className="sync-mini-chip">{rem.station_name || rem.station_id}</span>
+                  <span className="sync-mini-chip">{repeatLabel}</span>
+                  <span className="sync-mini-chip">
+                    {rem.lead_minutes === 0 ? "Alert at start" : `Alert ${rem.lead_minutes}m before`}
+                  </span>
+                  {rem.duration_minutes > 0 && <span className="sync-mini-chip">{rem.duration_minutes}m</span>}
+                </div>
+                {rem.notes && <p className="sync-job-summary">{rem.notes}</p>}
               </div>
-            </div>
-            <div className="dialog-actions">
-              <a className="btn btn-sm" href={rem.ics_url || `/feeds/reminders/${rem.id}.ics`} download>
-                .ics
-              </a>
-              {rem.google_calendar_url && (
-                <a className="btn btn-sm" href={rem.google_calendar_url} target="_blank" rel="noopener noreferrer">
-                  Google Cal
+              <div className="dialog-actions">
+                <a className="btn btn-sm" href={rem.ics_url || `/feeds/reminders/${rem.id}.ics`} download>
+                  .ics
                 </a>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() =>
-                  openModal({
-                    id: rem.id,
-                    station_id: rem.station_id,
-                    station_name: rem.station_name,
-                    title: remTitle,
-                    program_kn: rem.program_kn,
-                    program_en: rem.program_en,
-                    program_rom: rem.program_rom,
-                    schedule_date: rem.schedule_date,
-                    slot_time: rem.slot_time,
-                    duration_minutes: rem.duration_minutes,
-                    repeat_type: rem.repeat_type,
-                    repeat_weekdays: rem.repeat_days || rem.repeat_weekdays || [],
-                    repeat_until: rem.repeat_until || "",
-                    lead_minutes: rem.lead_minutes,
-                    notes: rem.notes || "",
-                  })
-                }
-              >
-                Edit
-              </button>
-              <button type="button" className="btn btn-sm btn-danger" onClick={() => void deleteReminder(rem.id)}>
-                ✕
-              </button>
-            </div>
-          </article>
+                {rem.google_calendar_url && (
+                  <a className="btn btn-sm" href={rem.google_calendar_url} target="_blank" rel="noopener noreferrer">
+                    Google Cal
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    openModal({
+                      id: rem.id,
+                      station_id: rem.station_id,
+                      station_name: rem.station_name,
+                      title: remTitle,
+                      program_kn: rem.program_kn,
+                      program_en: rem.program_en,
+                      program_rom: rem.program_rom,
+                      schedule_date: rem.schedule_date,
+                      slot_time: rem.slot_time,
+                      duration_minutes: rem.duration_minutes,
+                      repeat_type: rem.repeat_type,
+                      repeat_weekdays: rem.repeat_days || rem.repeat_weekdays || [],
+                      repeat_until: rem.repeat_until || "",
+                      lead_minutes: rem.lead_minutes,
+                      notes: rem.notes || "",
+                    })
+                  }
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  aria-label="Delete reminder"
+                  onClick={() => void deleteReminder(rem.id)}
+                >
+                  ✕
+                </button>
+              </div>
+            </article>
           );
         })}
       </div>
@@ -344,7 +365,7 @@ export const ReminderDialog: React.FC = () => {
 
         {lastSaved && (
           <div className="reminder-export-row">
-            <a className="btn btn-sm btn-accent" href={lastSaved.ics_url || `/feeds/reminders/${lastSaved.id}.ics`} download>
+            <a className="btn btn-sm btn-primary" href={lastSaved.ics_url || `/feeds/reminders/${lastSaved.id}.ics`} download>
               Add to Calendar (.ics)
             </a>
             {lastSaved.google_calendar_url && (

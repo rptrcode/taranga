@@ -2,7 +2,7 @@ import React from "react";
 import { AppDialog } from "../../core/AppDialog";
 import type { CanvasMode } from "../../core/types";
 import { useAuthStore } from "../auth/authStore";
-import { FONT_SIZE_LABELS, useSettingsStore } from "./settingsStore";
+import { FONT_SIZE_LABELS, normalizeThemeStyle, THEME_STYLES, useSettingsStore } from "./settingsStore";
 
 interface AppearanceDrawerProps {
   open: boolean;
@@ -11,8 +11,6 @@ interface AppearanceDrawerProps {
   onOpenShortcuts: () => void;
   onOpenTranscripts: () => void;
 }
-
-const ACCENT_THEMES = ["aurora", "classic", "vibrant", "editorial", "minimal", "retro", "vivid", "pastel"] as const;
 
 export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   open,
@@ -62,16 +60,17 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Accent Style</span>
+        <span className="appearance-label">Theme Style</span>
         <div className="pill-row">
-          {ACCENT_THEMES.map((t) => (
+          {THEME_STYLES.map((t) => (
             <button
-              key={t}
+              key={t.id}
               type="button"
-              className={`btn btn-sm${settings.carousel_theme === t ? " is-active" : ""}`}
-              onClick={() => void setLocalOrSharedSetting("carousel_theme", t, isAdmin)}
+              className={`btn btn-sm${normalizeThemeStyle(settings.carousel_theme) === t.id ? " is-active" : ""}`}
+              onClick={() => void setLocalOrSharedSetting("carousel_theme", t.id, isAdmin)}
             >
-              {t}
+              <span className="theme-swatch" style={{ background: t.swatch }} aria-hidden="true" />
+              <span>{t.label}</span>
             </button>
           ))}
         </div>

@@ -134,8 +134,8 @@ class TestTarangaApiRoutes(unittest.TestCase):
         settings_res = self.client.get("/api/settings")
         self.assertEqual(settings_res.status_code, 200)
         self.assertEqual(settings_res.json()["settings"].get("default_station"), "mysuru")
-        self.assertEqual(settings_res.json()["settings"].get("ui_transition_style"), "unfold")
-        self.assertEqual(settings_res.json()["settings"].get("ui_transition_seconds"), "1.0")
+        self.assertEqual(settings_res.json()["settings"].get("carousel_theme"), "aurora")
+        self.assertEqual(settings_res.json()["settings"].get("catchup_autoplay_default"), "true")
 
         brand_svg = self.client.get("/static/icons/taranga-icon.svg")
         self.assertEqual(brand_svg.status_code, 200)

@@ -135,6 +135,97 @@ class ExtractStageTests(unittest.TestCase):
             self.assertTrue(dec21_slots["06:00"]["expected_from_schedule"])
             self.assertTrue(dec21_slots["06:00"]["archived"])
 
+    def test_regular_yaml_heading_with_transcript_subheading_and_dedup(self) -> None:
+        from app.modules.pipeline.extractor.regular_slots import apply_configured_regular_programs
+        from app.modules.schedules.title_normalizer import normalize_program_title
+
+        days = {
+            "2026-12-19": {  # Saturday
+                "slots": [
+                    {
+                        "time": "10:00",
+                        "program": {
+                            "kn": "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತದಲ್ಲಿ ಟಿ.ಬಿ. ಶಂಕರನಾರಾಯಣ ಅವರ ಗಾಯನ.",
+                            "en": "Carnatic Classical Music: T.B. Shankara Narayana vocal.",
+                            "rom": "",
+                        },
+                    },
+                    {
+                        "time": "07:15",
+                        "program": {
+                            "kn": "ಬೆಂಗಳೂರು ಕೇಂದ್ರದಿಂದ ಯುವಜನತೆ ಕುರಿತು ಕಾರ್ಯಕ್ರಮ.",
+                            "en": "a program sponsored by Bengaluru center about youth.",
+                            "rom": "",
+                        },
+                    },
+                    {
+                        "time": "06:30",
+                        "program": {
+                            "kn": "ಚಿಂತನ.",
+                            "en": "Chintana.",
+                            "rom": "",
+                        },
+                    },
+                ]
+            }
+        }
+        configured = [
+            {
+                "time": "10:00",
+                "days": ["Saturday"],
+                "title": {"kn": "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ", "en": "Carnatic Classical Music"},
+            },
+            {
+                "time": "07:15",
+                "days": ["Saturday"],
+                "title": {"kn": "ಜೀವನ ಜೋಪಾನ", "en": "Jeevana Jopana"},
+            },
+            {
+                "time": "06:30",
+                "title": {"kn": "ಚಿಂತನ", "en": "Chintana"},
+            },
+        ]
+
+        apply_configured_regular_programs(days, configured, inject_missing=False)
+        by_time = {s["time"]: s for s in days["2026-12-19"]["slots"]}
+
+        # Leading YAML prefix (including Kannada `ದಲ್ಲಿ`) stripped from subheading
+        self.assertEqual(
+            by_time["10:00"]["program"]["kn"],
+            "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ\nಟಿ.ಬಿ. ಶಂಕರನಾರಾಯಣ ಅವರ ಗಾಯನ.",
+        )
+        self.assertEqual(
+            by_time["10:00"]["program"]["en"],
+            "Carnatic Classical Music\nT.B. Shankara Narayana vocal.",
+        )
+
+        # Non-matching transcript details preserved intact in subheading
+        self.assertEqual(
+            by_time["07:15"]["program"]["kn"],
+            "ಜೀವನ ಜೋಪಾನ\nಬೆಂಗಳೂರು ಕೇಂದ್ರದಿಂದ ಯುವಜನತೆ ಕುರಿತು ಕಾರ್ಯಕ್ರಮ.",
+        )
+        self.assertEqual(
+            by_time["07:15"]["program"]["en"],
+            "Jeevana Jopana\na program sponsored by Bengaluru center about youth.",
+        )
+
+        # Identical transcript title produces no redundant subheading
+        self.assertEqual(by_time["06:30"]["program"]["kn"], "ಚಿಂತನ")
+        self.assertEqual(by_time["06:30"]["program"]["en"], "Chintana")
+
+        # Live overlay with updated YAML title replaces heading while preserving subheading
+        configured[1]["title"]["en"] = "Jeevana Jopana (Updated)"
+        apply_configured_regular_programs(days, configured, inject_missing=False)
+        self.assertEqual(
+            by_time["07:15"]["program"]["en"],
+            "Jeevana Jopana (Updated)\na program sponsored by Bengaluru center about youth.",
+        )
+
+        # Title normalizer preserves \n heading/subheading split
+        norm = normalize_program_title(by_time["07:15"]["program"]["en"], "en")
+        self.assertIn("\n", norm)
+        self.assertTrue(norm.startswith("Jeevana Jopana (Updated)\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

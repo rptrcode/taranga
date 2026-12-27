@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useToastStore } from "../../core/toastStore";
 import type { SettingsMap } from "../../core/types";
 import { useSchedulesStore } from "../schedules/schedulesStore";
-import { useSettingsStore } from "./settingsStore";
+import { normalizeThemeStyle, THEME_STYLES, useSettingsStore } from "./settingsStore";
 
 export const AdminSettingsPanel: React.FC = () => {
   const settings = useSettingsStore((s) => s.settings);
@@ -25,25 +25,30 @@ export const AdminSettingsPanel: React.FC = () => {
   return (
     <section id="admin-settings-panel" className="canvas-panel">
       <div className="canvas-panel-header">
-        <h2>⚙ Shared App Settings (Admin)</h2>
+        <div>
+          <h2>⚙ Shared App Settings (Admin)</h2>
+          <p className="panel-subtitle">
+            Defaults synced across all listeners unless overridden locally in Appearance &amp; Menu.
+          </p>
+        </div>
         <div className="dialog-actions">
           <button
             type="button"
-            className="btn"
+            className="btn btn-sm"
             onClick={async () => {
               await resetAdminSettings();
               setStatus("Settings reset to YAML defaults.");
               showToast("Settings reset to defaults");
             }}
           >
-            Reset to Defaults
+            ↺ Reset to Defaults
           </button>
         </div>
       </div>
       {status && (
-        <p className="status-inline" role="status">
+        <div className="sync-banner is-info" role="status">
           {status}
-        </p>
+        </div>
       )}
       <form
         className="admin-settings-form"
@@ -85,15 +90,15 @@ export const AdminSettingsPanel: React.FC = () => {
               </select>
             </label>
             <label className="admin-setting-field">
-              <span>Carousel Style</span>
+              <span>Theme Style</span>
               <select
                 className="control"
-                value={String(form.carousel_theme || "aurora")}
+                value={normalizeThemeStyle(form.carousel_theme)}
                 onChange={(e) => setField("carousel_theme", e.target.value)}
               >
-                {["aurora", "classic", "vibrant", "editorial", "minimal", "retro", "vivid", "pastel"].map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                {THEME_STYLES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
                   </option>
                 ))}
               </select>

@@ -48,26 +48,19 @@ kn:
   pause: ವಿರಾಮ
   resume: ಮುಂದುವರಿಸಿ
   theme_label: ಥೀಮ್
-  color_label: ಬಣ್ಣ
   style_label: ಶೈಲಿ
-  height_label: ಎತ್ತರ
   language_label: ಭಾಷೆ
   language_kn: ಕನ್ನಡ
   language_en: English
   theme_light: ಬೆಳಕು
   theme_dark: ಕತ್ತಲು
   theme_system: ಸಿಸ್ಟಮ್
-  height_compact: ಕಾಂಪ್ಯಾಕ್ಟ್
-  height_medium: "+20%"
-  height_tall: "+40%"
-  style_classic: ಕ್ಲಾಸಿಕ್
-  style_vibrant: ವೈಬ್ರಂಟ್
-  style_editorial: ಸಂಪಾದಕೀಯ
-  style_minimal: ಸರಳ
-  style_retro: ರೆಟ್ರೊ
   style_vivid: ವಿವಿಡ್
   style_aurora: ಅರೋರಾ
-  style_pastel: ಪ್ಯಾಸ್ಟೆಲ್
+  style_editorial: ಸಂಪಾದಕೀಯ
+  style_retro: ರೆಟ್ರೊ
+  style_midnight: ಮಧ್ಯರಾತ್ರಿ
+  style_minimal: ಸರಳ
   back_to_regulars: ← ಎಲ್ಲಾ ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮಗಳು
   episodes_label: ಕಂತುಗಳು
   no_episodes: ಈ ಕಾರ್ಯಕ್ರಮದ ಕಂತುಗಳು ಲಭ್ಯವಿಲ್ಲ.
@@ -168,26 +161,19 @@ en:
   pause: Pause
   resume: Resume
   theme_label: Theme
-  color_label: Color
   style_label: Style
-  height_label: Height
   language_label: Language
   language_kn: ಕನ್ನಡ
   language_en: English
   theme_light: Light
   theme_dark: Dark
   theme_system: System
-  height_compact: Compact
-  height_medium: "+20%"
-  height_tall: "+40%"
-  style_classic: Classic
-  style_vibrant: Vibrant
-  style_editorial: Editorial
-  style_minimal: Minimal
-  style_retro: Retro
   style_vivid: Vivid
   style_aurora: Aurora
-  style_pastel: Pastel
+  style_editorial: Editorial
+  style_retro: Retro
+  style_midnight: Midnight
+  style_minimal: Minimal
   back_to_regulars: ← All Regular Programs
   episodes_label: Episodes
   no_episodes: No airings found for this show.

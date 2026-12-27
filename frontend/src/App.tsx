@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { formatShortDate } from "./core/dateFormat";
 import { parseDeepLinkParams, syncBrowserDeepLink } from "./core/deepLinks";
 import { pickStrictStationLabel } from "./core/langFilter";
 import { useToastStore } from "./core/toastStore";
@@ -10,7 +11,6 @@ import { FavoritesPanel } from "./modules/favorites/FavoritesPanel";
 import { useFavoritesStore } from "./modules/favorites/favoritesStore";
 import { HistoryPanel } from "./modules/history/HistoryPanel";
 import { OnNowPanel } from "./modules/on_now/OnNowPanel";
-import { NowPlayingDock } from "./modules/player/NowPlayingDock";
 import { parseCsvNumbers, setOnArchiveQueueEnded, usePlayerStore } from "./modules/player/playerStore";
 import { RegularProgramsPanel } from "./modules/regular_programs/RegularProgramsPanel";
 import { useRegularProgramsStore } from "./modules/regular_programs/regularProgramsStore";
@@ -40,6 +40,7 @@ export const App: React.FC = () => {
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [transcriptsOpen, setTranscriptsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [tagSlotTarget, setTagSlotTarget] = useState<{
     stationId: string;
     date: string;
@@ -61,6 +62,9 @@ export const App: React.FC = () => {
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
   const activeDate = useSchedulesStore((s) => s.activeDate);
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
+  const searchQuery = useSchedulesStore((s) => s.searchQuery);
+  const setSearchQuery = useSchedulesStore((s) => s.setSearchQuery);
+  const runCrossStationSearch = useSchedulesStore((s) => s.runCrossStationSearch);
   const initStationsAndCatalog = useSchedulesStore((s) => s.initStationsAndCatalog);
   const selectStation = useSchedulesStore((s) => s.selectStation);
   const setLiveMode = useSchedulesStore((s) => s.setLiveMode);
@@ -68,6 +72,7 @@ export const App: React.FC = () => {
 
   const playerMode = usePlayerStore((s) => s.mode);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isBuffering = usePlayerStore((s) => s.isBuffering);
   const historyCount = usePlayerStore((s) => s.history.length);
   const playLive = usePlayerStore((s) => s.playLive);
   const playArchive = usePlayerStore((s) => s.playArchive);
@@ -83,6 +88,7 @@ export const App: React.FC = () => {
 
   const favoritesCount = useFavoritesStore((s) => s.items.length);
   const regularsCount = useRegularProgramsStore((s) => s.groups.length);
+  const loadRegularPrograms = useRegularProgramsStore((s) => s.load);
   const tagsCount = useTagsStore((s) => s.tags.length);
   const remindersCount = useRemindersStore((s) => s.items.length);
   const loadReminders = useRemindersStore((s) => s.load);
@@ -108,6 +114,12 @@ export const App: React.FC = () => {
       syncBrowserDeepLink({ stationId: activeStationId, date: activeDate });
     }
   }, [activeStationId, activeDate]);
+
+  useEffect(() => {
+    if (activeStationId) {
+      void loadRegularPrograms(activeStationId);
+    }
+  }, [activeStationId, loadRegularPrograms]);
 
   useEffect(() => {
     const send = () => void sendPresence(usePlayerStore.getState().getPresencePayload());
@@ -210,7 +222,8 @@ export const App: React.FC = () => {
         case "/":
           e.preventDefault();
           setCanvasMode("schedule");
-          searchInputRef.current?.focus();
+          setSearchOpen(true);
+          setTimeout(() => searchInputRef.current?.focus(), 0);
           break;
         case "c":
         case "C":
@@ -289,6 +302,81 @@ export const App: React.FC = () => {
   const activeStation = getStationById(activeStationId);
   const activeStationLabel = activeStation ? pickStrictStationLabel(activeStation, lang) : "";
 
+  const renderNavIcon = (mode: CanvasMode) => {
+    switch (mode) {
+      case "schedule":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2.5" />
+            <path d="M3 9.5h18M8 2.5v3M16 2.5v3" />
+          </svg>
+        );
+      case "on-now":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+            <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13" />
+          </svg>
+        );
+      case "favorites":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <polygon points="12 3 15 9.2 21.8 10.1 16.8 14.9 18 21.6 12 18.4 6 21.6 7.2 14.9 2.2 10.1 9 9.2 12 3" />
+          </svg>
+        );
+      case "regulars":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M17 2l4 4-4 4" />
+            <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+            <path d="M7 22l-4-4 4-4" />
+            <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+          </svg>
+        );
+      case "tags":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M20.5 13.4l-7.1 7.1a2 2 0 0 1-2.8 0L2 12V2h10l8.5 8.6a2 2 0 0 1 0 2.8z" />
+            <circle cx="7" cy="7" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+        );
+      case "history":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3.5 2" />
+          </svg>
+        );
+      case "reminders":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+          </svg>
+        );
+      case "transcript-search":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-4.2-4.2" />
+          </svg>
+        );
+      case "sync":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+          </svg>
+        );
+      case "admin-settings":
+        return (
+          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        );
+    }
+  };
+
   const navItems: Array<{ mode: CanvasMode; label: string; badge?: number; adminOnly?: boolean }> = [
     { mode: "schedule", label: translateUi(uiStrings, "schedule", lang, "Schedule") },
     { mode: "on-now", label: translateUi(uiStrings, "on_now", lang, "On Now") },
@@ -298,8 +386,8 @@ export const App: React.FC = () => {
     { mode: "history", label: translateUi(uiStrings, "recent", lang, "Recent"), badge: historyCount || undefined },
     { mode: "reminders", label: translateUi(uiStrings, "reminders", lang, "Reminders"), badge: remindersCount || undefined },
     { mode: "transcript-search", label: translateUi(uiStrings, "transcript_search", lang, "Spoken Search") },
-    { mode: "sync", label: "⚡ Sync", adminOnly: true },
-    { mode: "admin-settings", label: "⚙ Settings", adminOnly: true },
+    { mode: "sync", label: "Sync", adminOnly: true },
+    { mode: "admin-settings", label: "Settings", adminOnly: true },
   ];
 
   return (
@@ -351,31 +439,65 @@ export const App: React.FC = () => {
           </h1>
 
           <div className="header-right">
-            {activeStation?.live_stream_url && (
+            {(playerMode === "archive" || activeStation?.live_stream_url) && (
               <button
                 id="header-live"
                 type="button"
-                className={`btn btn-sm btn-live${playerMode === "live" ? " is-active" : ""}`}
-                aria-pressed={playerMode === "live"}
+                className={`btn btn-sm ${playerMode === "archive" ? "btn-primary" : "btn-live"}${playerMode !== "idle" && isPlaying ? " is-active" : ""}`}
+                aria-pressed={playerMode !== "idle" && isPlaying}
+                aria-label={
+                  playerMode === "archive"
+                    ? isPlaying
+                      ? "Pause playback"
+                      : "Resume playback"
+                    : translateUi(uiStrings, "live", lang, "Live")
+                }
+                title={
+                  playerMode === "archive"
+                    ? isPlaying
+                      ? "Pause playback"
+                      : "Resume playback"
+                    : translateUi(uiStrings, "live", lang, "Live")
+                }
                 onClick={() => {
-                  if (playerMode === "live") {
+                  if (playerMode === "archive") {
+                    void togglePlayPause();
+                  } else if (playerMode === "live") {
                     stopAll();
                     setLiveMode(false);
-                  } else {
+                  } else if (activeStation) {
                     setLiveMode(true);
                     void playLive(activeStation, activeStationLabel, settings);
                   }
                 }}
               >
-                <span className="live-dot" aria-hidden="true" />
-                <span>{translateUi(uiStrings, "live", lang, "Live")}</span>
+                {playerMode !== "idle" && isBuffering ? (
+                  <span className="tile-spinner" aria-hidden="true" />
+                ) : playerMode !== "idle" && isPlaying ? (
+                  <span className="eq-bars" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                ) : playerMode === "archive" ? (
+                  <span aria-hidden="true">▶</span>
+                ) : (
+                  <span className="live-dot" aria-hidden="true" />
+                )}
+                <span className="header-btn-label">
+                  {playerMode === "archive"
+                    ? isPlaying
+                      ? translateUi(uiStrings, "pause", lang, "Pause")
+                      : translateUi(uiStrings, "resume", lang, "Resume")
+                    : translateUi(uiStrings, "live", lang, "Live")}
+                </span>
               </button>
             )}
 
             <button
               id="lang-toggle"
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm header-lang-btn"
               title="Switch language"
               onClick={() => void toggleLanguage(isAdmin)}
             >
@@ -396,21 +518,100 @@ export const App: React.FC = () => {
         </div>
 
         <nav className="primary-nav" aria-label="Views">
+          <button
+            id="date-picker-btn"
+            type="button"
+            className={`nav-pill nav-date-pill${canvasMode === "schedule" ? " is-active" : ""}`}
+            aria-label={translateUi(uiStrings, "select_date", lang, "Select Date")}
+            title={activeDate ? formatShortDate(activeDate, lang) : translateUi(uiStrings, "select_date", lang, "Date")}
+            onClick={() => {
+              setCanvasMode("schedule");
+              setDatePickerOpen(true);
+            }}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              {renderNavIcon("schedule")}
+            </span>
+            <span className="nav-date-text">
+              {activeDate ? formatShortDate(activeDate, lang) : translateUi(uiStrings, "date", lang, "Date")}
+            </span>
+          </button>
+
+          <button
+            id="quick-search-toggle"
+            type="button"
+            className={`nav-pill${searchOpen || searchQuery ? " is-active" : ""}`}
+            aria-expanded={searchOpen || Boolean(searchQuery)}
+            aria-label={translateUi(uiStrings, "search_btn", lang, "Search")}
+            title={translateUi(uiStrings, "search_placeholder", lang, "Search programs…")}
+            onClick={() => {
+              const nextOpen = !searchOpen;
+              setSearchOpen(nextOpen);
+              if (nextOpen) {
+                setCanvasMode("schedule");
+                setTimeout(() => searchInputRef.current?.focus(), 0);
+              } else if (searchQuery) {
+                setSearchQuery("");
+              }
+            }}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              {renderNavIcon("transcript-search")}
+            </span>
+            <span className="nav-label">{translateUi(uiStrings, "search_btn", lang, "Search")}</span>
+          </button>
+
           {navItems
-            .filter((item) => !item.adminOnly || isAdmin)
+            .filter((item) => item.mode !== "schedule" && (!item.adminOnly || isAdmin))
             .map((item) => (
               <button
                 key={item.mode}
                 type="button"
                 className={`nav-pill${canvasMode === item.mode ? " is-active" : ""}`}
                 aria-pressed={canvasMode === item.mode}
+                aria-label={item.label}
+                title={item.label}
                 onClick={() => setCanvasMode(item.mode)}
               >
-                <span>{item.label}</span>
+                <span className="nav-icon" aria-hidden="true">
+                  {renderNavIcon(item.mode)}
+                </span>
+                <span className="nav-label">{item.label}</span>
                 {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
               </button>
             ))}
         </nav>
+
+        {(searchOpen || searchQuery) && (
+          <div className="quick-search-bar">
+            <input
+              ref={searchInputRef}
+              id="search-input"
+              type="search"
+              className="control quick-search-input"
+              placeholder={translateUi(uiStrings, "search_placeholder", lang, "Search programs…")}
+              value={searchQuery}
+              onChange={(e) => {
+                const v = e.target.value;
+                setCanvasMode("schedule");
+                setSearchQuery(v);
+                if (v.trim().length >= 2) void runCrossStationSearch(v);
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-icon"
+              aria-label="Close search"
+              title="Close search"
+              onClick={() => {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
       </header>
 
       {isOffline && (
@@ -421,12 +622,7 @@ export const App: React.FC = () => {
 
       <main id="app-main" className="app-main">
         {canvasMode === "schedule" && (
-          <SchedulesPanel
-            searchInputRef={searchInputRef}
-            onOpenDatePicker={() => setDatePickerOpen(true)}
-            onOpenTimePicker={() => setTimePickerOpen(true)}
-            onOpenTagModal={(slot) => setTagSlotTarget(slot)}
-          />
+          <SchedulesPanel onOpenTagModal={(slot) => setTagSlotTarget(slot)} />
         )}
         {canvasMode === "on-now" && <OnNowPanel />}
         {canvasMode === "favorites" && <FavoritesPanel />}
@@ -438,8 +634,6 @@ export const App: React.FC = () => {
         {canvasMode === "sync" && isAdmin && <SyncJobsPanel />}
         {canvasMode === "admin-settings" && isAdmin && <AdminSettingsPanel />}
       </main>
-
-      <NowPlayingDock />
 
       <AppearanceDrawer
         open={appearanceOpen}

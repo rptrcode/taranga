@@ -24,7 +24,7 @@ class TestSettingsService(unittest.TestCase):
                         "# Live overrides",
                         "theme: dark  # inline comment",
                         'font_size: "150"',
-                        "auto_seek_enabled: false",
+                        "catchup_autoplay_default: false",
                         "player_seek_step_seconds: 45",
                     ]
                 ),
@@ -32,18 +32,18 @@ class TestSettingsService(unittest.TestCase):
             )
             svc = SettingsService(repo, YamlSettingsProvider(yaml_path))
 
-            # Built-in default (font_color=indigo) < YAML (theme=dark, font_size=150)
+            # Built-in default (carousel_theme=aurora) < YAML (theme=dark, font_size=150)
             initial = svc.get_settings(is_admin=True)
-            self.assertEqual(initial["font_color"], "indigo")
+            self.assertEqual(initial["carousel_theme"], "aurora")
             self.assertEqual(initial["theme"], "dark")
             self.assertEqual(initial["font_size"], "150")
-            self.assertEqual(initial["auto_seek_enabled"], "false")
+            self.assertEqual(initial["catchup_autoplay_default"], "false")
             self.assertEqual(initial["player_seek_step_seconds"], "45")
 
             # SQLite override beats YAML
-            updated = svc.update_settings({"theme": "light", "auto_seek_enabled": True})
+            updated = svc.update_settings({"theme": "light", "catchup_autoplay_default": True})
             self.assertEqual(updated["theme"], "light")
-            self.assertEqual(updated["auto_seek_enabled"], "true")
+            self.assertEqual(updated["catchup_autoplay_default"], "true")
             self.assertEqual(updated["font_size"], "150")
 
             # Live YAML edit takes effect immediately without restart
@@ -85,13 +85,12 @@ class TestSettingsService(unittest.TestCase):
             svc.update_settings(
                 {
                     "theme": "light",
-                    "font_color": "rust",
+                    "carousel_theme": "retro",
                     "hidden_tags": json.dumps(["Private"]),
                 }
             )
             reset = svc.reset_settings()
             self.assertEqual(reset["theme"], "dark")
-            self.assertEqual(reset["font_color"], "indigo")
             self.assertEqual(reset["carousel_theme"], "aurora")
             self.assertEqual(reset["font_size"], "125")
             self.assertEqual(json.loads(reset["hidden_tags"]), ["Private"])

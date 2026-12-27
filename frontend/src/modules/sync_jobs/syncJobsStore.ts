@@ -1,44 +1,75 @@
 import { create } from "zustand";
 import { apiClient } from "../../core/apiClient";
-import type { SyncJob, SyncSchedule } from "../../core/types";
+import type { ColabUsageResponse, SyncJob, SyncSchedule, SystemStatusResponse } from "../../core/types";
+
+type JobEnvelope = { ok?: boolean; job?: SyncJob } | SyncJob;
+type ScheduleEnvelope = { ok?: boolean; schedule?: SyncSchedule } | SyncSchedule;
+
+function unwrapJob(resp: JobEnvelope | null | undefined): SyncJob | null {
+  if (!resp || typeof resp !== "object") return null;
+  if ("job" in resp && resp.job && typeof resp.job === "object") {
+    return resp.job;
+  }
+  if ("id" in resp && typeof resp.id === "number") {
+    return resp as SyncJob;
+  }
+  return null;
+}
 
 export const syncJobsApi = {
-  getSystemStatus: () => apiClient.get<Record<string, unknown>>("/api/system/status"),
+  getSystemStatus: () => apiClient.get<SystemStatusResponse>("/api/system/status"),
   getColabUsage: (refresh = false) =>
-    apiClient.get<Record<string, unknown>>(refresh ? "/api/colab/usage?refresh=true" : "/api/colab/usage"),
-  listJobs: (limit = 25) => apiClient.get<{ jobs?: SyncJob[] } | SyncJob[]>(`/api/jobs?limit=${limit}`),
+    apiClient.get<ColabUsageResponse>(refresh ? "/api/colab/usage?refresh=true" : "/api/colab/usage"),
+  listJobs: (limit = 25) => apiClient.get<{ jobs?: SyncJob[]; active_job_id?: number | null } | SyncJob[]>(`/api/jobs?limit=${limit}`),
   getJob: (jobId: number, includeLog = true) =>
-    apiClient.get<SyncJob>(`/api/jobs/${jobId}${includeLog ? "?include_log=true" : ""}`),
-  startSyncJob: (payload: Record<string, unknown>) => apiClient.post<SyncJob>("/api/jobs/sync", payload),
-  cancelJob: (jobId: number) => apiClient.post(`/api/jobs/${jobId}/cancel`),
-  rerunJob: (jobId: number) => apiClient.post<SyncJob>(`/api/jobs/${jobId}/rerun`),
-  pruneLogs: (dryRun = false) => apiClient.post<Record<string, unknown>>(`/api/jobs/logs/prune${dryRun ? "?dry_run=true" : ""}`),
+    apiClient.get<JobEnvelope>(`/api/jobs/${jobId}${includeLog ? "?include_log=true" : ""}`),
+  startSyncJob: (payload: Record<string, unknown>) => apiClient.post<JobEnvelope>("/api/jobs/sync", payload),
+  cancelJob: (jobId: number) => apiClient.post<JobEnvelope>(`/api/jobs/${jobId}/cancel`),
+  rerunJob: (jobId: number) => apiClient.post<JobEnvelope>(`/api/jobs/${jobId}/rerun`),
+  pruneLogs: (dryRun = false) =>
+    apiClient.post<{ ok?: boolean; deleted_count?: number; deleted?: string[]; kept_count?: number }>(
+      `/api/jobs/logs/prune${dryRun ? "?dry_run=true" : ""}`,
+    ),
   listSchedules: () => apiClient.get<{ schedules?: SyncSchedule[] } | SyncSchedule[]>("/api/schedules"),
-  runScheduleNow: (id: number) => apiClient.post(`/api/schedules/${id}/run`),
+  createSchedule: (payload: Record<string, unknown>) => apiClient.post<ScheduleEnvelope>("/api/schedules", payload),
+  updateSchedule: (id: number, payload: Record<string, unknown>) =>
+    apiClient.put<ScheduleEnvelope>(`/api/schedules/${id}`, payload),
+  runScheduleNow: (id: number) => apiClient.post<JobEnvelope>(`/api/schedules/${id}/run`),
   deleteSchedule: (id: number) => apiClient.delete(`/api/schedules/${id}`),
   openJobStream: (jobId: number, offset = 0) =>
     new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/stream?offset=${offset}`),
 };
 
+const ACTIVE_STATUSES = new Set(["running", "queued"]);
 let activeEventSource: EventSource | null = null;
+let streamGen = 0;
 
 interface SyncJobsState {
-  systemStatus: Record<string, unknown> | null;
-  colabUsage: Record<string, unknown> | null;
+  systemStatus: SystemStatusResponse | null;
+  colabUsage: ColabUsageResponse | null;
   jobs: SyncJob[];
   schedules: SyncSchedule[];
   selectedJobId: number | null;
+  selectedJob: SyncJob | null;
   liveLogText: string;
+  streaming: boolean;
   loading: boolean;
+  refreshingColab: boolean;
   statusText: string;
-  loadAll: () => Promise<void>;
+  errorText: string;
+  loadAll: (opts?: { silent?: boolean }) => Promise<void>;
   refreshColab: () => Promise<void>;
   startSync: (payload: Record<string, unknown>) => Promise<void>;
   cancelJob: (jobId: number) => Promise<void>;
   rerunJob: (jobId: number) => Promise<void>;
   selectJobAndStream: (jobId: number) => Promise<void>;
+  clearSelectedJob: () => void;
   closeStream: () => void;
   pruneLogs: () => Promise<void>;
+  createSchedule: (payload: Record<string, unknown>) => Promise<void>;
+  toggleSchedule: (schedule: SyncSchedule) => Promise<void>;
+  runScheduleNow: (id: number) => Promise<void>;
+  deleteSchedule: (id: number) => Promise<void>;
 }
 
 export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
@@ -47,99 +78,255 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
   jobs: [],
   schedules: [],
   selectedJobId: null,
+  selectedJob: null,
   liveLogText: "",
+  streaming: false,
   loading: false,
+  refreshingColab: false,
   statusText: "",
+  errorText: "",
 
-  loadAll: async () => {
-    set({ loading: true, statusText: "" });
+  loadAll: async (opts) => {
+    if (!opts?.silent) {
+      set({ loading: true, errorText: "" });
+    }
     try {
       const [sys, colab, jobsResp, schedResp] = await Promise.all([
         syncJobsApi.getSystemStatus().catch(() => null),
         syncJobsApi.getColabUsage(false).catch(() => null),
-        syncJobsApi.listJobs(25).catch(() => []),
+        syncJobsApi.listJobs(50).catch(() => []),
         syncJobsApi.listSchedules().catch(() => []),
       ]);
+      const jobsList = Array.isArray(jobsResp) ? jobsResp : jobsResp?.jobs || [];
+      const schedulesList = Array.isArray(schedResp) ? schedResp : schedResp?.schedules || [];
+      const currentSelectedId = get().selectedJobId;
+      const updatedSelected =
+        currentSelectedId !== null ? jobsList.find((j) => j.id === currentSelectedId) || get().selectedJob : null;
       set({
         systemStatus: sys,
         colabUsage: colab,
-        jobs: Array.isArray(jobsResp) ? jobsResp : jobsResp?.jobs || [],
-        schedules: Array.isArray(schedResp) ? schedResp : schedResp?.schedules || [],
+        jobs: jobsList,
+        schedules: schedulesList,
+        selectedJob: updatedSelected,
         loading: false,
       });
     } catch (err) {
-      set({ loading: false, statusText: err instanceof Error ? err.message : "Failed to load sync jobs" });
+      set({
+        loading: false,
+        errorText: err instanceof Error ? err.message : "Failed to load sync jobs",
+      });
     }
   },
 
   refreshColab: async () => {
+    set({ refreshingColab: true, errorText: "" });
     try {
       const colab = await syncJobsApi.getColabUsage(true);
-      set({ colabUsage: colab, statusText: "Colab quota refreshed." });
+      set({ colabUsage: colab, refreshingColab: false, statusText: "Colab quota refreshed." });
     } catch (err) {
-      set({ statusText: err instanceof Error ? err.message : "Failed to refresh Colab usage" });
+      set({
+        refreshingColab: false,
+        errorText: err instanceof Error ? err.message : "Failed to refresh Colab usage",
+      });
     }
   },
 
   startSync: async (payload) => {
-    const job = await syncJobsApi.startSyncJob(payload);
-    set({ statusText: `Started sync job #${job.id}` });
-    await get().loadAll();
-    if (job.id) await get().selectJobAndStream(job.id);
+    set({ errorText: "" });
+    try {
+      const resp = await syncJobsApi.startSyncJob(payload);
+      const job = unwrapJob(resp);
+      set({ statusText: job ? `Started sync job #${job.id}` : "Sync job started." });
+      await get().loadAll({ silent: true });
+      if (job?.id) {
+        await get().selectJobAndStream(job.id);
+      }
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to start sync job" });
+    }
   },
 
   cancelJob: async (jobId) => {
-    await syncJobsApi.cancelJob(jobId);
-    await get().loadAll();
+    set({ errorText: "" });
+    get().closeStream();
+    try {
+      await syncJobsApi.cancelJob(jobId);
+      set({ statusText: `Cancelled job #${jobId}.` });
+      await get().loadAll({ silent: true });
+      if (get().selectedJobId === jobId) {
+        const detail = unwrapJob(await syncJobsApi.getJob(jobId, true));
+        if (detail) {
+          set({ selectedJob: detail, liveLogText: detail.log_text || get().liveLogText });
+        }
+      }
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : `Failed to cancel job #${jobId}` });
+    }
   },
 
   rerunJob: async (jobId) => {
-    const job = await syncJobsApi.rerunJob(jobId);
-    await get().loadAll();
-    if (job.id) await get().selectJobAndStream(job.id);
+    set({ errorText: "" });
+    try {
+      const resp = await syncJobsApi.rerunJob(jobId);
+      const job = unwrapJob(resp);
+      set({ statusText: job ? `Re-launched as job #${job.id}.` : `Re-launched job #${jobId}.` });
+      await get().loadAll({ silent: true });
+      if (job?.id) {
+        await get().selectJobAndStream(job.id);
+      }
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : `Failed to rerun job #${jobId}` });
+    }
   },
 
   selectJobAndStream: async (jobId) => {
     get().closeStream();
-    set({ selectedJobId: jobId, liveLogText: "Loading log…" });
+    const myGen = ++streamGen;
+    const existing = get().jobs.find((j) => j.id === jobId) || null;
+    set({ selectedJobId: jobId, selectedJob: existing, liveLogText: "Loading log…", streaming: false, errorText: "" });
     try {
-      const detail = await syncJobsApi.getJob(jobId, true);
-      const initialLog = detail.log_text || "";
-      set({ liveLogText: initialLog });
-      if (detail.status === "running" || detail.status === "queued") {
-        activeEventSource = syncJobsApi.openJobStream(jobId, initialLog.length);
-        activeEventSource.onmessage = (ev) => {
-          try {
-            const parsed = JSON.parse(ev.data) as { chunk?: string; status?: string };
-            if (parsed.chunk) {
-              set((s) => ({ liveLogText: s.liveLogText + parsed.chunk }));
-            }
-            if (parsed.status && parsed.status !== "running" && parsed.status !== "queued") {
-              get().closeStream();
-              void get().loadAll();
-            }
-          } catch {
-            set((s) => ({ liveLogText: s.liveLogText + ev.data }));
-          }
-        };
-        activeEventSource.onerror = () => {
-          get().closeStream();
-        };
+      const resp = await syncJobsApi.getJob(jobId, true);
+      if (myGen !== streamGen) return;
+      const detail = unwrapJob(resp);
+      if (!detail) {
+        set({ liveLogText: "Unable to load job details." });
+        return;
       }
+      const initialLog = detail.log_text || "";
+      const isActive = ACTIVE_STATUSES.has(detail.status);
+      set({ selectedJob: detail, liveLogText: initialLog, streaming: isActive });
+
+      if (!isActive) return;
+
+      const es = syncJobsApi.openJobStream(jobId, initialLog.length);
+      activeEventSource = es;
+
+      const handleStatusPayload = (raw: string) => {
+        if (myGen !== streamGen) return;
+        try {
+          const updated = JSON.parse(raw) as SyncJob;
+          set((s) => ({
+            selectedJob: updated,
+            jobs: s.jobs.map((j) => (j.id === updated.id ? { ...j, ...updated } : j)),
+          }));
+        } catch {
+          // ignore malformed status frame
+        }
+      };
+
+      es.addEventListener("status", (ev) => {
+        handleStatusPayload((ev as MessageEvent).data);
+      });
+
+      es.addEventListener("log", (ev) => {
+        if (myGen !== streamGen) return;
+        try {
+          const parsed = JSON.parse((ev as MessageEvent).data) as { chunk?: string };
+          if (parsed.chunk) {
+            set((s) => ({ liveLogText: s.liveLogText + parsed.chunk }));
+          }
+        } catch {
+          set((s) => ({ liveLogText: s.liveLogText + (ev as MessageEvent).data }));
+        }
+      });
+
+      es.addEventListener("done", (ev) => {
+        if (myGen !== streamGen) return;
+        handleStatusPayload((ev as MessageEvent).data);
+        get().closeStream();
+        void get().loadAll({ silent: true });
+      });
+
+      es.onerror = () => {
+        if (myGen !== streamGen) return;
+        get().closeStream();
+      };
     } catch (err) {
-      set({ liveLogText: err instanceof Error ? err.message : "Unable to load log" });
+      if (myGen !== streamGen) return;
+      set({
+        liveLogText: err instanceof Error ? err.message : "Unable to load log",
+        streaming: false,
+      });
     }
   },
 
+  clearSelectedJob: () => {
+    get().closeStream();
+    set({ selectedJobId: null, selectedJob: null, liveLogText: "" });
+  },
+
   closeStream: () => {
+    streamGen += 1;
     if (activeEventSource) {
       activeEventSource.close();
       activeEventSource = null;
     }
+    if (get().streaming) {
+      set({ streaming: false });
+    }
   },
 
   pruneLogs: async () => {
-    const res = await syncJobsApi.pruneLogs(false);
-    set({ statusText: `Log prune complete: ${JSON.stringify(res)}` });
+    set({ errorText: "" });
+    try {
+      const res = await syncJobsApi.pruneLogs(false);
+      const deleted = res.deleted_count ?? res.deleted?.length ?? 0;
+      set({
+        statusText: deleted > 0 ? `Pruned ${deleted} old log file(s).` : "Logs are already clean (0 files pruned).",
+      });
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to prune logs" });
+    }
+  },
+
+  createSchedule: async (payload) => {
+    set({ errorText: "" });
+    try {
+      await syncJobsApi.createSchedule(payload);
+      set({ statusText: "Recurring schedule created." });
+      await get().loadAll({ silent: true });
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to create schedule" });
+      throw err;
+    }
+  },
+
+  toggleSchedule: async (schedule) => {
+    set({ errorText: "" });
+    try {
+      await syncJobsApi.updateSchedule(schedule.id, { enabled: !schedule.enabled });
+      set({
+        statusText: `${schedule.name || `Schedule #${schedule.id}`} ${schedule.enabled ? "paused" : "enabled"}.`,
+      });
+      await get().loadAll({ silent: true });
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to update schedule" });
+    }
+  },
+
+  runScheduleNow: async (id) => {
+    set({ errorText: "" });
+    try {
+      const resp = await syncJobsApi.runScheduleNow(id);
+      const job = unwrapJob(resp);
+      set({ statusText: job ? `Triggered schedule as job #${job.id}.` : "Schedule triggered." });
+      await get().loadAll({ silent: true });
+      if (job?.id) {
+        await get().selectJobAndStream(job.id);
+      }
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to run schedule" });
+    }
+  },
+
+  deleteSchedule: async (id) => {
+    set({ errorText: "" });
+    try {
+      await syncJobsApi.deleteSchedule(id);
+      set({ statusText: `Deleted schedule #${id}.` });
+      await get().loadAll({ silent: true });
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to delete schedule" });
+    }
   },
 }));

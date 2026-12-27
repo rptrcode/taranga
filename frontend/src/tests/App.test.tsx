@@ -80,4 +80,28 @@ describe("App shell", () => {
     expect(dateDialog).toBeInTheDocument();
     expect(dateDialog).toHaveClass("is-open");
   });
+
+  it("switches distinct theme styles in the Appearance drawer", async () => {
+    mockFetchForApp();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Devotional Songs")).toBeInTheDocument();
+    });
+
+    fireEvent.click(document.getElementById("menu-toggle-btn")!);
+    expect(document.getElementById("appearance-dialog")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Vivid" }));
+    expect(document.documentElement.dataset.carouselTheme).toBe("vivid");
+
+    fireEvent.click(screen.getByRole("button", { name: "Editorial" }));
+    expect(document.documentElement.dataset.carouselTheme).toBe("editorial");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retro" }));
+    expect(document.documentElement.dataset.carouselTheme).toBe("retro");
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimal" }));
+    expect(document.documentElement.dataset.carouselTheme).toBe("minimal");
+  });
 });

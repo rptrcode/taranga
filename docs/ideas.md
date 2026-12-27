@@ -6,7 +6,7 @@
 ## Graduation Workflow (`Capture → Commit → Ship`)
 1. **Capture:** Log new ideas or follow-on enhancements below with brief motivation and open questions.
 2. **Commit:** When prioritized, promote the idea into [docs/features.md](./features.md) (`Planned`) and assign it to a phase in [docs/roadmap.md](./roadmap.md).
-3. **Ship:** Implement under [AGENTS.md](../AGENTS.md) standards, verify via `pytest` + live Web UI/CLI, mark `Done` in [docs/features.md](./features.md), and remove from this parking lot.
+3. **Ship:** Implement under [AGENTS.md](../AGENTS.md) standards, verify with automated checks and applicable live Web UI and CLI workflows, mark `Done` in [docs/features.md](./features.md), and remove from this parking lot.
 
 ---
 

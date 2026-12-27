@@ -98,6 +98,7 @@ class SchedulesService:
         transcript_search_repo: TranscriptSearchRepository | None = None,
         transcript_search_config_provider: YamlTranscriptSearchConfigProvider | None = None,
         archive_dir: Path | None = None,
+        regular_programs_dir: Path | None = None,
     ) -> None:
         self._catalog_provider = catalog_provider
         self._transcript_repo = transcript_repository
@@ -105,6 +106,7 @@ class SchedulesService:
         self._transcript_search_repo = transcript_search_repo
         self._transcript_search_cfg_provider = transcript_search_config_provider
         self._archive_dir = Path(archive_dir) if archive_dir is not None else None
+        self._regular_programs_dir = Path(regular_programs_dir) if regular_programs_dir is not None else None
 
     def get_program_catalog(self) -> ProgramCatalog:
         """Return canonical recurring show headings and slot catalogs for UI display."""
@@ -148,10 +150,22 @@ class SchedulesService:
         return target
 
     def load_normalized_schedule_json(self, filename: str) -> dict[str, Any]:
-        """Read a station schedule JSON file and normalize program titles via config/title_cleanup.yaml."""
+        """Read a station schedule JSON file, apply live YAML regular headings, and normalize titles."""
         target = self.resolve_schedule_data_file(filename)
         payload = json.loads(target.read_text(encoding="utf-8"))
         if isinstance(payload, dict):
+            if self._regular_programs_dir is not None and filename != "stations.json":
+                station_id = str(payload.get("station_id") or Path(filename).stem).strip()
+                days = payload.get("days")
+                if station_id and isinstance(days, (dict, list)):
+                    from app.modules.pipeline.extractor.regular_slots import (
+                        apply_configured_regular_programs,
+                        load_station_regular_programs,
+                    )
+
+                    configured = load_station_regular_programs(self._regular_programs_dir, station_id)
+                    if configured:
+                        apply_configured_regular_programs(days, configured, inject_missing=False)
             return normalize_schedule_payload(payload)
         return payload
 

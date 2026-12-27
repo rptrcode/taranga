@@ -73,16 +73,13 @@ def load_cleanup_rules(yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML) -> _RuleSet
     return rules
 
 
-def normalize_program_title(
-    text: str,
+def _normalize_single_line(
+    line: str,
     lang: str,
     *,
     yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML,
 ) -> str:
-    """Strip tense-inflected broadcast phrasing from a single program title with safe fallback."""
-    if not isinstance(text, str):
-        return text
-    original = _WS_RE.sub(" ", text).strip()
+    original = _WS_RE.sub(" ", line).strip()
     if not original:
         return original
 
@@ -95,6 +92,22 @@ def normalize_program_title(
     return result if result else original
 
 
+def normalize_program_title(
+    text: str,
+    lang: str,
+    *,
+    yaml_path: Path = DEFAULT_TITLE_CLEANUP_YAML,
+) -> str:
+    """Strip tense-inflected broadcast phrasing while preserving `\\n` heading/subheading splits."""
+    if not isinstance(text, str):
+        return text
+    if "\n" in text:
+        parts = [_normalize_single_line(part, lang, yaml_path=yaml_path) for part in text.splitlines()]
+        cleaned = [p for p in parts if p]
+        return "\n".join(cleaned)
+    return _normalize_single_line(text, lang, yaml_path=yaml_path)
+
+
 def normalize_schedule_payload(
     payload: dict[str, Any],
     *,
@@ -102,12 +115,14 @@ def normalize_schedule_payload(
 ) -> dict[str, Any]:
     """Normalize Kannada and English program titles across a station schedule JSON payload."""
     days = payload.get("days")
-    if not isinstance(days, list):
+    if isinstance(days, dict):
+        day_objs = [d for d in days.values() if isinstance(d, dict)]
+    elif isinstance(days, list):
+        day_objs = [d for d in days if isinstance(d, dict)]
+    else:
         return payload
 
-    for day in days:
-        if not isinstance(day, dict):
-            continue
+    for day in day_objs:
         slots = day.get("slots")
         if not isinstance(slots, list):
             continue

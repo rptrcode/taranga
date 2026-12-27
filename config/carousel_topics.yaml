@@ -7,7 +7,7 @@ topics:
     label: Bhakti & Devotional
     label_kn: ಭಕ್ತಿ ಮತ್ತು ಆಧ್ಯಾತ್ಮ
     icon_svg: /static/icons/topics/bhakti.svg
-    accent: "#d97706"
+    accent: "#e08e0b"
     keywords:
       - ಭಕ್ತಿ
       - ಚಿಂತನ
@@ -29,7 +29,7 @@ topics:
     label: News & Bulletins
     label_kn: ವಾರ್ತೆ ಮತ್ತು ಸುದ್ದಿ
     icon_svg: /static/icons/topics/news.svg
-    accent: "#2563eb"
+    accent: "#3b82f6"
     keywords:
       - ವಾರ್ತೆ
       - ಸಮಾಚಾರ
@@ -48,7 +48,7 @@ topics:
     label: Music & Film Songs
     label_kn: ಸಂಗೀತ ಮತ್ತು ಗೀತೆಗಳು
     icon_svg: /static/icons/topics/music.svg
-    accent: "#db2777"
+    accent: "#ec4899"
     keywords:
       - ಗೀತೆ
       - ಗೀತಾ
@@ -91,7 +91,7 @@ topics:
     label: Sports
     label_kn: ಕ್ರೀಡೆ
     icon_svg: /static/icons/topics/sports.svg
-    accent: "#ea580c"
+    accent: "#f97316"
     keywords:
       - ಕ್ರೀಡಾ
       - ಕ್ರೀಡೆ
@@ -106,7 +106,7 @@ topics:
     label: Krishi & Rural
     label_kn: ಕೃಷಿ ಮತ್ತು ಗ್ರಾಮೀಣ
     icon_svg: /static/icons/topics/agriculture.svg
-    accent: "#16a34a"
+    accent: "#22c55e"
     keywords:
       - ಕೃಷಿ
       - ಕಿಸಾನ್
@@ -122,7 +122,7 @@ topics:
     label: Nature & Environment
     label_kn: ಪರಿಸರ ಮತ್ತು ಪ್ರಕೃತಿ
     icon_svg: /static/icons/topics/nature.svg
-    accent: "#15803d"
+    accent: "#10b981"
     keywords:
       - ಕಾಡು
       - ವನಸ್ಪಂದನ
@@ -139,7 +139,7 @@ topics:
     label: Science & Tech
     label_kn: ವಿಜ್ಞಾನ ಮತ್ತು ತಂತ್ರಜ್ಞಾನ
     icon_svg: /static/icons/topics/tech.svg
-    accent: "#0284c7"
+    accent: "#06b6d4"
     keywords:
       - ತಂತ್ರಜ್ಞಾನ
       - ವಿಜ್ಞಾನ
@@ -152,7 +152,7 @@ topics:
     label: Youth & Education
     label_kn: ಯುವವಾಣಿ ಮತ್ತು ಶಿಕ್ಷಣ
     icon_svg: /static/icons/topics/education.svg
-    accent: "#7c3aed"
+    accent: "#8b5cf6"
     keywords:
       - ಯುವವಾಣಿ
       - ವಿದ್ಯಾರ್ಥಿ
@@ -168,7 +168,7 @@ topics:
     label: Literature & Drama
     label_kn: ಸಾಹಿತ್ಯ ಮತ್ತು ನಾಟಕ
     icon_svg: /static/icons/topics/literature.svg
-    accent: "#9333ea"
+    accent: "#c026d3"
     keywords:
       - ನಾಟಕ
       - ಕಥೆ
@@ -191,7 +191,7 @@ topics:
     label: Health, Women & Family
     label_kn: ಆರೋಗ್ಯ, ಮಹಿಳಾ ಮತ್ತು ಕುಟುಂಬ
     icon_svg: /static/icons/topics/health.svg
-    accent: "#0d9488"
+    accent: "#14b8a6"
     keywords:
       - ಆರೋಗ್ಯ
       - ಆಯುಷ್
@@ -220,7 +220,7 @@ topics:
     label: Culture & Heritage
     label_kn: ಸಂಸ್ಕೃತಿ ಮತ್ತು ಪರಂಪರೆ
     icon_svg: /static/icons/topics/culture.svg
-    accent: "#b45309"
+    accent: "#e11d48"
     keywords:
       - ಸಂಸ್ಕೃತಿ
       - ಕಲಾ
@@ -239,7 +239,7 @@ topics:
     label: Talk & Interactive
     label_kn: ಸಂವಾದ ಮತ್ತು ಮಾತುಕತೆ
     icon_svg: /static/icons/topics/talk.svg
-    accent: "#4f46e5"
+    accent: "#6366f1"
     keywords:
       - ಮಾತು
       - ಮಾತಿನ

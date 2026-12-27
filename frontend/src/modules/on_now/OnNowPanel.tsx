@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { pickStrictLocalizedText, pickStrictStationLabel } from "../../core/langFilter";
-import { translateUi } from "../../core/uiHelpers";
+import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { usePlayerStore } from "../player/playerStore";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
@@ -14,10 +14,15 @@ export const OnNowPanel: React.FC = () => {
   const refresh = useOnNowStore((s) => s.refresh);
 
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
+  const carouselTopics = useSchedulesStore((s) => s.carouselTopics);
   const getStationById = useSchedulesStore((s) => s.getStationById);
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
+  const playerMode = usePlayerStore((s) => s.mode);
+  const playerPlaying = usePlayerStore((s) => s.isPlaying);
+  const playerStationId = usePlayerStore((s) => s.stationId);
   const playLive = usePlayerStore((s) => s.playLive);
+  const stopAll = usePlayerStore((s) => s.stopAll);
 
   useEffect(() => {
     void refresh();
@@ -28,18 +33,17 @@ export const OnNowPanel: React.FC = () => {
   return (
     <section id="on-now-panel" className="canvas-panel">
       <div className="canvas-panel-header">
-        <h2>
-          <span>{translateUi(uiStrings, "on_now_title", lang, "What's On Now Across Stations")}</span>
-          {istClock && <span className="on-now-clock"> ({istClock} IST)</span>}
-        </h2>
+        <div className="on-now-title-row">
+          <h2>{translateUi(uiStrings, "on_now_title", lang, "What's On Now Across Stations")}</h2>
+          {istClock && <span className="on-now-clock">🕒 {istClock} IST</span>}
+        </div>
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={() => void refresh()}>
-            {translateUi(uiStrings, "refresh", lang, "Refresh")}
+          <button type="button" className="btn btn-sm" onClick={() => void refresh()} disabled={loading}>
+            {loading ? "Refreshing…" : `↻ ${translateUi(uiStrings, "refresh", lang, "Refresh")}`}
           </button>
         </div>
       </div>
-      {loading && <p className="status-inline">Loading…</p>}
-      {error && <p className="status-inline error-text">{error}</p>}
+      {error && <div className="sync-banner is-error">{error}</div>}
       <div id="on-now-grid" className="on-now-grid">
         {entries.map((entry) => {
           const stMeta = getStationById(entry.station_id) || {
@@ -55,27 +59,59 @@ export const OnNowPanel: React.FC = () => {
           const nextTitle = entry.next
             ? pickStrictLocalizedText(entry.next.heading || entry.next.program, lang) || entry.next.time
             : "";
+          const isLiveHere = playerMode === "live" && playerStationId === entry.station_id && playerPlaying;
+          const topic = entry.current
+            ? resolveCarouselTopic(
+                { heading: curTitle, program: entry.current.program, tags: entry.current.tags },
+                carouselTopics,
+                lang,
+              )
+            : null;
+          const cardStyle: React.CSSProperties = {};
+          if (topic?.accent) (cardStyle as Record<string, string>)["--topic-accent"] = topic.accent;
 
           return (
-            <article key={entry.station_id} className="on-now-card">
+            <article
+              key={entry.station_id}
+              className={`on-now-card${isLiveHere ? " is-live-playing" : ""}`}
+              style={cardStyle}
+            >
               <div className="on-now-card-head">
-                <strong>{label}</strong>
+                <div className="on-now-station-meta">
+                  <strong>{label}</strong>
+                  {topic?.displayLabel && <span className="card-topic-eyebrow">{topic.displayLabel}</span>}
+                </div>
                 {stMeta.live_stream_url && (
                   <button
                     type="button"
-                    className="btn btn-sm btn-live"
-                    onClick={() => void playLive(stMeta, label, settings)}
+                    className={`btn btn-sm btn-live${isLiveHere ? " is-active" : ""}`}
+                    onClick={() => (isLiveHere ? stopAll() : void playLive(stMeta, label, settings))}
                   >
-                    ● {translateUi(uiStrings, "live", lang, "Live")}
+                    {isLiveHere ? (
+                      <>
+                        <span className="eq-bars" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>{" "}
+                        {translateUi(uiStrings, "stop", lang, "Stop")}
+                      </>
+                    ) : (
+                      <>● {translateUi(uiStrings, "live", lang, "Live")}</>
+                    )}
                   </button>
                 )}
               </div>
+
               <div className="on-now-current">
-                <span className="slot-time">{entry.current?.time || ""}</span> {curTitle}
+                {entry.current?.time && <span className="slot-time-badge">{entry.current.time}</span>}
+                <span className="on-now-current-title">{curTitle}</span>
               </div>
+
               {nextTitle && (
                 <div className="on-now-next">
-                  Next ({entry.next?.time}): {nextTitle}
+                  <span className="on-now-next-label">Next {entry.next?.time || ""}</span>
+                  <span>{nextTitle}</span>
                 </div>
               )}
             </article>

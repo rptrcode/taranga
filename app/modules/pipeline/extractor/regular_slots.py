@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+import re
 from typing import Any
 
 from app.core.config import load_yaml_mapping
@@ -11,6 +12,50 @@ from app.core.config import load_yaml_mapping
 from .time_parser import hhmm_to_minutes, period_from_minutes
 
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_TRAILING_PUNCT_RE = re.compile(r"[\s.,:;—–\-/|]+$")
+_LEADING_SEP_RE = re.compile(r"^(?:ದಲ್ಲಿ|ಕಾರ್ಯಕ್ರಮದಲ್ಲಿ|ಕಾರ್ಯಕ್ರಮ\s*:?)?[\s,.:;—–\-/|]+")
+
+
+def _norm_compare(text: str) -> str:
+    return _TRAILING_PUNCT_RE.sub("", re.sub(r"\s+", " ", text.strip())).casefold()
+
+
+def _merge_regular_title_and_transcript(
+    yaml_title: str,
+    existing_text: str,
+    *,
+    extra_prefixes: list[str] | tuple[str, ...] = (),
+) -> str:
+    """Use `yaml_title` as heading and `existing_text` transcription details as `\\n`-separated subheading."""
+    title = yaml_title.strip()
+    existing = str(existing_text or "").strip()
+    if not title:
+        return existing
+    if not existing:
+        return title
+
+    if "\n" in existing:
+        _first, _, rest = existing.partition("\n")
+        sub = rest.strip()
+        return f"{title}\n{sub}" if sub else title
+
+    if _norm_compare(existing) == _norm_compare(title):
+        return title
+
+    candidates = [title, *[str(p).strip() for p in extra_prefixes if str(p).strip()]]
+    candidates.sort(key=len, reverse=True)
+    lower_existing = existing.casefold()
+    for prefix in candidates:
+        lower_prefix = prefix.casefold()
+        if lower_existing.startswith(lower_prefix):
+            tail = existing[len(prefix) :]
+            if not tail.strip():
+                return title
+            cleaned_tail = _LEADING_SEP_RE.sub("", tail).strip()
+            if cleaned_tail != tail.strip():
+                return f"{title}\n{cleaned_tail}" if cleaned_tail else title
+
+    return f"{title}\n{existing}"
 
 
 def load_station_regular_programs(regular_programs_dir: Path | None, station_id: str) -> list[dict[str, Any]]:
@@ -34,14 +79,22 @@ def _expand_entry_times(raw_time: Any) -> list[str]:
 
 
 def apply_configured_regular_programs(
-    days: dict[str, dict[str, Any]],
+    days: dict[str, dict[str, Any]] | list[dict[str, Any]],
     configured: list[dict[str, Any]],
+    *,
+    inject_missing: bool = True,
 ) -> None:
-    """Enrich matching slots and inject missing `expected_from_schedule` slots for every known day."""
+    """Use YAML regular titles as headings (keeping transcript details in subheadings) and optionally inject missing slots."""
     if not configured or not days:
         return
 
-    for iso_day, day_obj in days.items():
+    day_items: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(days, dict):
+        day_items = [(str(k), v) for k, v in days.items() if isinstance(v, dict)]
+    elif isinstance(days, list):
+        day_items = [(str(d.get("date") or ""), d) for d in days if isinstance(d, dict)]
+
+    for iso_day, day_obj in day_items:
         try:
             weekday = _WEEKDAY_NAMES[date.fromisoformat(iso_day).weekday()]
         except ValueError:
@@ -59,6 +112,7 @@ def apply_configured_regular_programs(
             rom = str(title.get("rom") or "").strip()
             if not (kn or en or rom):
                 continue
+            kn_prefixes = [str(p).strip() for p in (entry.get("cleanup_kn_prefixes") or []) if str(p).strip()]
 
             for hhmm in _expand_entry_times(entry.get("time")):
                 slot_min = hhmm_to_minutes(hhmm)
@@ -67,15 +121,19 @@ def apply_configured_regular_programs(
                 existing = by_time.get(hhmm)
                 if existing is not None:
                     prog = existing.setdefault("program", {"kn": "", "en": "", "rom": ""})
-                    if not prog.get("kn") and kn:
-                        prog["kn"] = kn
-                    if not prog.get("en") and en:
-                        prog["en"] = en
-                    if not prog.get("rom") and rom:
-                        prog["rom"] = rom
-                    if kn and not existing.get("configured_program_tag"):
-                        existing["configured_program_tag"] = kn
-                else:
+                    if kn:
+                        prog["kn"] = _merge_regular_title_and_transcript(
+                            kn,
+                            str(prog.get("kn") or ""),
+                            extra_prefixes=kn_prefixes,
+                        )
+                    if en:
+                        prog["en"] = _merge_regular_title_and_transcript(en, str(prog.get("en") or ""))
+                    if rom:
+                        prog["rom"] = _merge_regular_title_and_transcript(rom, str(prog.get("rom") or ""))
+                    if kn or en:
+                        existing["configured_program_tag"] = kn or en
+                elif inject_missing:
                     new_slot = {
                         "time": hhmm,
                         "period": period_from_minutes(slot_min),
@@ -94,7 +152,8 @@ def apply_configured_regular_programs(
                     slots.append(new_slot)
                     by_time[hhmm] = new_slot
 
-        slots.sort(key=lambda s: s["time"])
+        if inject_missing:
+            slots.sort(key=lambda s: s["time"])
 
 
 def detect_regular_program_clusters(

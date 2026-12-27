@@ -90,13 +90,10 @@ export interface ProgramCatalogResponse {
 
 export interface SettingsMap {
   theme?: string;
-  font_color?: string;
   font_size?: string;
-  ui_font_family?: string;
   station_name_language?: string;
   default_station?: string;
   carousel_theme?: string;
-  carousel_height_preset?: string;
   card_title_max_chars?: number | string;
   card_subheading_max_chars?: number | string;
   card_title_max_lines?: number | string;
@@ -111,8 +108,6 @@ export interface SettingsMap {
   live_switch_tone_style?: string;
   live_switch_tone_duration?: number | string;
   live_switch_tone_volume?: number | string;
-  ui_transition_style?: string;
-  ui_transition_seconds?: number | string;
   hidden_tags?: string[];
   [key: string]: unknown;
 }
@@ -261,12 +256,19 @@ export interface SyncJob {
   id: number;
   title?: string;
   status: string;
+  triggered_by?: string;
+  schedule_id?: number | null;
+  params?: Record<string, unknown>;
+  current_stage?: string | null;
+  completed_stages?: string[];
+  log_path?: string;
+  pid?: number | null;
   command?: string;
   created_at?: string;
-  started_at?: string;
-  finished_at?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
   exit_code?: number | null;
-  summary_text?: string;
+  summary_text?: string | null;
   log_text?: string;
 }
 
@@ -274,12 +276,70 @@ export interface SyncSchedule {
   id: number;
   name?: string;
   enabled: boolean;
+  cadence?: string;
+  time_hhmm?: string;
+  weekday?: number | null;
+  interval_minutes?: number | null;
+  window_start_hhmm?: string | null;
+  window_end_hhmm?: string | null;
+  rotate_stations?: boolean;
+  rotation_index?: number;
+  next_station?: string | null;
+  params?: Record<string, unknown>;
   cron_or_time?: string;
   time_ist?: string;
   days?: string[];
   stages?: string;
-  next_run_at?: string;
-  last_run_at?: string;
+  next_run_at?: string | null;
+  last_run_at?: string | null;
+  last_job_id?: number | null;
+  [key: string]: unknown;
+}
+
+export interface ColabUsageResponse {
+  available?: boolean;
+  balance_cu?: number;
+  usage_rate_text?: string | null;
+  est_hours_remaining?: number | null;
+  active_assignments?: number;
+  cached?: boolean;
+  error?: string;
+  [key: string]: unknown;
+}
+
+export interface SystemStatusResponse {
+  archive?: {
+    exists?: boolean;
+    path?: string;
+    day_count?: number;
+    latest_day?: string | null;
+    disk_free_gb?: number | null;
+    disk_total_gb?: number | null;
+    disk_used_pct?: number | null;
+  };
+  pending_wavs?: {
+    total?: number;
+    by_station?: Array<{ station: string; count: number }>;
+  };
+  extract_cache?: {
+    all_up_to_date?: boolean;
+    stations?: Array<{
+      id: string;
+      up_to_date: boolean;
+      breakdown: string;
+      cache_summary: string;
+    }>;
+  };
+  remote_pull?: {
+    ssh_host?: string;
+  };
+  colab?: {
+    default_gpu?: string;
+    supported_gpus?: string[];
+  };
+  scheduled_stations?: string[];
+  today_live_sync?: Record<string, unknown>;
+  active_job?: SyncJob | null;
   [key: string]: unknown;
 }
 

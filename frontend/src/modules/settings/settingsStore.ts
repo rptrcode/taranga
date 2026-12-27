@@ -5,22 +5,22 @@ import type { SettingsMap, UiLang } from "../../core/types";
 
 const LOCAL_PREFS_KEY = "taranga_local_prefs_v1";
 
-const THEMES = ["dark", "light", "system"] as const;
-const FONT_COLORS = [
-  "default",
-  "indigo",
-  "teal",
-  "blue",
-  "gold",
-  "purple",
-  "burgundy",
-  "forest",
-  "rust",
-  "magenta",
-  "charcoal",
+export interface ThemeStyleOption {
+  id: "vivid" | "aurora" | "editorial" | "retro" | "midnight" | "minimal";
+  label: string;
+  swatch: string;
+}
+
+export const THEME_STYLES: readonly ThemeStyleOption[] = [
+  { id: "vivid", label: "Vivid", swatch: "linear-gradient(135deg, #0f766e 45%, #db2777 55%)" },
+  { id: "aurora", label: "Aurora", swatch: "linear-gradient(135deg, #061318 45%, #14b8a6 55%)" },
+  { id: "editorial", label: "Editorial", swatch: "linear-gradient(135deg, #f8f3ea 45%, #ea580c 55%)" },
+  { id: "retro", label: "Retro", swatch: "linear-gradient(135deg, #281912 45%, #f59e0b 55%)" },
+  { id: "midnight", label: "Midnight", swatch: "linear-gradient(135deg, #070614 45%, #8b5cf6 55%)" },
+  { id: "minimal", label: "Minimal", swatch: "linear-gradient(135deg, #0c0c0e 45%, #fafafa 55%)" },
 ] as const;
-const CAROUSEL_THEMES = ["aurora", "classic", "vibrant", "editorial", "minimal", "retro", "vivid", "pastel"] as const;
-const CAROUSEL_HEIGHTS = ["compact", "medium", "tall"] as const;
+
+const VALID_THEME_STYLE_IDS = new Set<string>(THEME_STYLES.map((t) => t.id));
 const FONT_SIZES = ["small", "medium", "large", "125", "150", "175", "200"] as const;
 
 const FONT_SIZE_SCALE: Record<string, string> = {
@@ -42,6 +42,11 @@ export const FONT_SIZE_LABELS: Record<string, string> = {
   "175": "175%",
   "200": "200%",
 };
+
+export function normalizeThemeStyle(raw: unknown): ThemeStyleOption["id"] {
+  const value = String(raw || "aurora").trim().toLowerCase();
+  return VALID_THEME_STYLE_IDS.has(value) ? (value as ThemeStyleOption["id"]) : "aurora";
+}
 
 export const settingsApi = {
   getSettings: () => apiClient.get<{ settings: SettingsMap }>("/api/settings"),
@@ -79,11 +84,7 @@ export function applySettingsToDocument(settings: SettingsMap): void {
         ? "dark"
         : theme;
   html.dataset.theme = resolvedTheme;
-  html.dataset.fontColor = String(settings.font_color || "indigo");
-  html.dataset.carouselTheme = String(settings.carousel_theme || "aurora");
-  html.dataset.carouselHeight = String(settings.carousel_height_preset || "compact");
-  html.dataset.uiFont = String(settings.ui_font_family || "system");
-  html.dataset.transitionStyle = String(settings.ui_transition_style || "unfold");
+  html.dataset.carouselTheme = normalizeThemeStyle(settings.carousel_theme);
   html.lang = normalizeUiLang(settings.station_name_language);
 
   const scale = FONT_SIZE_SCALE[String(settings.font_size || "125")] || "1.25";
@@ -103,21 +104,15 @@ interface SettingsState {
   saveAdminSettings: (next: SettingsMap) => Promise<SettingsMap>;
   resetAdminSettings: () => Promise<SettingsMap>;
   toggleLanguage: (isAdmin: boolean) => Promise<void>;
-  cycleTheme: (isAdmin: boolean) => Promise<void>;
-  cycleFontColor: (isAdmin: boolean) => Promise<void>;
-  cycleCarouselTheme: (isAdmin: boolean) => Promise<void>;
-  cycleCarouselHeight: (isAdmin: boolean) => Promise<void>;
   stepZoom: (delta: -1 | 1, isAdmin: boolean) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: {
     theme: "dark",
-    font_color: "indigo",
     font_size: "125",
     station_name_language: "kannada",
     carousel_theme: "aurora",
-    carousel_height_preset: "compact",
     player_seek_step_seconds: 15,
     sleep_timer_presets_minutes: "30,60,90",
     playback_speed_presets: "0.8,0.9,1,1.15,1.25,1.5",
@@ -134,6 +129,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const resp = await settingsApi.getSettings();
       const serverSettings = resp?.settings || {};
       const merged = { ...get().settings, ...serverSettings, ...readLocalPrefs() };
+      merged.carousel_theme = normalizeThemeStyle(merged.carousel_theme);
       applySettingsToDocument(merged);
       set({
         settings: merged,
@@ -149,17 +145,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setLocalOrSharedSetting: async (key, value, isAdmin) => {
-    const next = { ...get().settings, [key]: value };
+    const nextValue = key === "carousel_theme" ? normalizeThemeStyle(value) : value;
+    const next = { ...get().settings, [key]: nextValue };
     applySettingsToDocument(next);
     set({
       settings: next,
       lang: normalizeUiLang(next.station_name_language),
     });
-    const localPrefs = { ...readLocalPrefs(), [key]: value };
+    const localPrefs = { ...readLocalPrefs(), [key]: nextValue };
     writeLocalPrefs(localPrefs);
     if (isAdmin) {
       try {
-        await settingsApi.updateSettings({ [key]: value });
+        await settingsApi.updateSettings({ [key]: nextValue });
       } catch {
         // Keep local preference even if server rejects
       }
@@ -187,34 +184,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   toggleLanguage: async (isAdmin) => {
     const nextLang = get().lang === "kn" ? "english" : "kannada";
     await get().setLocalOrSharedSetting("station_name_language", nextLang, isAdmin);
-  },
-
-  cycleTheme: async (isAdmin) => {
-    const cur = String(get().settings.theme || "dark");
-    const next = THEMES[(THEMES.indexOf(cur as (typeof THEMES)[number]) + 1) % THEMES.length];
-    await get().setLocalOrSharedSetting("theme", next, isAdmin);
-  },
-
-  cycleFontColor: async (isAdmin) => {
-    const cur = String(get().settings.font_color || "indigo");
-    const next = FONT_COLORS[(FONT_COLORS.indexOf(cur as (typeof FONT_COLORS)[number]) + 1) % FONT_COLORS.length];
-    await get().setLocalOrSharedSetting("font_color", next, isAdmin);
-  },
-
-  cycleCarouselTheme: async (isAdmin) => {
-    const cur = String(get().settings.carousel_theme || "aurora");
-    const next =
-      CAROUSEL_THEMES[(CAROUSEL_THEMES.indexOf(cur as (typeof CAROUSEL_THEMES)[number]) + 1) % CAROUSEL_THEMES.length];
-    await get().setLocalOrSharedSetting("carousel_theme", next, isAdmin);
-  },
-
-  cycleCarouselHeight: async (isAdmin) => {
-    const cur = String(get().settings.carousel_height_preset || "compact");
-    const next =
-      CAROUSEL_HEIGHTS[
-        (CAROUSEL_HEIGHTS.indexOf(cur as (typeof CAROUSEL_HEIGHTS)[number]) + 1) % CAROUSEL_HEIGHTS.length
-      ];
-    await get().setLocalOrSharedSetting("carousel_height_preset", next, isAdmin);
   },
 
   stepZoom: async (delta, isAdmin) => {

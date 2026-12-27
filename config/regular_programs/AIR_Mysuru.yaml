@@ -11,7 +11,7 @@
 station_id: AIR_Mysuru
 
 programs:
-  - time: "06:00"
+  - time: ["06:00", "12:30", "18:00", "23:00"]
     title:
       kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
       en: "Schedule"
@@ -19,7 +19,12 @@ programs:
     title:
       kn: "ಚಿಂತನ"
       en: "Chintana"
-  - time: "06:55"
+  - time: ["06:35", "18:10"]
+    days: [Saturday]
+    title:
+      kn: "ಮಾತಿನ ಓಡಲು ಮುತ್ತಿನ ಕಡಲು"
+      en: "Maatina Odalu Muttina Kadalu"
+  - time: ["06:55","18:20"]
     title:
       kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
       en: "Sanskrit News"
@@ -27,6 +32,15 @@ programs:
     title:
       kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
       en: "Pradesha Samachara"
+  - time: "07:15"
+    days: [Saturday]
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+  - time: "07:30"
+    title:
+      kn: "ಸೇವಾ ವಾಹಿನಿ"
+      en: "Seva vaahini"
   - time: ["07:35", "13:10", "19:35"]  # 10 mins each
     title:
       kn: "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
@@ -35,14 +49,27 @@ programs:
     title:
       kn: "ಹಿಂದಿ ಸಮಾಚಾರ"
       en: "Hindi News"
-  - time: ["08:15", "14:00", "21:00", "23:05"]  # 08:15/21:00: 15 mins, 14:00: 10-15 mins, 23:05: 5 mins
+  - time: ["07:45", "08:40", "20:15"]
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada chitrageethegalu"
+  - time: ["06:05","08:15", "14:00", "18:05", "21:00", "23:05"]  # 08:15/21:00: 15 mins, 14:00: 10-15 mins, 23:05: 5 mins
     title:
       kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
       en: "English News"
+  - time: ["10:00"]
+    days: [Saturday]
+    title:
+      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Carnatic Classical Music"
   - time: "12:35"
     title:
       kn: "ಭಕ್ತಿ ಗೀತೆಗಳು"
       en: "Devotional Songs"
+  - time: "12:45"
+    title:
+      kn: "ಜಾನಪದ ಸಂಗೀತ"
+      en: "Folk Songs"
   - time: "13:00"
     title:
       kn: "ಪ್ರಗತಿ ಪಥ"
@@ -51,32 +78,55 @@ programs:
     title:
       kn: "ಭಾವಗೀತೆಗಳು"
       en: "Bhavageethegalu"
-  - time: "13:30"
+  - time: ["13:30","17:05"]
     title:
       kn: "ಶ್ರೋತೃಗಳ ಮೆಚ್ಚಿನ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Listener Request Film Songs"
   - time: "15:30"
-    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Sunday]
+    days: [Saturday]
+    title:
+      kn: "ಮಕ್ಕಳ ಮಂಟಪ"
+      en: "Makkala Mantapa"
+  - time: "15:30"
+    days: [Monday, Tuesday, Wednesday, Thursday, Sunday]
     title:
       kn: "ಉಮಂಗ್"
       en: "Umang"
-  - time: "18:30"
+  - time: "16:30"
+    days: [Saturday]
     title:
-      kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
-      en: "Jilla Vartha Patra"
+      kn: "ನೆನಪಿನ ಅಂಗಳ"
+      en: "Nenapina Angala"      
+  - time: "16:00"
+    days: [Saturday]
+    title:
+      kn: "ನಾಟಕ"
+      en: "Drama/Naataka"
+  - time: "18:10"
+    days: [Friday]
+    title:
+      kn: "ಮರೆಯಲಾಗದ ಮೈಸೂರಿನ ಮಹನೀಯರು"
+      en: "Mareyalagada mysoorina mahaniyaru"
+  - time: "18:30"
+    days: [Saturday]
+    title:
+      kn: "ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ"
+      en: "Science Programme - Vijnanada Munnade"
   - time: "18:50"
     title:
       kn: "ಕೃಷಿರಂಗ"
       en: "Krishiranga"
   - time: "19:45"
+    days: [Saturday]
     title:
-      kn: "ಚಿತ್ರಗೀತೆಗಳು"
-      en: "Film Songs"
+      kn: "ಸಮಾಚಾರ ದರ್ಶನ"
+      en: "Samachara Darshana"
   - time: "21:15"
     title:
-      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      kn: "ಸ್ಪಾಟ್ಲೈಟ್"
       en: "Spotlight from Delhi"
   - time: "21:30"
+    days: [Saturday]
     title:
-      kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
-      en: "Carnatic Classical Music"
+      kn: "ಯುವ ವಾಹಿನಿ"
+      en: "Yuva vaahini"
