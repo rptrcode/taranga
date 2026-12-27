@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AppDialog } from "../../core/AppDialog";
 import { useAuthStore } from "./authStore";
 
 export const AuthDialog: React.FC = () => {
@@ -8,9 +9,8 @@ export const AuthDialog: React.FC = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  if (!open) return null;
   return (
-    <dialog id="auth-dialog" className="app-dialog" open>
+    <AppDialog id="auth-dialog" open={open} onClose={() => setOpen(false)}>
       <form
         className="dialog-form"
         onSubmit={async (e) => {
@@ -45,7 +45,7 @@ export const AuthDialog: React.FC = () => {
           </button>
         </div>
       </form>
-    </dialog>
+    </AppDialog>
   );
 };
 
@@ -60,9 +60,8 @@ export const UsernameDialog: React.FC = () => {
     setName(listenerName);
   }, [listenerName, open]);
 
-  if (!open) return null;
   return (
-    <dialog id="username-dialog" className="app-dialog username-dialog" open>
+    <AppDialog id="username-dialog" className="username-dialog" open={open} onClose={() => setOpen(false)}>
       <form
         className="dialog-form"
         onSubmit={(e) => {
@@ -92,7 +91,7 @@ export const UsernameDialog: React.FC = () => {
           </button>
         </div>
       </form>
-    </dialog>
+    </AppDialog>
   );
 };
 
@@ -106,9 +105,8 @@ export const NowPlayingDialog: React.FC = () => {
     if (open) void refresh();
   }, [open, refresh]);
 
-  if (!open) return null;
   return (
-    <dialog id="now-playing-dialog" className="app-dialog" open>
+    <AppDialog id="now-playing-dialog" open={open} onClose={() => setOpen(false)}>
       <div className="dialog-header">
         <h2>Now Playing &amp; Listeners</h2>
         <button type="button" className="btn" onClick={() => setOpen(false)}>
@@ -116,14 +114,13 @@ export const NowPlayingDialog: React.FC = () => {
         </button>
       </div>
       <pre className="transcript-text-container">{JSON.stringify(data || {}, null, 2)}</pre>
-    </dialog>
+    </AppDialog>
   );
 };
 
 export const ShortcutsDialog: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
-  if (!open) return null;
   return (
-    <dialog id="shortcuts-dialog" className="app-dialog shortcuts-dialog" open>
+    <AppDialog id="shortcuts-dialog" className="shortcuts-dialog" open={open} onClose={onClose}>
       <div className="dialog-header">
         <h2>Keyboard Shortcuts</h2>
         <button type="button" className="btn" onClick={onClose}>
@@ -146,6 +143,6 @@ export const ShortcutsDialog: React.FC<{ open: boolean; onClose: () => void }> =
         <div className="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Favorites / Regulars / Tags</dd></div>
         <div className="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show / Hide shortcuts</dd></div>
       </dl>
-    </dialog>
+    </AppDialog>
   );
 };

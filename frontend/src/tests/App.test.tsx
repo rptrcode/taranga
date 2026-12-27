@@ -53,4 +53,28 @@ describe("App shell", () => {
     fireEvent.click(screen.getByRole("button", { name: /Recent/i }));
     expect(screen.getByText("Recently Played")).toBeInTheDocument();
   });
+
+  it("opens city picker and date picker dialogs with is-open class", async () => {
+    mockFetchForApp();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Devotional Songs")).toBeInTheDocument();
+    });
+
+    const cityBtn = document.getElementById("city-picker-btn")!;
+    fireEvent.click(cityBtn);
+    const cityDialog = document.getElementById("city-picker-dialog");
+    expect(cityDialog).toBeInTheDocument();
+    expect(cityDialog).toHaveClass("is-open");
+
+    fireEvent.click(document.getElementById("city-picker-close")!);
+    expect(document.getElementById("city-picker-dialog")).not.toBeInTheDocument();
+
+    const dateBtn = document.getElementById("date-picker-btn")!;
+    fireEvent.click(dateBtn);
+    const dateDialog = document.getElementById("date-picker-dialog");
+    expect(dateDialog).toBeInTheDocument();
+    expect(dateDialog).toHaveClass("is-open");
+  });
 });

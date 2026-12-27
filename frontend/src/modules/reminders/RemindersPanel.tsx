@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AppDialog } from "../../core/AppDialog";
 import { getTodayIstIso } from "../../core/dateFormat";
 import { pickStrictStationLabel } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
@@ -162,18 +163,18 @@ export const ReminderDialog: React.FC = () => {
     setError("");
   }, [draft]);
 
-  if (!open || !form) return null;
-
   const update = (patch: Partial<ReminderDraft>) => setForm((f) => (f ? { ...f, ...patch } : f));
 
   return (
-    <dialog id="reminder-dialog" className="app-dialog reminder-dialog" open>
-      <div className="dialog-header">
-        <h2>{form.id ? "Edit Program Reminder" : "Set Program Reminder"}</h2>
-        <button type="button" className="btn" onClick={closeModal}>
-          Close
-        </button>
-      </div>
+    <AppDialog id="reminder-dialog" className="reminder-dialog" open={open && Boolean(form)} onClose={closeModal}>
+      {form && (
+        <>
+          <div className="dialog-header">
+            <h2>{form.id ? "Edit Program Reminder" : "Set Program Reminder"}</h2>
+            <button type="button" className="btn" onClick={closeModal}>
+              Close
+            </button>
+          </div>
       <form
         className="dialog-form reminder-form"
         onSubmit={async (e) => {
@@ -348,6 +349,8 @@ export const ReminderDialog: React.FC = () => {
           </div>
         )}
       </form>
-    </dialog>
+        </>
+      )}
+    </AppDialog>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AppDialog } from "../../core/AppDialog";
 import { formatCalendarMonth, getTodayIstIso, getWeekdayShortLabels } from "../../core/dateFormat";
 import { pickStrictStationLabel } from "../../core/langFilter";
 import { translateUi } from "../../core/uiHelpers";
@@ -17,9 +18,8 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({ open, onClos
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
   const lang = useSettingsStore((s) => s.lang);
 
-  if (!open) return null;
   return (
-    <dialog id="city-picker-dialog" className="app-dialog city-picker-dialog" open>
+    <AppDialog id="city-picker-dialog" className="city-picker-dialog" open={open} onClose={onClose}>
       <div className="dialog-header">
         <h2>{translateUi(uiStrings, "select_station", lang, "Select Station")}</h2>
         <button id="city-picker-close" type="button" className="btn" onClick={onClose}>
@@ -45,7 +45,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({ open, onClos
           );
         })}
       </div>
-    </dialog>
+    </AppDialog>
   );
 };
 
@@ -89,7 +89,7 @@ export const DatePickerDialog: React.FC<DatePickerDialogProps> = ({ open, onClos
   }
 
   return (
-    <dialog id="date-picker-dialog" className="app-dialog date-picker-dialog" open>
+    <AppDialog id="date-picker-dialog" className="date-picker-dialog" open={open} onClose={onClose}>
       <div className="dialog-header">
         <h2>{translateUi(uiStrings, "select_date", lang, "Select Date")}</h2>
         <div className="dialog-header-actions">
@@ -167,7 +167,7 @@ export const DatePickerDialog: React.FC<DatePickerDialogProps> = ({ open, onClos
           );
         })}
       </div>
-    </dialog>
+    </AppDialog>
   );
 };
 
@@ -183,8 +183,6 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({ open, onClos
   const [start, setStart] = useState("06:00");
   const [end, setEnd] = useState("12:00");
 
-  if (!open) return null;
-
   const presets = [
     { label: translateUi(uiStrings, "all_times", lang, "All times"), start: "", end: "" },
     { label: translateUi(uiStrings, "time_morning", lang, "Morning"), start: "05:00", end: "11:59" },
@@ -194,7 +192,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({ open, onClos
   ];
 
   return (
-    <dialog id="time-picker-dialog" className="app-dialog time-picker-dialog" open>
+    <AppDialog id="time-picker-dialog" className="time-picker-dialog" open={open} onClose={onClose}>
       <div className="dialog-header">
         <h2>{translateUi(uiStrings, "select_time", lang, "Select Time")}</h2>
         <button type="button" className="btn" onClick={onClose}>
@@ -234,7 +232,7 @@ export const TimePickerDialog: React.FC<TimePickerDialogProps> = ({ open, onClos
           </button>
         </div>
       </div>
-    </dialog>
+    </AppDialog>
   );
 };
 
@@ -276,9 +274,8 @@ export const TranscriptsDialog: React.FC<TranscriptsDialogProps> = ({ open, onCl
       .catch(() => setText("Failed to fetch transcript."));
   }, [open, activeStationId, selectedSource]);
 
-  if (!open) return null;
   return (
-    <dialog id="transcripts-dialog" className="app-dialog app-dialog-wide" open>
+    <AppDialog id="transcripts-dialog" className="app-dialog-wide" open={open} onClose={onClose}>
       <div className="dialog-header">
         <h2>Schedule Transcripts</h2>
         <button type="button" className="btn" onClick={onClose}>
@@ -300,6 +297,6 @@ export const TranscriptsDialog: React.FC<TranscriptsDialogProps> = ({ open, onCl
       </div>
       {status && <p role="status">{status}</p>}
       <pre className="transcript-text-container">{text}</pre>
-    </dialog>
+    </AppDialog>
   );
 };

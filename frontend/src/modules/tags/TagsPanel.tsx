@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AppDialog } from "../../core/AppDialog";
 import { formatShortDate } from "../../core/dateFormat";
 import { pickStrictLocalizedText, resolveStrictTagLabel } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
@@ -236,58 +237,59 @@ export const RowTagDialog: React.FC<RowTagDialogProps> = ({ slot, onClose }) => 
   const addTagsToSlot = useTagsStore((s) => s.addTagsToSlot);
   const showToast = useToastStore((s) => s.showToast);
 
-  if (!slot) return null;
   return (
-    <dialog id="row-tag-dialog" className="app-dialog" open>
-      <form
-        className="dialog-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const parsed = input
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean);
-          if (!parsed.length) return;
-          try {
-            await addTagsToSlot({
-              station_id: slot.stationId,
-              schedule_date: slot.date,
-              slot_time: slot.time,
-              tags: parsed,
-            });
-            setInput("");
-            setError("");
-            showToast("Tags saved");
-            onClose();
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to add tags");
-          }
-        }}
-      >
-        <h2>Add Tag(s)</h2>
-        <p className="status-inline">
-          {slot.title} ({slot.date} {slot.time})
-        </p>
-        <label htmlFor="row-tag-input">Tag(s) — comma-separated</label>
-        <input
-          id="row-tag-input"
-          type="text"
-          className="control"
-          placeholder="e.g. Bhakti, Music"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          required
-        />
-        {error && <p className="error-text">{error}</p>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary">
-            Save
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <AppDialog id="row-tag-dialog" open={Boolean(slot)} onClose={onClose}>
+      {slot && (
+        <form
+          className="dialog-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const parsed = input
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean);
+            if (!parsed.length) return;
+            try {
+              await addTagsToSlot({
+                station_id: slot.stationId,
+                schedule_date: slot.date,
+                slot_time: slot.time,
+                tags: parsed,
+              });
+              setInput("");
+              setError("");
+              showToast("Tags saved");
+              onClose();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Failed to add tags");
+            }
+          }}
+        >
+          <h2>Add Tag(s)</h2>
+          <p className="status-inline">
+            {slot.title} ({slot.date} {slot.time})
+          </p>
+          <label htmlFor="row-tag-input">Tag(s) — comma-separated</label>
+          <input
+            id="row-tag-input"
+            type="text"
+            className="control"
+            placeholder="e.g. Bhakti, Music"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            required
+          />
+          {error && <p className="error-text">{error}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+    </AppDialog>
   );
 };
