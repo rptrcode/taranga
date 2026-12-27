@@ -1,39 +1,55 @@
 # ತರಂಗ (Taranga) — Rewrite
 
-Modular FastAPI + Vanilla ES Modules PWA + HTTP-only CLI rewrite of the **Taranga** Akashvani Kannada radio schedule, live streaming, and archive web application.
+Modular FastAPI + React/TypeScript Vite PWA + HTTP-only CLI rewrite of the **Taranga** Akashvani Kannada radio schedule, live streaming, and archive web application.
 
 ## Architecture Overview & Status
 
-- **Backend (`app/modules/`):** Modular FastAPI monolith (`router -> service -> repository`) with Pydantic v2 schemas, `Protocol` interfaces, SQLite (`web/tags.db`), and live `mtime`-cached YAML configs under `config/`.
-- **Web UI (`templates/base.html`, `static/js/`):** Carousel-first Vanilla ES Modules PWA with Kannada/English i18n, inline card player, Android background playback, and RFC 5545 `.ics` / `webcal://` program reminders.
+- **Backend (`app/modules/`):** Modular FastAPI monolith (`router -> service -> repository`) with Pydantic v2 schemas, `Protocol` interfaces, SQLite for relational data (tags, favorites, and reminders), atomic JSON for small runtime state (`web/state/`), and live `mtime`-cached YAML configs under `config/`.
+- **Web UI (`frontend/`):** Carousel-first React + TypeScript + Vite PWA with Zustand domain/audio stores, reused CSS themes (`frontend/src/styles/`), Kannada/English i18n, inline card player, background playback, and RFC 5545 `.ics` / `webcal://` program reminders.
 - **CLI (`app/cli/`):** Strict HTTP-only Click frontend over the FastAPI API.
-- **Development Status:** Active pre-release development (Phases 0–3 completed; Phases 4–5 in progress — see [docs/roadmap.md](docs/roadmap.md) and [docs/features.md](docs/features.md)).
+- **Development Status:** Active pre-release development with system design in the [architecture blueprint](docs/architecture.md), delivery status in the [roadmap](docs/roadmap.md), and feature status in the [feature catalog](docs/features.md).
 
-## Documentation
+## Documentation ownership
 
-| Document | Purpose |
+| Source | Owns |
 | --- | --- |
+| [README.md](README.md) | Project overview, setup, and pipeline and OCI workflows |
 | [AGENTS.md](AGENTS.md) | Project-specific agent rules, architecture boundaries, YAML config conventions, and runtime constraints |
-| [docs/roadmap.md](docs/roadmap.md) | Target architecture components, numbered delivery phases (`0`–`6`), and exit checks |
-| [docs/features.md](docs/features.md) | Master committed feature catalog (`#1`–`#48`) with difficulty, priority, and status |
+| [docs/architecture.md](docs/architecture.md) | Living system design and architecture blueprint (topology, module contracts, persistence, security, clients, data flows, and ADR index) |
+| [docs/roadmap.md](docs/roadmap.md) | Delivery phases, milestone status, scope, and exit checks |
+| [docs/features.md](docs/features.md) | Committed feature IDs, scope, priority, and implementation status |
 | [docs/ideas.md](docs/ideas.md) | Uncommitted / parking-lot ideas (`Capture → Commit → Ship`) and open implementation decisions |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Known issues, root causes, fixes, and prevention steps |
-| [docs/adr/](docs/adr/) | Architecture Decision Records |
+| [docs/adr/](docs/adr/) | Accepted architecture decisions, context, and trade-offs |
+| FastAPI `/docs` and `/openapi.json` | HTTP schema generated from the running server. Route implementations and tests cover behavior outside the schema. |
+| `python -m app.cli --help` and `python -m app.pipeline --help` | Current commands and options, with details in subcommand help |
+| [config/](config/) | Checked-in defaults and allowed settings. See [app.yaml](config/app.yaml) for server and path overrides. |
+| [tests/](tests/) | Repeatable verification for implemented behavior. Use the roadmap for live acceptance criteria. |
 | [docs/rewrite.md](docs/rewrite.md) | Archived historical core rewrite parity log (read-only) |
+
+Update the owning source in the same change and link to it from related docs. Run the documentation checks and report any acceptance checks that still require a live environment.
 
 ## Quick Start
 
 ```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+
+# Build the React + TypeScript + Vite PWA frontend
+(cd frontend && npm install && npm run build)
+
 # Run the web server (default port 8069 — live hosted)
 .venv/bin/python -m app.cli serve
 
-# Run the test suite
+# Run frontend tests, documentation checks, or the full Python test suite
+(cd frontend && npm run typecheck && npm test)
+.venv/bin/pytest -q tests/test_documentation.py
 .venv/bin/pytest -q
 ```
 
 ## Colab & OCI Pipeline Workflow
 
-Local runs and OCI overnight runs (`colorcode-vm`, 00:00–05:00 IST) execute the exact same `app.pipeline sync` runner (`ColabCliStageRunner` + `colab/daily_merged_pipeline.py`):
+Local and OCI overnight runs use `app.pipeline sync` with different stage selections. Both use `ColabCliStageRunner` and `colab/daily_merged_pipeline.py` for transcription.
 
 ```bash
 # Local run (example: transcribe latest day on L4 and extract schedules)
@@ -43,7 +59,8 @@ Local runs and OCI overnight runs (`colorcode-vm`, 00:00–05:00 IST) execute th
 ./scripts/deploy_oci.sh
 ```
 
-- **OCI Overnight Runner:** [`scripts/run_oci_overnight.sh`](scripts/run_oci_overnight.sh) runs `python -m app.pipeline sync --stages prep,colab --apply` under a `flock` lock during the 00:00–05:00 IST window.
+- **OCI deployment scope:** The deploy script copies code under `app/`, configs, the worker, scripts, and dependency manifests. Web assets, templates, service management, and post-deploy health checks require separate steps. Use `--dry-run` to preview transfers.
+- **OCI Overnight Runner:** [`scripts/run_oci_overnight.sh`](scripts/run_oci_overnight.sh) runs `python -m app.pipeline sync --stages prep,colab --apply` under a `flock` lock during the 00:00–05:00 IST window by default. The wrapper sets this window and passes GPU and batch options from its environment or command line. The Colab runner reads its other settings from [config/oci.yaml](config/oci.yaml).
 - **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
   - `glossary.json` — combines `manual_words` from [`config/program_headings.yaml`](config/program_headings.yaml) + [`config/stations.yaml`](config/stations.yaml) with auto-learned Kannada word frequencies (`glossary`, `stopwords`, `files_scanned`) computed incrementally from local `transcripts/*/*_combined_clean_kannada.txt`.
   - `station_config.json` — station metadata and headings from `config/stations.yaml` and `config/program_headings.yaml`.

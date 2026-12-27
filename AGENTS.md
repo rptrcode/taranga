@@ -4,7 +4,7 @@
 
 ## Tech Stack & Project Layout
 - **Backend:** Python + FastAPI (Pydantic v2, type hints, `typing.Annotated` with `Depends()`).
-- **Web UI:** Vanilla HTML, CSS, ES Modules (`<script type="module">`), PWA (`static/manifest.json`).
+- **Web UI:** React + TypeScript + Vite PWA (`frontend/`, Zustand state stores, reused CSS themes under `frontend/src/styles/`, `vite-plugin-pwa` with `frontend/src/sw.ts`). Keep `static/icons/` mounted at `/static/icons/`.
 - **HTTP-Only CLI Frontend:** Mirror feature names under `app/cli/modules/<feature>/` with `__init__.py`, `api.py`, `view.py`, and `commands.py`. Keep shared CLI code in `app/cli/core/`.
   - Treat the CLI strictly as an HTTP frontend over the FastAPI API (never import backend repositories or SQLite directly).
   - Route all HTTP requests through `app/cli/core/api_client.py` (`httpx` + cookie persistence).
@@ -13,8 +13,8 @@
 ## Project Workflow & Documentation
 - **Development Stage:** Active pre-release development (no backward-compatibility shims or legacy SQLite migrations until published).
 - Consult and update [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for bugs.
-- Keep [docs/roadmap.md](docs/roadmap.md), [docs/features.md](docs/features.md), [docs/ideas.md](docs/ideas.md), [README.md](README.md), and ADRs under `docs/adr/` (when required) in sync — do **not** update `docs/rewrite.md` (archived historical log).
-- Wire every feature into both the live Web UI shell (`templates/base.html` + `static/js/app.js`) and the HTTP-only CLI frontend (`app/cli/`) so the user can verify it before starting the next feature.
+- Follow the [documentation ownership table](README.md#documentation-ownership). Update the owning source in the same change, link to it from related docs, and run `.venv/bin/pytest -q tests/test_documentation.py`. Keep `docs/rewrite.md` read-only as the archived historical log.
+- Wire every feature into both the live Web UI shell (`frontend/src/App.tsx` + `frontend/src/modules/`) and the HTTP-only CLI frontend (`app/cli/`) so the user can verify it before starting the next feature.
 
 ## Workspace & Runtime Constraints
 - **Never modify `/home/sptr/code/scraper/kannada_translate_schedule/`:** Treat the legacy repository as strictly read-only. Only reference/copy relevant formats and API contracts, and implement all changes exclusively inside `/home/sptr/code/scraper/taranga-rewrite/`.

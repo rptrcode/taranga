@@ -89,7 +89,8 @@ _EXPLICIT_AUDIO_MIME = {
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _STATIC_DIR = _PROJECT_ROOT / "static"
-_TEMPLATES_DIR = _PROJECT_ROOT / "templates"
+_FRONTEND_DIST_DIR = _PROJECT_ROOT / "frontend" / "dist"
+_FRONTEND_ASSETS_DIR = _FRONTEND_DIST_DIR / "assets"
 _REVALIDATE_SUFFIXES = {".js", ".css", ".webmanifest"}
 
 
@@ -156,6 +157,7 @@ def create_app(
             resolved_config.transcript_search_config_path
         ),
         archive_dir=resolved_config.archive_dir,
+        regular_programs_dir=resolved_config.station_config_path.parent / "regular_programs",
     )
     favorites_service = FavoritesService(
         repository=FavoritesRepository(database),
@@ -333,10 +335,10 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def serve_index() -> FileResponse:
-        """Serve the Taranga HTML shell loading modular ES frontends."""
-        index_path = _TEMPLATES_DIR / "base.html"
+        """Serve the React + TypeScript + Vite PWA HTML shell."""
+        index_path = _FRONTEND_DIST_DIR / "index.html"
         if not index_path.is_file():
-            raise NotFoundError("UI shell not found")
+            raise NotFoundError("UI shell not found — run `cd frontend && npm run build`")
         return FileResponse(
             path=index_path,
             media_type="text/html; charset=utf-8",
@@ -345,8 +347,8 @@ def create_app(
 
     @app.get("/sw.js", include_in_schema=False)
     def serve_service_worker() -> FileResponse:
-        """Serve the pass-through PWA service worker from root scope for background playback."""
-        sw_path = _STATIC_DIR / "sw.js"
+        """Serve the Vite PWA Workbox service worker from root scope."""
+        sw_path = _FRONTEND_DIST_DIR / "sw.js"
         if not sw_path.is_file():
             raise NotFoundError("Service worker not found")
         return FileResponse(
@@ -357,8 +359,8 @@ def create_app(
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     def serve_web_manifest() -> FileResponse:
-        """Serve the PWA web app manifest from root scope for mobile installability."""
-        manifest_path = _STATIC_DIR / "manifest.webmanifest"
+        """Serve the Vite PWA web app manifest from root scope for mobile installability."""
+        manifest_path = _FRONTEND_DIST_DIR / "manifest.webmanifest"
         if not manifest_path.is_file():
             raise NotFoundError("Web manifest not found")
         return FileResponse(
@@ -454,6 +456,8 @@ def create_app(
     def unknown_api_endpoint(rest: str) -> None:
         raise NotFoundError(f"API endpoint '/api/{rest}' not found.")
 
+    if _FRONTEND_ASSETS_DIR.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_FRONTEND_ASSETS_DIR)), name="assets")
     if _STATIC_DIR.is_dir():
         app.mount("/static", RevalidatingStaticFiles(directory=str(_STATIC_DIR)), name="static")
 

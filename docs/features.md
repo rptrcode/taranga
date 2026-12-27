@@ -4,7 +4,7 @@
 > Delivery phases and exit checks live in [docs/roadmap.md](./roadmap.md). Uncommitted ideas live in [docs/ideas.md](./ideas.md).
 
 ## Status Definitions
-- **Done:** Implemented, wired in Web UI + HTTP-only CLI (where applicable), tested, and verified.
+- **Done:** Implemented in applicable Web UI and HTTP-only CLI surfaces. Use the tests and roadmap exit checks for verification coverage.
 - **In progress:** Partially shipped or actively being built.
 - **Planned:** Committed to the roadmap and ready to schedule.
 - **Deferred:** Intentionally paused pending prerequisites or higher-priority work.
@@ -27,7 +27,7 @@
 | Player & Carousel | Easy | Medium | Done | #12 Remove List View & Layout Toggle | Standardized Web UI exclusively on Carousel layout; removed legacy table view & config. |
 | Player & Carousel | Easy | Medium | Done | #13 3-Step Carousel Height Presets | `compact` / `medium` (+20%) / `tall` (+40%) configured in `config/ui_settings.yaml`. |
 | Schedule & Live UX | Medium | High | Done | #14 Date Picker Without Pausing Live Audio | Opening date picker switches canvas to Schedule without interrupting Live audio until a recording is played. |
-| Localization & i18n | Medium | High | Done | #15 Full Settings & Controls Localization | Live `config/ui_strings.yaml` exposed on `/api/program-catalog` and applied via `applyUiStrings()`. |
+| Localization & i18n | Medium | High | Done | #15 Full Settings & Controls Localization | Live `config/ui_strings.yaml` exposed on `/api/program-catalog` and applied via `applyUiStrings()`. Shared Settings editing requires admin access, with overrides in `web/state/user_settings.json` by default. |
 | Player & Carousel | Medium | High | Done | #16 Integrated Carousel-Only Player & Unified SVG Icons | Removed bottom player bar; unified inline card player across Schedule & Favorites with animated equalizer icons. |
 | Player & Carousel | Medium | Medium | Done | #17 Additional Carousel Themes & Theme-Colored Live Icon | Added `vivid`, `aurora`, and `pastel` themes (8 total) and theme-inherited Live wave colors. |
 | Regular Programs | Medium | Medium | Done | #18 Interactive Regular Program Episodes View | Clicking a Regular Program card opens its dated episodes list with click-to-play support. |
@@ -37,7 +37,7 @@
 | PWA & Mobile Polish | Difficult | Medium | Planned | #21b Background PWA Playback — iOS Safari | Native HLS stall/error reload recovery, `playsinline`, idle `AudioContext` suspend, and Safari-safe `setPositionState()`. |
 | Telegram & Ops | Difficult | Medium | Planned | #22 Standalone Telegram Bot (`/users`, `/schedule`) | Command dispatcher + long-polling/webhook consuming `PresenceService` & `SchedulesService` with `chat_id` allowlist. |
 | Archive & Storage | Hardest | Low | Planned | #23 Cross-Station Archive Deduplication | Metadata pre-filter + acoustic fingerprinting, canonical file + links, dry-run reports, and ref-counted Trash (`config/archive_dedup.yaml`). |
-| Performance & Architecture | Easy–Medium | High | Done | #24 Event-Driven Sleep & Zero-Polling Loops | Replaced fixed polling in sync scheduler, Telegram reporter, SSE job/console streams, and frontend live slot rollover. |
+| Performance & Architecture | Easy–Medium | High | Done | #24 Event-Driven Sleep & Scheduled Wakeups | Replaced fixed polling in sync scheduler, Telegram reporter, SSE job/console streams, and frontend live slot rollover. |
 | Schedule Cleanup | Easy–Medium | Medium | Done | #25 Neutral Schedule Program Titles | Live `config/title_cleanup.yaml` regex rules stripping past/future broadcast tense phrasing on `GET /data/<station>.json`. |
 | Schedule Cleanup | Easy–Medium | Medium | Done | #26 Long-Title Regular & Topic Fallback | `max_heading_chars: 50` fallback in `ProgramHeadingSplitter` via Regular Programs & Carousel Topics. |
 | Stream Reliability | Medium | High | Planned | #27 Daily Playwright Live Stream URL Capture & Sync | Headless Playwright `.m3u8` capture + HLS validation, `--dry-run`/`--apply` sync to `config/stations.yaml` via `config/stream_discovery.yaml`. |
@@ -49,7 +49,7 @@
 | Discovery & Sharing | Medium | High | Done | #33 Cross-Date / Cross-Station Full-Text Search | `GET /api/schedules/search` and CLI `schedules search` across Kannada, English, romanized titles, and tags. |
 | Discovery & Sharing | Medium | High | Done | #34 Multi-Station "What's On Now" Live Overview Grid | `GET /api/schedules/on-now`, `#on-now-panel` with 60s refresh & one-tap Live stream, and CLI `schedules on-now`. |
 | PWA & Mobile Polish | Difficult | Medium | Planned | #35 Offline Episode Pinning / Downloads in PWA | Pin/cache specific recorded episodes via Cache Storage / IndexedDB with storage-quota indicators and one-tap removal. |
-| Reminders & Calendar | Medium–Difficult | High | Done | #36 Program Reminders & Native Android Calendar Sync | SQLite `program_reminders`, `config/reminders.yaml`, RFC 5545 live `/feeds/reminders.ics` + single `.ics` + Google Calendar quick-add, card bell UI, and CLI `reminders`. |
+| Reminders & Calendar | Medium–Difficult | High | Done | #36 Program Reminders & Calendar Export | SQLite `program_reminders`, `config/reminders.yaml`, RFC 5545 live `/feeds/reminders.ics` + single `.ics` + Google Calendar quick-add, card bell UI, and CLI `reminders`. |
 | Audio Polish | Medium | Medium | Planned | #37 Volume Leveling / Loudness Normalization | Consistent loudness across stations/recordings via Web Audio dynamics compression and/or EBU R128 pipeline normalization. |
 | Telegram & Ops | Easy | High | Done | #38 Proactive Telegram Ops Alerts | `ops_alerts` in `config/telegram.yaml`: failed jobs, disk/stale/WAV/Colab/stream checks, cooldowns, quiet hours, and morning digest. |
 | Archive & Storage | Medium | High | Planned | #39 Smart Archive Retention Policy | `config/retention.yaml` with `--dry-run`/`--apply` pruning older than `N` days while protecting Favorited and Tagged slots. |
@@ -57,10 +57,11 @@
 | Analytics & Ops | Medium | Low | Planned | #41 Admin Listening Insights Dashboard | Admin-only weekly/monthly summary of top stations, most-played programs, peak hours, and Live vs. Archive share. |
 | Feeds & Integrations | Easy–Medium | Medium | Done | #42 Podcast / RSS Feed Export | RSS 2.0 + iTunes XML feed at `GET /feeds/{station_id}.xml` and `GET /feeds/index.json`. |
 | Stream Reliability | Easy | High | Planned | #43 Backup Live Stream URL & Domain Allowlist | Optional `fallback_live_stream_url` in `config/stations.yaml` for automatic failover + trusted-domain validation for `#27`. |
-| Audio Pipeline | Medium | High | Done | #44 Audio Quality Checks, Corrupt/Silent Cleanup & 1-Hour Combining | Post-extract QC deleting/quarantining bad/silent files and losslessly merging past-day 15m chunks into `:00`-aligned hour files. |
+| Audio Pipeline | Medium | High | Done | #44 Audio Quality Checks, Corrupt/Silent Cleanup & 1-Hour Combining | Date-scoped post-extract QC and lossless merging of past-day 15-minute chunks. Silence detection is opt-in in `config/audio_metadata.yaml`. Today-only extraction skips archive maintenance. |
 | Operations & Security | Easy | High | Done | #45 Sync/Console Log Rotation & Secret Redaction | `log_retention` in `config/sync_jobs.yaml`, secret redaction across logs/SSE/summaries, auto-prune, and CLI `sync-jobs prune-logs`. |
 | Audio Pipeline | Difficult | Low | Planned | #46 Program-Boundary Offset Detection | Detect silence/speech-music transitions near slot boundaries to suggest accurate start offsets without mutating originals. |
 | Audio Pipeline | Easy–Medium | Medium | Done | #47 ID3 / MP4 Metadata Tagging for Archive Files | Lossless `ffmpeg -c copy` tagging, on-the-fly `/archive/download/{rel_path}`, inline Download button, and CLI `schedules archive-maintenance`. |
 | Audio Pipeline | Easy–Medium | Medium | Planned | #48 Program Chapter Markers in Combined `.m4a` Hour Files | Embed FFmpeg `FFMETADATA1` chapter markers for each program inside combined 1-hour `.m4a` files (builds on `#44` & `#47`). |
 | Discovery & Sharing | Medium | High | Done | #49 Listener-Facing Transcript Full-Text Search | Incremental SQLite FTS5 index over cleaned Kannada/English transcripts (`config/transcript_search.yaml`), `GET /api/schedules/transcript-search`, `#transcript-search-panel` with slot jump & playback, and CLI `schedules search-transcripts`. |
 | Schedule & Live UX | Medium | High | Done | #50 Live Bookmarks & Deferred Slot/Archive Resolution | One-tap `☆ Save Live` on `#live-player` saving unlisted/unscheduled live moments as pending Favorites; `GET /api/schedules/resolve-slot` auto-hydrates matched titles, `fm_archive/` fallback files, and exact `seek_seconds` once synced; CLI `schedules resolve-slot`. |
+| Frontend Architecture | Difficult | Medium | Done | #51 React + TypeScript + Vite PWA Frontend Migration | Big-bang cutover from Vanilla ES Modules to React + TypeScript + Vite PWA (`vite-plugin-pwa`) using **Zustand** for domain/audio state and **reusing existing CSS** (8 themes + carousel/mobile shell); singleton audio engine for HLS/Media Session/background playback; FastAPI serves `frontend/dist/` while preserving `/static/icons/` and Workbox bypass for `/api/`, `/archive/`, `/data/`, and Range requests. |
