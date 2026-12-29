@@ -15,7 +15,7 @@ const STAGE_LABELS: Record<string, string> = {
   extract: "Extract",
 };
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const INPLACE_PROGRESS_RE = /^((?:pull|pull_transcripts|prep|extract)\s+\[[^\]]+\]\s+[^:]+):/i;
+const INPLACE_PROGRESS_RE = /^((?:pull|pull_transcripts|prep|extract|maintenance\s+(?:cleanup|combine|tagging))\s+\[[^\]]+\]\s+[^:]+):/i;
 const COLAB_INPLACE_PATTERNS: Array<{ re: RegExp; key: (m: RegExpExecArray) => string }> = [
   { re: /^\[[^\]]+\]\s+\[colab hb\]\s+([^|]+)\|/i, key: (m) => `colab-hb:${m[1].trim().toLowerCase()}` },
   { re: /\[HEARTBT\s*\]\s+([^\s|]+)/i, key: (m) => `colab-heartbt:${m[1].trim().toLowerCase()}` },

@@ -433,6 +433,7 @@ def cleanup_bad_audio_files(
     limit: int | None = None,
     force: bool = False,
     state_path: Path | None = None,
+    emit: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Detect and delete/quarantine 0-byte, corrupt, truncated, or silent archive files."""
     today = today_ist or datetime.now(_IST_TZ).strftime("%Y-%m-%d")
@@ -452,6 +453,8 @@ def cleanup_bad_audio_files(
     skipped_cached = 0
     bad_files: list[dict[str, Any]] = []
     freed_bytes = 0
+    total_candidates = len(candidates)
+    last_group: tuple[str, str] | None = None
 
     for path, st_id, iso_day, _start_min, _ddmmyy, _dur_min, _suffix in candidates:
         if cfg.cleanup_skip_today and iso_day >= today:
@@ -468,6 +471,14 @@ def cleanup_bad_audio_files(
         if not force and cached_fp == [size, mtime_ns]:
             skipped_cached += 1
             continue
+        if emit is not None:
+            group = (iso_day, st_id)
+            if group != last_group or (scanned > 0 and scanned % 50 == 0):
+                last_group = group
+                emit(
+                    f"maintenance cleanup [{iso_day}] {st_id}: "
+                    f"{scanned + skipped_cached}/{total_candidates} checked (bad={len(bad_files)})"
+                )
 
         scanned += 1
         reason = ""
@@ -561,6 +572,7 @@ def combine_hourly_chunks(
     dry_run: bool = True,
     today_ist: str | None = None,
     limit: int | None = None,
+    emit: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Combine contiguous 15-min chunks within each :00-aligned hour for completed past days."""
     today = today_ist or datetime.now(_IST_TZ).strftime("%Y-%m-%d")
@@ -584,9 +596,20 @@ def combine_hourly_chunks(
 
     combined: list[dict[str, Any]] = []
     errors: list[str] = []
+    sorted_buckets = sorted(buckets.items())
+    total_buckets = len(sorted_buckets)
+    last_group: tuple[str, str] | None = None
 
-    for (st_id, iso_day, _hour, parent_dir), hour_chunks in sorted(buckets.items()):
+    for bucket_idx, ((st_id, iso_day, _hour, parent_dir), hour_chunks) in enumerate(sorted_buckets, start=1):
         runs = find_contiguous_hour_runs(hour_chunks, chunk_step_min=cfg.chunk_duration_minutes)
+        if runs and emit is not None:
+            group = (iso_day, st_id)
+            if group != last_group or (len(combined) > 0 and len(combined) % 5 == 0):
+                last_group = group
+                emit(
+                    f"maintenance combine [{iso_day}] {st_id}: "
+                    f"{len(combined)} merged ({bucket_idx}/{total_buckets} hrs)"
+                )
         for run in runs:
             if limit is not None and limit > 0 and len(combined) >= limit:
                 break
@@ -721,6 +744,7 @@ def tag_archive_files(
     dry_run: bool = True,
     force: bool = False,
     limit: int | None = None,
+    emit: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Embed station/date/program ID3/MP4 tags into archive files, skipping already-matching files."""
     entries = _iter_target_audio_files(
@@ -768,10 +792,19 @@ def tag_archive_files(
     tagged: list[dict[str, Any]] = []
     skipped = 0
     errors: list[str] = []
+    last_group: tuple[str, str] | None = None
 
     for path, st_id, iso_day, start_min, _ddmmyy, _dur_min, _suffix in entries:
         if len(tagged) >= max_items:
             break
+        if emit is not None:
+            group = (iso_day, st_id)
+            if group != last_group or (len(tagged) > 0 and len(tagged) % 10 == 0):
+                last_group = group
+                emit(
+                    f"maintenance tagging [{iso_day}] {st_id}: "
+                    f"{len(tagged)}/{max_items} tagged (skipped={skipped})"
+                )
         rel_str = path.relative_to(archive_dir).as_posix()
         st_label = station_labels.get(st_id, st_id)
         slot_time, titles = _get_station_map(st_id).get(rel_str, (f"{start_min // 60:02d}:{start_min % 60:02d}", []))
@@ -862,6 +895,7 @@ def run_archive_maintenance(
             limit=limit,
             force=force_cleanup,
             state_path=effective_state,
+            emit=emit,
         )
         result["cleanup"] = cleanup_res
         if emit is not None:
@@ -886,6 +920,7 @@ def run_archive_maintenance(
             dry_run=dry_run,
             today_ist=today_ist,
             limit=limit,
+            emit=emit,
         )
         result["combine"] = combine_res
         if emit is not None:
@@ -936,6 +971,7 @@ def run_archive_maintenance(
             dry_run=dry_run,
             force=force_tag,
             limit=limit,
+            emit=emit,
         )
         result["tagging"] = tag_res
         if emit is not None:

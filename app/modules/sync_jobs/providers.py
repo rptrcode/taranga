@@ -45,7 +45,7 @@ _SUBSTAGE_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _LIVE_DETAIL_RE = re.compile(
-    r"^(?:pull\s+\[[^\]]+\]\s+.+|prep\s+\[\d+/\d+\]\s+.+|maintenance\s+(?:cleanup|combine|tagging):.+)$",
+    r"^(?:pull\s+\[[^\]]+\]\s+.+|prep\s+\[\d+/\d+\]\s+.+|maintenance\s+(?:cleanup|combine|tagging)(?:\s+\[[^\]]+\]\s+[^:]+)?\s*:.+)$",
     re.IGNORECASE,
 )
 _COLAB_SUBSTAGE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
