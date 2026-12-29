@@ -36,4 +36,4 @@ tagging:
   album_template: "{station} — {date}"
   genre: "Radio"
   comment_tag: "Taranga FM Archive"
-  batch_default_limit: 50
+  batch_default_limit: 250
