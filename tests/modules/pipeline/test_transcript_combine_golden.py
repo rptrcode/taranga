@@ -315,6 +315,38 @@ class TranscriptCombineGoldenTests(unittest.TestCase):
             self.assertNotIn("0600_291226.m4a", names)
             self.assertIn("1800_291226.m4a", names)
 
+    def test_late_night_2300_bulletin_maps_all_slots_to_next_day(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            st_dir = root / "AIR_Mysuru"
+            st_dir.mkdir(parents=True)
+            raw_2300 = st_dir / "281226_2300_281226_16k_vaani_medium_kannada.txt"
+            raw_2300.write_text(
+                "ಇದು ಆಕಾಶವಾಣಿ ಮೈಸೂರು ಸಮಯ ಹನ್ನೊಂದು ಗಂಟೆ ಒಂದು ನಿಮಿಷ.\n"
+                "ನಾಳೆ ನಮ್ಮ ನಿಲಯದಿಂದ ಪ್ರಸಾರವಾಗಲಿರುವ ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯವನ್ನು ಮಾಡಿಕೊಳ್ಳೋಣ.\n"
+                "ಬೆಳಿಗ್ಗೆ ಆರು ಗಂಟೆ ಹತ್ತು ನಿಮಿಷಕ್ಕೆ ಗೀತಾರಾಧನ.\n"
+                "ಹತ್ತು ಗಂಟೆಗೆ ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ ಕಾರ್ಯಕ್ರಮ.\n"
+                "ಸಂಜೆ ಆರು ಗಂಟೆ ಮೂವತ್ತು ನಿಮಿಷಕ್ಕೆ ಅವಲೋಕನ.\n",
+                encoding="utf-8",
+            )
+            station_cfg = {
+                "stations": {"AIR_Mysuru": {"display_name": "Mysuru"}},
+                "bulletin_schedules": {
+                    "AIR_Mysuru": {
+                        "2300": {"includes_next_day": True, "covers": ["next_morning"]},
+                    }
+                },
+                "bulletin_defaults": {"tolerance_minutes": 20},
+            }
+            slots = self.dmp.extract_dated_slots_from_raw(raw_2300, root, station_cfg)
+            self.assertTrue(slots)
+            target_dates = {s["target_date"] for s in slots}
+            self.assertEqual(target_dates, {"291226"})
+            hhmms = {s["hhmm"] for s in slots}
+            self.assertIn("0610", hhmms)
+            self.assertIn("1000", hhmms)
+            self.assertIn("1830", hhmms)
+
 
 if __name__ == "__main__":
     unittest.main()

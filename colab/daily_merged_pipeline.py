@@ -2823,8 +2823,11 @@ def extract_dated_slots_from_raw(
             break
 
     slots: list[dict[str, object]] = []
-    cur_date = file_date
-    switched_next_day = False
+    # Late-night (22:00+) next-day bulletins (e.g. 23:00 Mysuru/Dharwad) announce ONLY tomorrow's schedule.
+    fn_hour = int(fn_match.group(1)) if fn_match else None
+    starts_next_day = bool(includes_next_day and fn_hour is not None and fn_hour >= 22)
+    cur_date = file_date + timedelta(days=1) if starts_next_day else file_date
+    switched_next_day = starts_next_day
     last_slot_mins: int | None = None
     continuation_count = 0
     stop_continuations = False
