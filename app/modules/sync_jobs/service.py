@@ -15,6 +15,7 @@ from .interfaces import (
     ColabUsageProviderProtocol,
     ConsoleLogProviderProtocol,
     OciStatusProviderProtocol,
+    ServiceRestarterProtocol,
     SyncCommandRunnerProtocol,
     SyncConfigProviderProtocol,
     SyncJobsRepositoryProtocol,
@@ -49,6 +50,7 @@ class SyncJobsService:
         console_log_provider: ConsoleLogProviderProtocol,
         config_provider: SyncConfigProviderProtocol,
         oci_status_provider: OciStatusProviderProtocol | None = None,
+        service_restarter: ServiceRestarterProtocol | None = None,
         on_schedule_change: Callable[[], None] | None = None,
     ) -> None:
         self._repo = repository
@@ -58,6 +60,7 @@ class SyncJobsService:
         self._console_provider = console_log_provider
         self._config_provider = config_provider
         self._oci_provider = oci_status_provider
+        self._service_restarter = service_restarter
         self._on_schedule_change = on_schedule_change
         self._colab_lock = threading.Lock()
         self._colab_cache_ts: float = 0.0
@@ -65,6 +68,8 @@ class SyncJobsService:
         self._oci_lock = threading.Lock()
         self._oci_cache_ts: float = 0.0
         self._oci_cache_data: dict[str, Any] | None = None
+        self._restart_lock = threading.Lock()
+        self._restart_after_job: bool = False
         self._launch_lock = threading.Lock()
         self._on_job_failed: Callable[[dict[str, Any]], None] | None = None
 
@@ -125,12 +130,67 @@ class SyncJobsService:
         return max(0.0, (earliest - now_utc).total_seconds())
 
     def get_system_status(self) -> dict[str, Any]:
-        """Return live archive, pending WAV, extract cache, disk, OCI/Colab config, and active job."""
+        """Return live archive, pending WAV, extract cache, disk, OCI/Colab config, restart state, and active job."""
         cfg = self._config_provider.get_config()
         payload = self._status_provider.collect_status(cfg)
         active = self._repo.get_active_job()
         payload["active_job"] = active.to_dict() if active is not None else None
+        restart_info = dict(payload.get("service_restart") or {"pending": False, "changed_count": 0, "changed_files": []})
+        with self._restart_lock:
+            armed = self._restart_after_job
+        restart_info["active_job_blocking"] = active is not None
+        restart_info["active_job_id"] = active.id if active is not None else None
+        restart_info["restart_after_job_armed"] = armed
+        restart_info["restart_supported"] = self._service_restarter is not None
+        payload["service_restart"] = restart_info
         return payload
+
+    def restart_service(self, *, force: bool = False, when_idle: bool = False) -> dict[str, Any]:
+        """Trigger a clean delayed service restart, or arm deferred auto-restart when a sync job is active."""
+        if self._service_restarter is None:
+            return {"ok": False, "restarting": False, "supported": False, "error": "Service restarter is not configured."}
+        active = self._repo.get_active_job()
+        if active is not None and not force:
+            if when_idle:
+                with self._restart_lock:
+                    self._restart_after_job = True
+                _LOG.info("Armed deferred service restart after active job #%d finishes.", active.id)
+                return {
+                    "ok": True,
+                    "restarting": False,
+                    "armed": True,
+                    "waiting_for_job_id": active.id,
+                }
+            raise ConflictError(
+                f"Sync job #{active.id} is currently {active.status}; wait for it to finish, "
+                "arm Restart After Job, or pass force=true."
+            )
+        with self._restart_lock:
+            self._restart_after_job = False
+        result = self._service_restarter.restart_service()
+        return {"ok": bool(result.get("restarting")), "armed": False, **result}
+
+    def cancel_armed_restart(self) -> dict[str, Any]:
+        """Disarm a pending restart-after-job trigger."""
+        with self._restart_lock:
+            was_armed = self._restart_after_job
+            self._restart_after_job = False
+        return {"ok": True, "armed": False, "was_armed": was_armed}
+
+    def _maybe_trigger_armed_restart(self) -> None:
+        if self._service_restarter is None:
+            return
+        with self._restart_lock:
+            if not self._restart_after_job:
+                return
+            if self._repo.get_active_job() is not None:
+                return
+            self._restart_after_job = False
+        _LOG.info("Active sync job finished; triggering armed service restart.")
+        try:
+            self._service_restarter.restart_service()
+        except Exception:
+            _LOG.warning("Armed service restart failed", exc_info=True)
 
     def get_colab_usage(self, *, refresh: bool = False) -> dict[str, Any]:
         """Return live Google Colab compute-unit quota with a thread-safe TTL cache."""
@@ -250,12 +310,15 @@ class SyncJobsService:
 
             def _on_update(jid: int, fields: dict[str, Any]) -> None:
                 updated_rec = self._repo.update_job(jid, **fields)
-                if fields.get("status") == "failed" and self._on_job_failed is not None:
+                new_status = fields.get("status")
+                if new_status == "failed" and self._on_job_failed is not None:
                     try:
                         payload = updated_rec.to_dict() if updated_rec is not None else {"id": jid, **fields}
                         self._on_job_failed(payload)
                     except Exception:
                         _LOG.debug("on_job_failed callback raised", exc_info=True)
+                if new_status in {"succeeded", "failed", "cancelled"}:
+                    self._maybe_trigger_armed_restart()
 
             self._runner.launch(
                 job_id=updated.id,

@@ -3725,3 +3725,34 @@ a {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
   }
 }
+
+/* ---------- Global Ops Banners (Admin Restart Pending & PWA Update) ---------- */
+.global-ops-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.82rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-strong);
+}
+
+.global-ops-banner.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom-color: rgba(245, 158, 11, 0.42);
+}
+
+.global-ops-banner.is-info {
+  background: rgba(59, 130, 246, 0.12);
+  border-bottom-color: rgba(59, 130, 246, 0.38);
+}
+
+.global-ops-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}

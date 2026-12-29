@@ -452,6 +452,79 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertIn("extract.parse", progress["completed_substages"])
         self.assertIn("1-hour", progress["substage_detail"])
 
+    def test_service_restart_detection_conflict_and_armed_auto_restart(self) -> None:
+        import os
+        from app.modules.sync_jobs.health import detect_service_restart_pending
+
+        fake_app = self.root / "app"
+        fake_app.mkdir()
+        mod_file = fake_app / "main.py"
+        mod_file.write_text("# v1\n", encoding="utf-8")
+        started_at = 1_700_000_000.0
+        os.utime(mod_file, (started_at - 10, started_at - 10))
+        res_clean = detect_service_restart_pending(fake_app, started_at)
+        self.assertFalse(res_clean["pending"])
+
+        os.utime(mod_file, (started_at + 10, started_at + 10))
+        res_dirty = detect_service_restart_pending(fake_app, started_at)
+        self.assertTrue(res_dirty["pending"])
+        self.assertEqual(res_dirty["changed_count"], 1)
+        self.assertIn("app/main.py", res_dirty["changed_files"])
+
+        class _FakeRestarter:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def restart_service(self) -> dict[str, Any]:
+                self.calls += 1
+                return {"restarting": True, "supported": True, "unit": "taranga.service"}
+
+        captured_callbacks: list[Callable[[int, dict[str, Any]], None]] = []
+
+        class _CapturingRunner(_FakeRunner):
+            def launch(
+                self,
+                *,
+                job_id: int,
+                params: dict[str, Any],
+                log_path: Path,
+                on_update: Callable[[int, dict[str, Any]], None],
+            ) -> int:
+                captured_callbacks.append(on_update)
+                return super().launch(job_id=job_id, params=params, log_path=log_path, on_update=on_update)
+
+        restarter = _FakeRestarter()
+        svc = SyncJobsService(
+            repository=self.repo,
+            runner=_CapturingRunner(),
+            colab_usage_provider=self.colab,
+            system_status_provider=_FakeStatusProvider(),
+            console_log_provider=FileSystemConsoleLogProvider(),
+            config_provider=_StubConfigProvider(self.logs_dir),
+            service_restarter=restarter,
+        )
+
+        job = svc.start_sync_job({"stages": ["extract"], "apply": True})
+        # Blocking restart without force/when_idle raises ConflictError
+        with self.assertRaises(ConflictError):
+            svc.restart_service(force=False, when_idle=False)
+
+        # Arming when_idle succeeds and shows in system status
+        armed = svc.restart_service(when_idle=True)
+        self.assertTrue(armed["armed"])
+        self.assertEqual(armed["waiting_for_job_id"], job["id"])
+        self.assertTrue(svc.get_system_status()["service_restart"]["restart_after_job_armed"])
+
+        # Cancelling disarms it
+        cancelled = svc.cancel_armed_restart()
+        self.assertTrue(cancelled["was_armed"])
+        self.assertFalse(svc.get_system_status()["service_restart"]["restart_after_job_armed"])
+
+        # Re-arm and complete the active job -> triggers restart automatically
+        svc.restart_service(when_idle=True)
+        captured_callbacks[0](job["id"], {"status": "succeeded", "exit_code": 0})
+        self.assertEqual(restarter.calls, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

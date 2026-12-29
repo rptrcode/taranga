@@ -51,6 +51,34 @@ def oci_status_cmd(obj: dict[str, Any], refresh: bool) -> None:
     view.render_output(data, as_json=obj["as_json"], formatter=view.format_oci_status)
 
 
+@sync_jobs_group.command("restart-service")
+@click.option("--force", is_flag=True, default=False, help="Restart even if a sync job is active.")
+@click.option("--when-idle", is_flag=True, default=False, help="Arm auto-restart after the active sync job finishes.")
+@click.option("--cancel-armed", is_flag=True, default=False, help="Cancel an armed restart-after-job trigger.")
+@click.pass_obj
+def restart_service_cmd(obj: dict[str, Any], force: bool, when_idle: bool, cancel_armed: bool) -> None:
+    """Restart the local Taranga backend service (admin-only)."""
+    try:
+        if cancel_armed:
+            data = api.cancel_armed_restart(obj["client"])
+        else:
+            data = api.restart_service(obj["client"], force=force, when_idle=when_idle)
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    def _fmt(d: dict[str, Any]) -> None:
+        if cancel_armed:
+            click.echo("Cancelled armed auto-restart." if d.get("was_armed") else "No auto-restart was armed.")
+        elif d.get("armed"):
+            click.echo(f"Armed auto-restart after Job #{d.get('waiting_for_job_id')} finishes.")
+        elif d.get("restarting"):
+            click.echo(f"Restart scheduled for {d.get('unit') or 'taranga.service'}.")
+        else:
+            click.echo(f"Restart not performed: {d.get('error') or 'unknown error'}")
+
+    view.render_output(data, as_json=obj["as_json"], formatter=_fmt)
+
+
 @sync_jobs_group.command("list")
 @click.option("--limit", default=25, type=int, help="Maximum jobs to return.")
 @click.pass_obj

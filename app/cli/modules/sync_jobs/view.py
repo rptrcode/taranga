@@ -25,6 +25,10 @@ def format_system_status(data: dict[str, Any]) -> None:
         f"disk_free={arc.get('disk_free_gb')} GB | pending_wavs={wavs.get('total', 0)} | "
         f"default_gpu={colab.get('default_gpu')} | active_job={active.get('id') if active else 'none'}"
     )
+    sr = data.get("service_restart") or {}
+    if sr.get("pending") or sr.get("restart_after_job_armed"):
+        armed_txt = " [auto-restart armed]" if sr.get("restart_after_job_armed") else ""
+        click.echo(f"service_restart_pending=yes ({sr.get('changed_count', 0)} backend file(s) updated){armed_txt}")
     alerts = data.get("health_alerts") or []
     if alerts:
         click.echo("\nHealth Alerts:")

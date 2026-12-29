@@ -368,6 +368,17 @@ export interface OciStatusResponse {
   error?: string;
 }
 
+export interface ServiceRestartStatus {
+  pending?: boolean;
+  started_at?: string;
+  changed_count?: number;
+  changed_files?: string[];
+  active_job_blocking?: boolean;
+  active_job_id?: number | null;
+  restart_after_job_armed?: boolean;
+  restart_supported?: boolean;
+}
+
 export interface SystemStatusResponse {
   archive?: {
     exists?: boolean;
@@ -393,6 +404,7 @@ export interface SystemStatusResponse {
   };
   station_health?: StationHealthRow[];
   health_alerts?: HealthAlert[];
+  service_restart?: ServiceRestartStatus;
   remote_pull?: {
     ssh_host?: string;
   };

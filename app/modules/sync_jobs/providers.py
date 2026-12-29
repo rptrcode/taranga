@@ -19,7 +19,13 @@ from typing import Any, Callable
 from app.core.config import load_yaml_mapping
 from app.core.process import build_subprocess_env, resolve_executable
 
-from .health import SshOciStatusProvider, collect_station_health, discover_archive_day_dirs
+from .health import (
+    SshOciStatusProvider,
+    SystemdUserServiceRestarter,
+    collect_station_health,
+    detect_service_restart_pending,
+    discover_archive_day_dirs,
+)
 from .interfaces import SyncConfigProviderProtocol
 from .log_hygiene import redact_log_text
 from .models import CONSOLE_LOG_FILENAME_RE, SyncJobsConfig, VALID_STAGES
@@ -385,6 +391,7 @@ class FileSystemSystemStatusProvider:
         station_config_path: Path,
         transcripts_dir: Path | None = None,
         pipeline_config_path: Path | None = None,
+        app_dir: Path | None = None,
     ) -> None:
         self._web_dir = Path(web_dir)
         self._archive_dir = Path(archive_dir)
@@ -395,6 +402,8 @@ class FileSystemSystemStatusProvider:
             if pipeline_config_path is not None
             else self._station_config_path.resolve().parent / "pipeline.yaml"
         )
+        self._app_dir = Path(app_dir) if app_dir is not None else Path(__file__).resolve().parents[2]
+        self._started_at = time.time()
 
     def collect_status(self, config: SyncJobsConfig) -> dict[str, Any]:
         day_dirs = discover_archive_day_dirs(self._archive_dir)
@@ -416,6 +425,7 @@ class FileSystemSystemStatusProvider:
             "extract_cache": extract_cache,
             "station_health": station_health,
             "health_alerts": health_alerts,
+            "service_restart": detect_service_restart_pending(self._app_dir, self._started_at),
             "remote_pull": {"ssh_host": config.ssh_host},
             "colab": {
                 "default_gpu": config.default_gpu,

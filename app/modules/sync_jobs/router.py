@@ -25,6 +25,22 @@ def get_system_status(service: SyncJobsServiceDep) -> dict[str, Any]:
     return service.get_system_status()
 
 
+@router.post("/api/system/restart", status_code=202, tags=["sync"])
+def restart_service(
+    service: SyncJobsServiceDep,
+    force: bool = Query(default=False),
+    when_idle: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Trigger a clean delayed restart of the local backend service (or arm restart-after-job)."""
+    return service.restart_service(force=force, when_idle=when_idle)
+
+
+@router.delete("/api/system/restart", tags=["sync"])
+def cancel_armed_restart(service: SyncJobsServiceDep) -> dict[str, Any]:
+    """Cancel an armed restart-after-job trigger."""
+    return service.cancel_armed_restart()
+
+
 @router.get("/api/colab/usage", tags=["sync"])
 def get_colab_usage(
     service: SyncJobsServiceDep,

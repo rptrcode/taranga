@@ -27,6 +27,7 @@ import { AdminSettingsPanel } from "./modules/settings/AdminSettingsPanel";
 import { AppearanceDrawer } from "./modules/settings/AppearanceDrawer";
 import { useSettingsStore } from "./modules/settings/settingsStore";
 import { SyncJobsPanel } from "./modules/sync_jobs/SyncJobsPanel";
+import { useSyncJobsStore } from "./modules/sync_jobs/syncJobsStore";
 import { RowTagDialog, TagsPanel } from "./modules/tags/TagsPanel";
 import { useTagsStore } from "./modules/tags/tagsStore";
 
@@ -45,10 +46,18 @@ export const App: React.FC = () => {
     title: string;
   } | null>(null);
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" ? !navigator.onLine : false);
+  const [uiUpdateAvailable, setUiUpdateAvailable] = useState(false);
 
   const isAdmin = useAuthStore((s) => s.authenticated);
   const initSession = useAuthStore((s) => s.initSession);
   const sendPresence = useAuthStore((s) => s.sendPresence);
+
+  const serviceRestart = useSyncJobsStore((s) => s.systemStatus?.service_restart);
+  const restartingService = useSyncJobsStore((s) => s.restartingService);
+  const checkSystemStatus = useSyncJobsStore((s) => s.checkSystemStatus);
+  const restartService = useSyncJobsStore((s) => s.restartService);
+  const cancelArmedRestart = useSyncJobsStore((s) => s.cancelArmedRestart);
+  const showToast = useToastStore((s) => s.showToast);
 
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
@@ -162,6 +171,41 @@ export const App: React.FC = () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
+  }, []);
+
+  // Admin-only: check backend restart-pending state on login and tab focus.
+  useEffect(() => {
+    if (!isAdmin) return;
+    void checkSystemStatus();
+    const onFocus = () => void checkSystemStatus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [isAdmin, checkSystemStatus]);
+
+  // Option 3: Detect rebuilt PWA/UI bundle on window focus (throttled to every 2 minutes).
+  useEffect(() => {
+    const currentScript = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]');
+    const currentSrc = currentScript?.getAttribute("src") || "";
+    if (!currentSrc) return;
+    let lastCheckedAt = Date.now();
+    const checkUiBuild = async () => {
+      if (Date.now() - lastCheckedAt < 120_000) return;
+      lastCheckedAt = Date.now();
+      try {
+        const resp = await fetch("/", { cache: "no-store" });
+        if (!resp.ok) return;
+        const html = await resp.text();
+        const match = /<script[^>]+type="module"[^>]+src="([^"]*\/assets\/[^"]+)"/i.exec(html);
+        if (match && match[1] && match[1] !== currentSrc) {
+          setUiUpdateAvailable(true);
+        }
+      } catch {
+        // Ignore offline/network errors
+      }
+    };
+    const onFocus = () => void checkUiBuild();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   useEffect(() => {
@@ -533,6 +577,85 @@ export const App: React.FC = () => {
       {isOffline && (
         <div id="offline-banner" className="offline-banner" role="status">
           {translateUi(uiStrings, "offline_notice", lang, "You are offline — reconnect to stream or refresh schedules.")}
+        </div>
+      )}
+
+      {uiUpdateAvailable && (
+        <div className="global-ops-banner is-info" role="status">
+          <span>✨ A newer UI build is available.</span>
+          <div className="global-ops-actions">
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setUiUpdateAvailable(false)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isAdmin && (restartingService || serviceRestart?.pending || serviceRestart?.restart_after_job_armed) && (
+        <div
+          className="global-ops-banner is-warn"
+          role="status"
+          title={
+            serviceRestart?.changed_files?.length
+              ? `Updated files: ${serviceRestart.changed_files.join(", ")}`
+              : undefined
+          }
+        >
+          <span>
+            {restartingService
+              ? "🔄 Restarting Taranga service… waiting for server to come back online."
+              : serviceRestart?.restart_after_job_armed
+                ? `⏳ Auto-restart armed — service will restart as soon as Job #${serviceRestart.active_job_id ?? ""} finishes.`
+                : serviceRestart?.active_job_blocking
+                  ? `🔄 Service restart pending (${serviceRestart.changed_count ?? 0} backend file(s) updated) · Job #${serviceRestart.active_job_id ?? ""} running.`
+                  : `🔄 Service restart pending (${serviceRestart?.changed_count ?? 0} backend file(s) updated).`}
+          </span>
+          {!restartingService && (
+            <div className="global-ops-actions">
+              {serviceRestart?.restart_after_job_armed ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    await cancelArmedRestart();
+                    showToast("Auto-restart cancelled");
+                  }}
+                >
+                  Cancel Auto-Restart
+                </button>
+              ) : serviceRestart?.active_job_blocking ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={async () => {
+                    const outcome = await restartService({ whenIdle: true });
+                    if (outcome === "armed") {
+                      showToast("Auto-restart armed after active job finishes");
+                    }
+                  }}
+                >
+                  Restart After Job #{serviceRestart.active_job_id ?? ""}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={async () => {
+                    if (!window.confirm("Restart the Taranga backend service now?")) return;
+                    const outcome = await restartService();
+                    if (outcome === "restarted") {
+                      showToast("Service restarted cleanly");
+                    }
+                  }}
+                >
+                  Restart Service
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

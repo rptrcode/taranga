@@ -366,3 +366,97 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "colab_progress": progress_text,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def detect_service_restart_pending(
+    app_dir: Path,
+    process_started_at: float,
+    *,
+    grace_seconds: float = 1.0,
+) -> dict[str, Any]:
+    """Detect whether any Python backend source under `app_dir` is newer than the running process."""
+    started_iso = datetime.fromtimestamp(process_started_at, tz=timezone.utc).isoformat()
+    cutoff = process_started_at + grace_seconds
+    changed: list[tuple[float, str]] = []
+    if app_dir.is_dir():
+        try:
+            for py_file in app_dir.rglob("*.py"):
+                if "__pycache__" in py_file.parts:
+                    continue
+                try:
+                    mtime = py_file.stat().st_mtime
+                except OSError:
+                    continue
+                if mtime > cutoff:
+                    try:
+                        rel = str(py_file.relative_to(app_dir.parent))
+                    except ValueError:
+                        rel = str(py_file)
+                    changed.append((mtime, rel))
+        except OSError:
+            pass
+
+    changed.sort(key=lambda item: item[0], reverse=True)
+    return {
+        "pending": len(changed) > 0,
+        "started_at": started_iso,
+        "changed_count": len(changed),
+        "changed_files": [rel for _, rel in changed[:5]],
+    }
+
+
+class SystemdUserServiceRestarter:
+    """Restarts the local systemd user unit (`taranga.service`) cleanly after a 1-second delay."""
+
+    def __init__(self, unit_name: str = "taranga.service") -> None:
+        self._unit_name = unit_name
+
+    def restart_service(self) -> dict[str, Any]:
+        try:
+            check = subprocess.run(
+                ["systemctl", "--user", "is-active", self._unit_name],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"restarting": False, "supported": False, "error": f"systemctl unavailable: {exc}"}
+
+        if check.returncode != 0 or check.stdout.strip() != "active":
+            return {
+                "restarting": False,
+                "supported": False,
+                "error": f"{self._unit_name} is not active under systemd --user (restart manually).",
+            }
+
+        # Use systemd-run when available so the restart command escapes the service cgroup cleanly;
+        # fall back to a detached shell delay.
+        try:
+            subprocess.Popen(
+                [
+                    "systemd-run",
+                    "--user",
+                    "--on-active=1s",
+                    "--timer-property=AccuracySec=100ms",
+                    "systemctl",
+                    "--user",
+                    "restart",
+                    self._unit_name,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
+        except OSError:
+            subprocess.Popen(
+                ["bash", "-c", f"sleep 1 && systemctl --user restart {self._unit_name}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
+
+        _LOG.info("Scheduled delayed restart for %s", self._unit_name)
+        return {"restarting": True, "supported": True, "unit": self._unit_name}

@@ -8,6 +8,7 @@ from .providers import (
     FileSystemSystemStatusProvider,
     SshOciStatusProvider,
     SubprocessSyncCommandRunner,
+    SystemdUserServiceRestarter,
     build_sync_cli_command,
 )
 from .repository import SyncJobsRepository, YamlSyncConfigProvider
@@ -22,6 +23,7 @@ __all__ = [
     "SubprocessSyncCommandRunner",
     "SyncJobsRepository",
     "SyncJobsService",
+    "SystemdUserServiceRestarter",
     "YamlSyncConfigProvider",
     "build_sync_cli_command",
     "compute_next_run_at",

@@ -28,6 +28,20 @@ export const syncJobsApi = {
     apiClient.get<ColabUsageResponse>(refresh ? "/api/colab/usage?refresh=true" : "/api/colab/usage"),
   getOciStatus: (refresh = false) =>
     apiClient.get<OciStatusResponse>(refresh ? "/api/sync/oci-status?refresh=true" : "/api/sync/oci-status"),
+  restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (opts?.force) qs.set("force", "true");
+    if (opts?.whenIdle) qs.set("when_idle", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiClient.post<{
+      ok?: boolean;
+      restarting?: boolean;
+      armed?: boolean;
+      waiting_for_job_id?: number;
+      error?: string;
+    }>(`/api/system/restart${suffix}`);
+  },
+  cancelArmedRestart: () => apiClient.delete<{ ok?: boolean; armed?: boolean }>("/api/system/restart"),
   listJobs: (limit = 25) => apiClient.get<{ jobs?: SyncJob[]; active_job_id?: number | null } | SyncJob[]>(`/api/jobs?limit=${limit}`),
   getJob: (jobId: number, includeLog = true) =>
     apiClient.get<JobEnvelope>(`/api/jobs/${jobId}${includeLog ? "?include_log=true" : ""}`),
@@ -65,11 +79,15 @@ interface SyncJobsState {
   loading: boolean;
   refreshingColab: boolean;
   refreshingOci: boolean;
+  restartingService: boolean;
   statusText: string;
   errorText: string;
   loadAll: (opts?: { silent?: boolean }) => Promise<void>;
+  checkSystemStatus: () => Promise<void>;
   refreshColab: () => Promise<void>;
   refreshOciStatus: (forceRefresh?: boolean) => Promise<void>;
+  restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => Promise<"restarted" | "armed" | "failed">;
+  cancelArmedRestart: () => Promise<void>;
   startSync: (payload: Record<string, unknown>) => Promise<void>;
   cancelJob: (jobId: number) => Promise<void>;
   rerunJob: (jobId: number) => Promise<void>;
@@ -96,8 +114,18 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
   loading: false,
   refreshingColab: false,
   refreshingOci: false,
+  restartingService: false,
   statusText: "",
   errorText: "",
+
+  checkSystemStatus: async () => {
+    try {
+      const sys = await syncJobsApi.getSystemStatus();
+      set({ systemStatus: sys });
+    } catch {
+      // Ignore silent status check failures (e.g., non-admin or transient offline)
+    }
+  },
 
   loadAll: async (opts) => {
     if (!opts?.silent) {
@@ -163,6 +191,57 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
         refreshingOci: false,
         errorText: err instanceof Error ? err.message : "Failed to refresh OCI status",
       });
+    }
+  },
+
+  restartService: async (opts) => {
+    set({ errorText: "" });
+    try {
+      const res = await syncJobsApi.restartService(opts);
+      if (res.armed) {
+        set({ statusText: `Auto-restart armed after Job #${res.waiting_for_job_id ?? ""} finishes.` });
+        await get().checkSystemStatus();
+        return "armed";
+      }
+      if (!res.restarting) {
+        set({ errorText: res.error || "Service restart is not available in this environment." });
+        return "failed";
+      }
+      set({ restartingService: true, statusText: "Restarting Taranga service… waiting for server." });
+      // Wait for the 1s delayed shutdown, then poll /api/health until the server is back online.
+      await new Promise((r) => setTimeout(r, 2200));
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        try {
+          const resp = await fetch("/api/health", { cache: "no-store" });
+          if (resp.ok) {
+            await get().loadAll({ silent: true });
+            set({ restartingService: false, statusText: "Service restarted cleanly." });
+            return "restarted";
+          }
+        } catch {
+          // Expected while uvicorn restarts
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      set({ restartingService: false, errorText: "Service restart timed out — try refreshing the page." });
+      return "failed";
+    } catch (err) {
+      set({
+        restartingService: false,
+        errorText: err instanceof Error ? err.message : "Failed to restart service",
+      });
+      return "failed";
+    }
+  },
+
+  cancelArmedRestart: async () => {
+    set({ errorText: "" });
+    try {
+      await syncJobsApi.cancelArmedRestart();
+      set({ statusText: "Cancelled auto-restart." });
+      await get().checkSystemStatus();
+    } catch (err) {
+      set({ errorText: err instanceof Error ? err.message : "Failed to cancel auto-restart" });
     }
   },
 

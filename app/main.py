@@ -73,6 +73,7 @@ from app.modules.sync_jobs import (
     SubprocessSyncCommandRunner,
     SyncJobsRepository,
     SyncJobsService,
+    SystemdUserServiceRestarter,
     YamlSyncConfigProvider,
     router as sync_jobs_router,
 )
@@ -204,6 +205,7 @@ def create_app(
         console_log_provider=FileSystemConsoleLogProvider(),
         config_provider=sync_config_provider,
         oci_status_provider=SshOciStatusProvider(),
+        service_restarter=SystemdUserServiceRestarter(),
     )
     telegram_service.set_ops_providers(
         archive_dir=resolved_config.archive_dir,

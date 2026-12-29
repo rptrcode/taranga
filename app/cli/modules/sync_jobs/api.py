@@ -19,6 +19,17 @@ def get_oci_status(client: TarangaApiClient, *, refresh: bool = False) -> dict[s
     return client.get("/api/sync/oci-status", params={"refresh": str(refresh).lower()})
 
 
+def restart_service(client: TarangaApiClient, *, force: bool = False, when_idle: bool = False) -> dict[str, Any]:
+    return client.post(
+        "/api/system/restart",
+        params={"force": str(force).lower(), "when_idle": str(when_idle).lower()},
+    )
+
+
+def cancel_armed_restart(client: TarangaApiClient) -> dict[str, Any]:
+    return client.delete("/api/system/restart")
+
+
 def list_jobs(client: TarangaApiClient, *, limit: int = 25) -> dict[str, Any]:
     return client.get("/api/jobs", params={"limit": limit})
 

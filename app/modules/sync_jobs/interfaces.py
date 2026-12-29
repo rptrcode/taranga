@@ -96,6 +96,12 @@ class OciStatusProviderProtocol(Protocol):
     def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]: ...
 
 
+class ServiceRestarterProtocol(Protocol):
+    """Triggers a clean delayed restart of the local backend service."""
+
+    def restart_service(self) -> dict[str, Any]: ...
+
+
 class ConsoleLogProviderProtocol(Protocol):
     """Lists and resolves standalone terminal `taranga sync` logs (`cli_*.log`)."""
 
