@@ -104,6 +104,7 @@ class PipelineService:
         else:
             eff_min_age = max(0, int(today_min_age_min if today_min_age_min is not None else min_age_floor))
 
+        self._emit("substage: pull.discover | Checking OCI dates and eligible audio")
         remote_dirs = self._transfer.list_remote_date_dirs(cfg)
         target_dates = _resolve_target_dates(
             remote_dirs=remote_dirs,
@@ -142,6 +143,9 @@ class PipelineService:
             station_count = len({Path(r).parts[0] for r in rel_files if Path(r).parts})
             streams = max(1, min(cfg.parallel_streams, max(1, station_count)))
             self._emit(
+                f"substage: pull.transfer | {remote_name} ({len(rel_files)} file(s), {station_count} station(s))"
+            )
+            self._emit(
                 f"pull {remote_name}: {len(rel_files)} file(s) across {station_count} station(s) (streams={streams})"
             )
 
@@ -175,6 +179,7 @@ class PipelineService:
                 )
 
             if apply and not day_keep_remote and not is_today_dir:
+                self._emit(f"substage: pull.prune | Cleaning empty remote folder {remote_name}")
                 if self._transfer.prune_empty_remote_day(cfg, remote_day_dir=remote_name):
                     result.deleted_remote_dirs.append(remote_name)
 
@@ -194,6 +199,7 @@ class PipelineService:
     ) -> PrepResult:
         """Convert bulletin-overlapping audio files into 16kHz mono WAVs in `pending_wavs_dir`."""
         cfg = self._config_provider.get_config()
+        self._emit("substage: prep.scan | Finding bulletin-overlapping audio")
         pulled_overlaps = [f for f in (pulled_files or []) if f.overlaps_bulletin]
         if pulled_overlaps:
             candidates = pulled_overlaps
@@ -209,6 +215,8 @@ class PipelineService:
             )
         res = PrepResult(apply=apply)
         total_candidates = len(candidates)
+        if total_candidates > 0:
+            self._emit(f"substage: prep.transcode | Converting {total_candidates} file(s) to 16kHz WAV")
         for idx, item in enumerate(candidates, start=1):
             wav_name = f"{item.recording_date.strftime('%d%m%y')}_{item.local_path.stem}_16k.wav"
             dst = cfg.pending_wavs_dir / item.station_id / wav_name
@@ -252,6 +260,7 @@ class PipelineService:
     ) -> TranscriptPullResult:
         """Pull finished `.txt` transcripts from OCI `remote_transcripts_dir` into local `transcripts_dir`."""
         cfg = self._config_provider.get_config()
+        self._emit("substage: pull_transcripts.rsync | Syncing .txt transcripts from OCI")
         pulled = self._transfer.sync_transcripts(
             cfg,
             local_transcripts_dir=self._transcripts_dir,
@@ -307,6 +316,7 @@ class PipelineService:
     ) -> ExtractResult:
         """Rebuild `web/data/*.json` from transcripts + archive files + YAML configs."""
         cfg = self._config_provider.get_config()
+        self._emit("substage: extract.parse | Rebuilding station schedule JSONs")
 
         def _do_extract() -> ExtractResult:
             return extract_schedules(

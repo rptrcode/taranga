@@ -268,6 +268,10 @@ export interface SyncJob {
   params?: Record<string, unknown>;
   current_stage?: string | null;
   completed_stages?: string[];
+  skipped_stages?: string[];
+  current_substage?: string | null;
+  completed_substages?: string[];
+  substage_detail?: string | null;
   log_path?: string;
   pid?: number | null;
   command?: string;

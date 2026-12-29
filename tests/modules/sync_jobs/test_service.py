@@ -405,6 +405,53 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertFalse(r3["cached"])
         self.assertEqual(oci_prov.calls, 2)
 
+    def test_scan_log_progress_tracks_stages_substages_and_skips(self) -> None:
+        from app.modules.sync_jobs.providers import _scan_log_progress
+
+        log_path = self.root / "job_progress.log"
+        log_path.write_text(
+            "\n".join([
+                "stage: pull",
+                "substage: pull.discover | Checking OCI dates",
+                "substage: pull.transfer | 291226 (4 files)",
+                "pull [291226] AIR_Mysuru: 2/4 0600_291226.m4a",
+                "stage: pull_transcripts",
+                "substage: pull_transcripts.rsync | Syncing .txt from OCI",
+                "skipping prep: no newly pulled files overlap configured bulletin windows",
+                "stage: colab",
+                "[colab] Provisioning L4 runtime...",
+                "17:48:23 [INFO] --- Stage 1: WAV -> Raw Kannada ASR ---",
+                "17:52:21 [INFO] [stage2-en] AIR_Mysuru/291226_combined_kannada.txt",
+                "stage: extract",
+                "substage: extract.parse | Rebuilding station schedule JSONs",
+                "substage: extract.combine | Merging 15-min chunks into 1-hour files",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        stages = ["pull", "pull_transcripts", "prep", "colab", "extract"]
+        progress: dict[str, Any] = {
+            "current_stage": "pull",
+            "completed_stages": [],
+            "skipped_stages": [],
+            "current_substage": None,
+            "completed_substages": [],
+            "substage_detail": None,
+        }
+        pos, changed = _scan_log_progress(log_path, 0, stages, progress)
+        self.assertTrue(changed)
+        self.assertGreater(pos, 0)
+        self.assertEqual(progress["current_stage"], "extract")
+        self.assertEqual(progress["completed_stages"], ["pull", "pull_transcripts", "colab"])
+        self.assertEqual(progress["skipped_stages"], ["prep"])
+        self.assertEqual(progress["current_substage"], "extract.combine")
+        self.assertIn("pull.discover", progress["completed_substages"])
+        self.assertIn("pull.transfer", progress["completed_substages"])
+        self.assertIn("pull_transcripts.rsync", progress["completed_substages"])
+        self.assertIn("colab.asr", progress["completed_substages"])
+        self.assertIn("colab.translate", progress["completed_substages"])
+        self.assertIn("extract.parse", progress["completed_substages"])
+        self.assertIn("1-hour", progress["substage_detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

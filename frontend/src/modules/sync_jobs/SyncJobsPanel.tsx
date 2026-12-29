@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon } from "../../core/Icons";
 import { useToastStore } from "../../core/toastStore";
 import type { SyncJob, SyncSchedule } from "../../core/types";
+import { SyncPipelineDiagram } from "./SyncPipelineDiagram";
 import { useSyncJobsStore } from "./syncJobsStore";
 
 const ALL_STAGES = ["pull", "pull_transcripts", "prep", "colab", "extract"] as const;
@@ -438,6 +439,17 @@ export const SyncJobsPanel: React.FC = () => {
       <div id="sync-jobs-body" className="sync-jobs-body">
         {activeTab === "health" && (
           <>
+            {activeJob && (
+              <SyncPipelineDiagram
+                job={activeJob}
+                compact
+                onOpenLogs={() => {
+                  setActiveTab("run");
+                  void selectJobAndStream(activeJob.id);
+                }}
+              />
+            )}
+
             {/* 1. KPI Telemetry Grid */}
             <div className="sync-kpi-grid">
               {/* Local Archive & Disk Card */}
@@ -682,6 +694,10 @@ export const SyncJobsPanel: React.FC = () => {
 
         {activeTab === "run" && (
           <>
+            {(selectedJob || activeJob || jobs[0]) && (
+              <SyncPipelineDiagram job={(selectedJob || activeJob || jobs[0])!} />
+            )}
+
             {/* 2. Run Pipeline Sync Card */}
         <div className="admin-settings-section">
           <div className="sync-section-head">

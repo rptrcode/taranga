@@ -96,6 +96,10 @@ def format_jobs_list(data: dict[str, Any]) -> None:
 def format_job_detail(data: dict[str, Any]) -> None:
     j = data.get("job") or data
     click.echo(f"Job #{j.get('id')} [{j.get('status')}] {j.get('title')}")
+    if j.get("current_stage") or j.get("current_substage"):
+        sub = f" ({j['current_substage']})" if j.get("current_substage") else ""
+        detail = f" — {j['substage_detail']}" if j.get("substage_detail") else ""
+        click.echo(f"  progress: stage={j.get('current_stage') or '-'}{sub}{detail}")
     if j.get("log_text"):
         click.echo(j["log_text"])
 

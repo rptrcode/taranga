@@ -847,6 +847,8 @@ def run_archive_maintenance(
 
     archive_changed = False
     if do_cleanup and cfg.cleanup_enabled:
+        if emit is not None:
+            emit("substage: extract.cleanup | Scanning local audio quality")
         cleanup_res = cleanup_bad_audio_files(
             archive_dir,
             cfg=cfg,
@@ -871,6 +873,8 @@ def run_archive_maintenance(
             archive_changed = True
 
     if do_combine and cfg.combine_enabled:
+        if emit is not None:
+            emit("substage: extract.combine | Merging 15-min chunks into 1-hour files")
         combine_res = combine_hourly_chunks(
             archive_dir,
             cfg=cfg,
@@ -917,6 +921,8 @@ def run_archive_maintenance(
         result["reextracted"] = True
 
     if do_tag and cfg.tagging_enabled:
+        if emit is not None:
+            emit("substage: extract.tag | Writing ID3/MP4 program metadata")
         tag_res = tag_archive_files(
             archive_dir,
             schedules_loader=schedules_loader,

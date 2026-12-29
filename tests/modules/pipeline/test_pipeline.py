@@ -524,7 +524,7 @@ class PipelineServiceTests(unittest.TestCase):
             coord.stop()
 
     def test_sync_transcripts_uses_single_rsync_with_station_filters(self) -> None:
-        transfer = RsyncSshTransfer()
+        transfer = RsyncSshTransfer(lock_dir=self.root / "locks")
         cfg = PipelineConfig(
             ssh_host="colorcode-vm",
             remote_transcripts_dir="/data/hdd/code/scraper/transcripts",
