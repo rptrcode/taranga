@@ -1,0 +1,128 @@
+# Regular Programs for AIR Bhadravati (AIR_Bhadravati)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: AIR_Bhadravati
+
+programs:
+  - time: "06:00-06:05"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: ["06:05-06:10", "18:05-18:10"]
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+  - time: "06:10-06:30"
+    title:
+      kn: "ಗೀತಾರಾಧನ"
+      en: "Geetharadhana"
+    cleanup_kn_prefixes: ["ಗೀತಾರಾಧನೆ"]
+  - time: "06:30-06:35"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:35-06:40"
+    title:
+      kn: "ಕರುನಾಳು ಬಾ ಬೆಳಕೆ"
+      en: "Karunalu Baa Belake"
+  - time: "06:40-06:45"
+    title:
+      kn: "ನೇಗಿಲ ಮಿಡಿತ"
+      en: "Negila Midita"
+  - time: "06:45-06:50"
+    title:
+      kn: "ಆರೋಗ್ಯ ಸೂತ್ರ"
+      en: "Arogya Sutra"
+  - time: "06:50-06:55"
+    title:
+      kn: "ಸುದ್ದಿ ಮಿಂಚು"
+      en: "Suddi Minchu"
+  - time: "07:15-07:45"
+    days: [Monday]
+    title:
+      kn: "ಕಾಡು ಕಲಿಸುವ ಪಾಠ"
+      en: "Kaadu Kalisuva Paatha"
+  - time: "07:15-07:45"
+    days: [Sunday]
+    title:
+      kn: "ನಾವು ಕಂಡಂತೆ ಕುವೆಂಪು"
+      en: "Naavu Kandante Kuvempu"
+  - time: "07:45-08:00"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
+  - time: "08:30-08:35"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+  - time: "08:45-09:00"
+    days: [Monday]
+    title:
+      kn: "ಎಲ್ಲರಿಗೂ ಆರೋಗ್ಯ"
+      en: "Ellarigu Arogya"
+  - time: ["09:05-09:35", "16:00-17:00"]
+    title:
+      kn: "ಮಿಕ್ಸ್ ಮೆಲೋಡಿ"
+      en: "Mix Melody"
+    cleanup_kn_prefixes: ["ಮಿಕ್ಸ್ ಮಿಲೋಡಿ", "ಮಿಕ್ಸ್ ಮೇಲೋಡಿ"]
+  - time: "11:30-11:45"
+    title:
+      kn: "ಸೇವಾ ಮಾಹಿತಿ"
+      en: "Seva Mahiti"
+  - time: "11:45-12:00"
+    title:
+      kn: "ಜನಪದ ಸಂಗೀತ"
+      en: "Folk Music"
+    cleanup_kn_prefixes: ["ಜನಪದ ಗೀತೆ"]
+  - time: "12:05-12:35"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+  - time: "12:35-13:00"
+    title:
+      kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
+      en: "Health Program"
+  - time: "13:00-13:10"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "13:20-14:00"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
+  - time: "15:00-16:00"
+    title:
+      kn: "ಚಾಟ್ ಶೋ"
+      en: "Chat Show"
+  - time: "17:00-17:30"
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "18:30-18:40"
+    days: [Monday]
+    title:
+      kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
+      en: "Jilla Vartha Patra"
+  - time: "18:30-18:40"
+    days: [Friday]
+    title:
+      kn: "ಅವಲೋಕನ"
+      en: "Avalokana"
+  - time: "18:30-18:40"
+    days: [Saturday, Sunday]
+    title:
+      kn: "ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ"
+      en: "Vijnanada Munnade"
+  - time: "18:50-19:35"
+    title:
+      kn: "ಕೃಷಿ ರಂಗ"
+      en: "Krishi Ranga"
+    cleanup_kn_prefixes: ["ಕೃಷಿರಂಗ"]

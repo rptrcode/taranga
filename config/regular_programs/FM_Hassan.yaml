@@ -2,7 +2,7 @@
 # Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
 #
 # Fields per entry:
-#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
 #   days: [Monday, ...]                 (optional; omit for daily shows)
 #   title: { kn: "...", en: "...", rom: "..." }
 #   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
@@ -11,78 +11,235 @@
 station_id: FM_Hassan
 
 programs:
-  - time: "06:10"
-    days: [Monday, Thursday, Friday]
+  - time: "06:00-06:05"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "06:05-06:10"
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+  - time: "06:10-06:30"
     title:
       kn: "ಸ್ತುತಿ ಮಲ್ಲಿಕಾ"
       en: "Stuti Mallika"
-  - time: "06:30"
+  - time: "06:30-06:35"
     title:
       kn: "ಚಿಂತನ"
       en: "Chintana"
-  - time: "06:45"
+  - time: "06:45-06:50"
     title:
       kn: "ರೈತರಿಗೆ ಸಲಹೆ"
       en: "Advice for Farmers"
-  - time: "08:45"
+    cleanup_kn_prefixes: ["ರೈತರಿಗೆ ಸಲಹೆಗಳು"]
+  - time: "06:50-06:55"
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
+  - time: "07:15-07:35"
+    days: [Monday]
+    title:
+      kn: "ಕಾಡು ಕಲಿಸುವ ಪಾಠ"
+      en: "Kaadu Kalisuva Paatha"
+  - time: "07:15-07:35"
+    days: [Wednesday]
+    title:
+      kn: "ತಂತ್ರಜ್ಞಾನ ತರಂಗ"
+      en: "Tantrajnana Taranga"
+  - time: "07:15-07:35"
+    days: [Thursday]
+    title:
+      kn: "ವನಸ್ಪಂದನ"
+      en: "Vanaspandana"
+  - time: "07:15-07:35"
+    days: [Friday]
+    title:
+      kn: "ರೇಷ್ಮೆ ಸಿರಿ"
+      en: "Reshme Siri"
+  - time: "07:15-07:35"
+    days: [Saturday]
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+  - time: "07:45-08:00"
+    days: [Monday, Wednesday, Saturday, Sunday]
+    title:
+      kn: "ಸವಿಗಾನ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Savigaana Kannada Film Songs"
+    cleanup_kn_prefixes: ["ಸವಿಗಾನ", "ಸವಿಕಾನ"]
+  - time: "07:45-08:00"
+    days: [Friday]
+    title:
+      kn: "ಸಖಿ ಸ್ವಾಸ್ಥ್ಯವಾಣಿ"
+      en: "Sakhi Swasthyavani"
+  - time: "08:30-08:35"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+  - time: "08:45-09:00"
+    days: [Friday]
+    title:
+      kn: "ಸುಮಧುರ ಗೀತ ವೈವಿಧ್ಯ"
+      en: "Sumadhura Geeta Vaividhya"
+  - time: "08:45-09:00"
     days: [Sunday]
     title:
       kn: "ಭಾವಗೀತೆಗಳು"
       en: "Bhavageethegalu"
-  - time: "11:30"
+  - time: "09:00-09:30"
+    days: [Wednesday, Sunday]
+    title:
+      kn: "ಬಣ್ಣದ ಬುಗರಿ"
+      en: "Bannada Bugari"
+  - time: "09:00-09:30"
+    days: [Saturday]
+    title:
+      kn: "ರಂಗ್ ಬಿರಂಗಿ"
+      en: "Rang Birangi"
+  - time: "09:30-10:00"
+    days: [Wednesday, Friday, Saturday, Sunday]
+    title:
+      kn: "ಸಿರಿಗನ್ನಡಂ ಗೆಲ್ಗೆ"
+      en: "Sirigannadam Gelge"
+  - time: "10:00-10:30"
+    days: [Monday]
+    title:
+      kn: "ಒಗಟು ಜಿಗುಟು"
+      en: "Ogatu Jigutu"
+  - time: "10:00-10:30"
+    days: [Friday]
+    title:
+      kn: "ಜ್ಞಾನದೀವಿಗೆ"
+      en: "Jnanadeevige"
+  - time: "10:30-11:00"
+    days: [Monday]
+    title:
+      kn: "ಕರೆಗೊಂದು ಗೀತೆ"
+      en: "Karegondu Geete"
+  - time: "10:30-11:00"
+    days: [Wednesday]
+    title:
+      kn: "ಒಂದೇ ಬಳ್ಳಿಯ ಹೂಗಳು"
+      en: "Onde Balliya Hoogalu"
+  - time: "10:30-11:00"
+    days: [Friday]
+    title:
+      kn: "ವಾಟ್ಸ್‌ಅಪ್ ಗೀತೆಗಳು"
+      en: "WhatsApp Geethegalu"
+  - time: "11:00-11:30"
+    title:
+      kn: "ಫುಲ್ವಾರಿ ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Phulwari Hindi Film Songs"
+    cleanup_kn_prefixes: ["ಫುಲ್ವಾರಿ", "ಪೂಲ್ವಾರಿ"]
+  - time: "11:30-12:00"
     days: [Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
     title:
       kn: "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
       en: "Classical Music"
-  - time: "12:05"
+    cleanup_kn_prefixes: ["ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ", "ಹಿಂದೂಸ್ಥಾನಿ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"]
+  - time: "12:05-12:35"
     title:
       kn: "ವನಿತಾ ವಿಹಾರ"
       en: "Vanita Vihara"
-  - time: "12:35"
+  - time: "12:35-13:00"
     title:
       kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
       en: "Health Program"
-  - time: "13:00"
+    cleanup_kn_prefixes: ["ಆರೋಗ್ಯ ಸಂಚಿಕೆ"]
+  - time: "13:00-13:10"
     title:
       kn: "ಪ್ರಗತಿ ಪಥ"
       en: "Pragathi Patha"
-  - time: "14:40"
+  - time: "14:40-15:00"
     title:
       kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Kannada Film Songs"
-  - time: "15:00"
+  - time: "15:00-17:00"
     title:
       kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
       en: "Mumbai Vividh Bharati Hindi Programs"
-  - time: "17:00"
-    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Sunday]
+  - time: "17:00-18:00"
+    days: [Monday, Tuesday, Thursday, Friday, Sunday]
     title:
       kn: "ನಿಮ್ಮ ಸಂದೇಶ ಮೇಲೆ ಸಂಗೀತ"
       en: "Nimma Sandesha Film Songs"
-  - time: "17:30"
+    cleanup_kn_prefixes: ["ನಿಮ್ಮ ಸಂದೇಶ ಮೇಗ ಸಂಗೀತ", "ನಿಮ್ಮ ಸಂದೇಶ"]
+  - time: "17:00-17:30"
+    days: [Wednesday]
+    title:
+      kn: "ಆದಿ ಚುಂಚನಗಿರಿ ಆರೋಗ್ಯವಾಣಿ"
+      en: "Adichunchanagiri Arogyavani"
+  - time: "17:00-17:30"
+    days: [Saturday]
+    title:
+      kn: "ಬಾಲನಂದನ"
+      en: "Balanandana"
+  - time: "17:30-18:00"
     days: [Saturday]
     title:
       kn: "ನಿಮ್ಮ ಸಂದೇಶ"
       en: "Nimma Sandesha"
-  - time: "18:10"
+  - time: "18:10-18:15"
     days: [Tuesday, Friday, Saturday]
     title:
       kn: "ಸೇವಾ ಮಾಹಿತಿ"
       en: "Service Information"
-  - time: "18:15"
+  - time: "18:15-18:30"
     title:
       kn: "ಭಾವಗೀತೆಗಳು"
       en: "Bhavageethegalu"
-  - time: "21:15"
-    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+  - time: "18:30-18:40"
+    days: [Monday, Thursday]
+    title:
+      kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
+      en: "Jilla Vartha Patra"
+  - time: "18:30-18:40"
+    days: [Tuesday, Friday]
+    title:
+      kn: "ಅವಲೋಕನ"
+      en: "Avalokana"
+  - time: "18:30-18:40"
+    days: [Sunday]
+    title:
+      kn: "ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ"
+      en: "Vijnanada Munnade"
+  - time: "18:50-19:35"
+    title:
+      kn: "ಕೃಷಿ ರಂಗ"
+      en: "Krishi Ranga"
+    cleanup_kn_prefixes: ["ಕೃಷಿರಂಗ", "ಕಿಸಾನ್ ವಾಣಿ", "ಕಿಸಾನ್ವಾಣಿ", "ಹಲೋ ಕೃಷಿ ರಂಗ"]
+  - time: "19:45-20:00"
+    days: [Monday, Tuesday, Thursday]
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "20:30-20:45"
+    title:
+      kn: "ಗಜಲ್‌ಗಳು"
+      en: "Ghazals"
+    cleanup_kn_prefixes: ["ಗಜಲ್", "ಗಜಲ್ಸ್"]
+  - time: "21:15-21:30"
     title:
       kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
       en: "Delhi Spotlight"
-  - time: "22:00"
+  - time: "21:30-22:00"
+    days: [Wednesday]
+    title:
+      kn: "ಕ್ರೀಡಾ ಲೋಕ"
+      en: "Kreeda Loka"
+  - time: "21:30-22:00"
+    days: [Saturday]
+    title:
+      kn: "ಯುವವಾಣಿ"
+      en: "Yuvavani"
+  - time: "22:00-22:30"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday]
     title:
       kn: "ಮಧುರ ಆಲಾಪ"
       en: "Madhura Aalapa"
-  - time: "22:30"
+    cleanup_kn_prefixes: ["ಮಧುರಗಾನ"]
+  - time: "22:30-23:00"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday]
     title:
       kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"

@@ -27,20 +27,29 @@ _YEAR_SUFFIX_RE = re.compile(r"^\s*(?:ರಲ್ಲಿ|ರ|ನೇ|th|st|nd|rd|\b(
 
 # Pure bulletin intro / clock-announcement lines that are not actual program slots.
 _INTRO_FILLER_RE = re.compile(
-    r"(?:ಸಮಯವಾಗಿದೆ|samayavagide|time\s+is|ಕಾರ್ಯಕ್ರಮಗಳ\s+ಪರಿಚಯ|karyakramagala\s+parichaya|"
+    r"(?:ಸಮಯವಾಗಿದೆ|samayavagide|time\s+is|ಕಾರ್ಯಕ್ರಮಗಳ\s+ಪರಿಚಯೆ?|karyakramagala\s+parichaya|"
     r"introduction\s+of\s+the\s+programs|programs?\s+to\s+be\s+broadcast|will\s+follow)",
     re.IGNORECASE,
 )
 
 # Leading grammatical connectors / ASR noise tokens immediately after a time stamp.
+# Note: Avoid `\b` after Kannada words because combining vowel signs (e.g. `ೆ` in `ಗಂಟೆಗೆ`)
+# are non-word characters in Python regex, which caused `ಗಂಟೆ` to match inside `ಗಂಟೆಗೆ`.
 _LEADING_CONNECTOR_RE = re.compile(
-    r"^(?:[\s,.:;–—-]+|(?:ಕ್ಕೆ|ಗೆ|ರಂದು|ನಿಮಿಷಕ್ಕೆ|ನಿಮಿಷ|ಮುಂಮುಷೆಗೆ|ಕ್ಷೆಗೆ|ಗಂಟೆಗೆ|ಗಂಟೆ|"
-    r"gantege|nimishakke|kshege|mummushege|hours?|hrs?|o'?clock|at|from|to)\b[\s,.:;–—-]*)+",
+    r"^(?:[\s,.:;–—-]+|"
+    r"(?:ನಿಮಿಷಕ್ಕೆ|ನೀಮಿಷಕ್ಕೆ|ನಿಮಷಕ್ಕೆ|ನಿಮಿಷ|ಮುಂಮುಷೆಗೆ|ಕ್ಷೆಗೆ|ಗಂಟೆಗೆ|ಗಂಟೆ|ರಂದು|ಕ್ಕೆ|ಗೆ|"
+    r"ರುಮಿಷಕ್ಕೆ|ನೂಮಿಷಕ್ಕೆ|ಇನ್ಮಿಷಕ್ಕೆ|ತ್ರಿಮಿಷಕ್ಕೆ|ಮುಷಕಿಗೆ|ಮುಷಕ್ಕೆ|ಮಷೆಕ್ಕೆ|ಮಿಷಕ್ಕೆ)"
+    r"(?=\s|$|[,.:;–—-])[\s,.:;–—-]*|"
+    r"(?:gantege|nimishakke|kshege|mummushege|hours?|hrs?|o'?clock|at|from|to)\b[\s,.:;–—-]*)+",
     re.IGNORECASE | re.UNICODE,
 )
 _TRAILING_LEADIN_RE = re.compile(
     r"(?:\s+(?:ಈ\s+ಬೆಳಿಗ್ಗೆ|ಈ\s+ಮಧ್ಯಾಹ್ನ|ಈ\s+ಸಂಜೆ|ಈ\s+ರಾತ್ರಿ|ಬೆಳಿಗ್ಗೆ|ಮಧ್ಯಾಹ್ನ|ಸಂಜೆ|ರಾತ್ರಿ|"
     r"at|this\s+morning|this\s+afternoon|this\s+evening|tonight|ee\s+beligge|ee\s+madhyahna|ee\s+sanje|sanje|ratri))+\s*$",
+    re.IGNORECASE | re.UNICODE,
+)
+_STUB_ONLY_RE = re.compile(
+    r"^(?:ಮಧ್ಯಾಹ್ನ|ರಾತ್ರಿ|ಸಂಜೆ|ಬೆಳಿಗ್ಗೆ|ಬೆಳಗ್ಗೆ|ಹಾಗೂ|ಹಾಗು|ಮತ್ತು|afternoon|evening|morning|night|and)$",
     re.IGNORECASE | re.UNICODE,
 )
 
@@ -142,6 +151,8 @@ def _clean_segment_text(raw: str) -> str:
     text = re.sub(r"\s+", " ", text).strip(" ,;-–—:")
     if len(text) < 2 or not any(ch.isalnum() for ch in text):
         return ""
+    if _STUB_ONLY_RE.fullmatch(text.strip(" .")):
+        return ""
     if _INTRO_FILLER_RE.search(text) and len(text) < 160:
         return ""
     return text
@@ -169,6 +180,9 @@ def extract_timed_segments(text: str) -> list[tuple[str, str]]:
         for idx, (m, mins) in enumerate(matches):
             end_pos = matches[idx + 1][0].start() if idx + 1 < len(matches) else len(line)
             body = _clean_segment_text(line[m.end() : end_pos])
+            # Fallback for post-title timestamps (e.g. "Sitar performance by ... at 2035.")
+            if not body and len(matches) == 1 and m.start() > 0:
+                body = _clean_segment_text(line[: m.start()])
             if not body:
                 continue
             segments.append((minutes_to_hhmm(mins), body))

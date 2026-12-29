@@ -11,105 +11,273 @@
 station_id: AIR_Dharwad
 
 programs:
-  - time: ["06:00", "08:00", "14:15", "20:45"]  # 08:00/20:45: 15 mins, 14:15: 10-15 mins
+  - time: ["06:00-06:05", "08:00-08:15", "14:15-14:30", "20:45-21:00"]
     title:
       kn: "ಹಿಂದಿ ಸಮಾಚಾರ"
       en: "Hindi News"
-  - time: "06:05"
+  - time: "06:05-06:25"
     title:
       kn: "ವಂದನಾ"
       en: "Vandana"
-  - time: "06:25"
+    cleanup_kn_prefixes: ["ವಂದನ"]
+  - time: "06:25-06:30"
     title:
       kn: "ಚಿಂತನ"
       en: "Chintana"
-  - time: "06:30"
+  - time: "06:30-06:35"
     title:
       kn: "ರೈತರಿಗೆ ಸಲಹೆಗಳು"
       en: "Advice for Farmers"
+  - time: ["06:50-06:55", "23:00-23:05"]
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
   - time: "06:55-07:00"
     title:
       kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
       en: "Sanskrit News"
-  - time: ["07:05", "12:00", "14:30", "18:40"]  # 10 mins (12:00 is 5 mins)
+  - time: ["07:05-07:15", "12:00-12:05", "14:30-14:40", "18:40-18:50"]
     title:
       kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
       en: "Pradesha Samachara"
-  - time: ["07:35", "13:10", "19:35"]  # 10 mins each
+  - time: "07:15-07:35"
+    days: [Monday]
+    title:
+      kn: "ಪಾಡು ಹಾಡಾದಾಗ"
+      en: "Paadu Haadadaga"
+  - time: "07:15-07:35"
+    days: [Tuesday]
+    title:
+      kn: "ವಚನಾಮೃತ"
+      en: "Vachanamrita"
+  - time: "07:15-07:35"
+    days: [Wednesday]
+    title:
+      kn: "ತಂತ್ರಜ್ಞಾನ ತರಂಗ"
+      en: "Tantrajnana Taranga"
+  - time: "07:15-07:35"
+    days: [Saturday]
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+    cleanup_kn_prefixes: ["ಜೀವನ ಜೋಪನ"]
+  - time: ["07:35-07:45", "13:10-13:20", "19:35-19:45"]
     title:
       kn: "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
       en: "Kannada News"
-  - time: "07:45"
+  - time: "07:45-08:00"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
     title:
       kn: "ಚಿತ್ರಗೀತೆಗಳು"
       en: "Film Songs"
-  - time: ["08:15", "14:00", "21:00"]  # 08:15/21:00: 15 mins, 14:00: 10-15 mins
+  - time: ["08:15-08:30", "14:00-14:15", "21:00-21:15"]
     title:
       kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
       en: "English News"
-  - time: "08:30"
-    days: [Monday, Wednesday, Friday, Saturday]
+  - time: "08:30-08:35"
+    days: [Monday, Wednesday, Saturday]
     title:
       kn: "ಆಯುಷ್ವಾಣಿ"
       en: "Ayushvani"
-  - time: "09:00"
+  - time: "09:00-09:05"
     title:
       kn: "ಮಧುಮೇಹಿ ಪಾದ ನಿರ್ಲಕ್ಷ್ಯ ಬೇಡ"
       en: "Madhumehi Paada Nirlakshya Beda"
-  - time: "09:15"
+  - time: "09:05-09:15"
+    title:
+      kn: "ಸುಗಮ ಸಂಗೀತ"
+      en: "Sugama Sangeeta"
+  - time: "09:15-09:30"
     days: [Monday, Friday, Saturday]
     title:
       kn: "ಅರ್ಪಣ ಭಕ್ತಿ ಗೀತೆಗಳು"
       en: "Arpana Devotional Songs"
-  - time: "09:30"
+    cleanup_kn_prefixes: ["ಅರ್ಪಣ"]
+  - time: "09:15-09:30"
+    days: [Thursday]
+    title:
+      kn: "ಕನಕ ದೀಪ"
+      en: "Kanaka Deepa"
+  - time: "09:30-10:30"
     days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
     title:
       kn: "ನಂದನ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Nandana Kannada Film Songs"
-  - time: "10:45"
+    cleanup_kn_prefixes: ["ನಂದನ"]
+  - time: "10:00-10:15"
+    days: [Sunday]
+    title:
+      kn: "ಬಾಳಬುತ್ತಿ"
+      en: "Baalabutti"
+    cleanup_kn_prefixes: ["ಬಾಳ ಬುತ್ತಿ"]
+  - time: "10:15-10:30"
+    days: [Sunday]
+    title:
+      kn: "ಕಿರುನಾಟಕ"
+      en: "Kirunataka"
+    cleanup_kn_prefixes: ["ಕಿರು ನಾಟಕ"]
+  - time: "10:30-10:45"
+    days: [Friday]
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
+  - time: "10:30-11:00"
+    days: [Monday]
+    title:
+      kn: "ಜಾಯ್ಜುಯಿ ಕೊಂಕಣಿ ಕಾರ್ಯಕ್ರಮ"
+      en: "Jayajui Konkani Weekly"
+    cleanup_kn_prefixes: ["ಜಾಯಿಜುವಿ ಕೊಂಕಣಿ", "ಜಾಯಿಜುಯಿ ಕೊಂಕಣಿ", "ಜಾಯ್ಜುವಿ ಕೊಂಕಣಿ"]
+  - time: "10:45-11:00"
     days: [Tuesday, Thursday, Friday]
     title:
       kn: "ಜನಪದ ಸಂಗೀತ"
       en: "Folk Music"
-  - time: "12:05"
+    cleanup_kn_prefixes: ["ಜಾನಪದ ಸಂಗೀತ"]
+  - time: "11:30-12:00"
+    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+    title:
+      kn: "ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ"
+      en: "Classical Music"
+    cleanup_kn_prefixes: ["ಲಘು ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ", "ಶಾಸ್ತ್ರೀಯ ಗಾಯನ"]
+  - time: "12:05-12:35"
     title:
       kn: "ವನಿತಾ ವಿಹಾರ"
       en: "Vanita Vihara"
-  - time: "12:35"
+    cleanup_kn_prefixes: ["ವನಿತ ವಿಹಾರ"]
+  - time: "12:35-13:00"
     title:
       kn: "ಆರೋಗ್ಯ ಸಂಚಿಕೆ"
       en: "Arogya Sanchike"
-  - time: "13:00"
+    cleanup_kn_prefixes: ["ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"]
+  - time: "13:00-13:10"
     title:
       kn: "ಪ್ರಗತಿ ಪಥ"
       en: "Pragathi Patha"
-  - time: "14:40"
+  - time: "13:20-13:30"
+    title:
+      kn: "ಜನಪದ ಸಂಗೀತ"
+      en: "Folk Music"
+    cleanup_kn_prefixes: ["ಜಾನಪದ ಸಂಗೀತ"]
+  - time: "13:30-13:45"
+    days: [Sunday]
+    title:
+      kn: "ನಡೆ ನುಡಿ"
+      en: "Nade Nudi"
+    cleanup_kn_prefixes: ["ನಡೆ ನೂಡಿ"]
+  - time: "13:30-14:00"
+    days: [Monday, Wednesday, Friday, Saturday]
+    title:
+      kn: "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Kannada Film Songs"
+  - time: "13:30-14:00"
+    days: [Tuesday, Thursday]
+    title:
+      kn: "ಹಲೋ ಅಭಿಲಾಷ"
+      en: "Hello Abhilasha"
+    cleanup_kn_prefixes: ["ಹಲೋ ಅಭಿಲಾಶ"]
+  - time: "14:40-15:00"
+    days: [Tuesday, Wednesday, Thursday, Friday, Sunday]
     title:
       kn: "ಹೊಸ ಚಿತ್ರಗೀತೆಗಳು"
       en: "New Kannada Film Songs"
-  - time: "15:00"
+    cleanup_kn_prefixes: ["ಹೊಸ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"]
+  - time: "14:40-15:00"
+    days: [Monday]
+    title:
+      kn: "ಮನೆ ಮನೆಯಲ್ಲಿ ವಾರದ ಕೌಟುಂಬಿಕ ಚರ್ಚೆ"
+      en: "Mane Maneyalli"
+    cleanup_kn_prefixes: ["ಮನೆ ಮನೆಯಲ್ಲಿ", "ವಾರದ ಕೌಟುಂಬಿಕ ಚರ್ಚೆ"]
+  - time: "14:40-15:00"
+    days: [Saturday]
+    title:
+      kn: "ಎಳೆಯರ ಬಳಗ"
+      en: "Eleyara Balaga"
+  - time: "15:00-17:30"
     title:
       kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
       en: "Mumbai Vividh Bharati Hindi Programs"
-  - time: "17:30"
+  - time: "17:30-18:30"
+    days: [Sunday, Monday, Tuesday, Wednesday, Thursday, Friday]
     title:
       kn: "ಟೀ ಟೈಮ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Tea Time Kannada Film Songs"
-  - time: "18:30"
-    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+    cleanup_kn_prefixes: ["ಟೀ ಟೈಮ್ ಚಿತ್ರಗೀತೆಗಳು", "ಟಿ ಟೈಮ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"]
+  - time: "17:30-18:10"
+    days: [Saturday]
+    title:
+      kn: "ಟೀ ಟೈಮ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Tea Time Kannada Film Songs"
+    cleanup_kn_prefixes: ["ಟೀ ಟೈಮ್ ಚಿತ್ರಗೀತೆಗಳು", "ಟಿ ಟೈಮ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"]
+  - time: "18:10-18:30"
+    days: [Saturday]
+    title:
+      kn: "ಸಮಾಚಾರ ದರ್ಶನ"
+      en: "Samachara Darshana"
+  - time: "18:30-18:40"
+    days: [Monday, Tuesday, Thursday, Friday]
     title:
       kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
       en: "Jilla Vartha Patra"
-  - time: "20:00"
+  - time: "18:30-18:40"
+    days: [Saturday, Sunday]
+    title:
+      kn: "ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ"
+      en: "Vijnanada Munnade"
+  - time: "18:50-19:35"
+    title:
+      kn: "ಕೃಷಿ ರಂಗ"
+      en: "Krishi Ranga"
+    cleanup_kn_prefixes: ["ಕೃಷಿರಂಗ", "ಹಲೋ ಕೃಷಿ ರಂಗ", "ಹಲೋ ಕೃಷಿರಂಗ", "ಕಿಸಾನ್ ವಾಣಿ", "ಕಿಸಾನ್ವಾಣಿ"]
+  - time: "19:45-20:00"
+    days: [Monday]
+    title:
+      kn: "ಕಥಾ ಕಲರವ"
+      en: "Katha Kalarava"
+  - time: "20:00-20:15"  # Extends to 20:30 when no 20:15 show airs
     title:
       kn: "ಯುವವಾಣಿ"
       en: "Yuvavani"
-  - time: "20:30"
+  - time: "20:15-20:30"
+    days: [Friday]
+    title:
+      kn: "ಸ್ವರಾಂಜಲಿ"
+      en: "Swaranjali"
+  - time: "20:30-20:45"
     title:
       kn: "ಪುಷ್ಪಹಾರ್ ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Pushpahaar Hindi Film Songs"
-  - time: "23:05"
+    cleanup_kn_prefixes: ["ಪುಷ್ಪಹಾರ್"]
+  - time: "21:15-21:30"
+    days: [Sunday, Monday, Thursday, Saturday]
     title:
-      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
-      en: "Schedule"
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Spotlight"
+    cleanup_kn_prefixes: ["ರಾಷ್ಟ್ರೀಯ ಸ್ಪಾಟ್‌ಲೈಟ್"]
+  - time: "21:15-21:30"
+    days: [Friday]
+    title:
+      kn: "ಸ್ವರ ಸೌರಭ"
+      en: "Swara Sourabha"
+    cleanup_kn_prefixes: ["ಸ್ವರಸೌರಭ"]
+  - time: "21:30-22:00"
+    days: [Wednesday]
+    title:
+      kn: "ಕ್ರೀಡಾ ಲೋಕ"
+      en: "Kreeda Loka"
+  - time: "21:30-22:00"
+    days: [Friday]
+    title:
+      kn: "ಡಿನ್ನರ್ ಟೈಮ್"
+      en: "Dinner Time"
+    cleanup_kn_prefixes: ["ಡಿನ್ನರ್ ಟೈಮ್ ಊಟದೊಂದಿಗೆ ಬದುಕಿನ ಮಾತು"]
+  - time: "22:00-22:30"
+    days: [Friday]
+    title:
+      kn: "ಜನಪದ ವೈವಿಧ್ಯ"
+      en: "Janapada Vaividhya"
+  - time: "22:30-23:00"
+    days: [Monday, Friday]
+    title:
+      kn: "ಹಲೋ ಅಭಿಲಾಷ"
+      en: "Hello Abhilasha"
+    cleanup_kn_prefixes: ["ಹಲೋ ಅಭಿಲಾಶ"]

@@ -33,6 +33,13 @@ from .repository import (
     YamlPipelineConfigProvider,
 )
 from .service import PipelineService
+from .spelling import (
+    KannadaSpellingRules,
+    apply_kannada_spelling_fixes,
+    audit_kannada_spelling,
+    clean_transcripts_spelling,
+    load_kannada_spelling_rules,
+)
 from .watcher import BulletinEventCoordinator, run_inotify_watcher
 
 __all__ = [
@@ -43,6 +50,7 @@ __all__ = [
     "ColabRunSummary",
     "ExtractResult",
     "FfmpegAudioTranscoder",
+    "KannadaSpellingRules",
     "NoOpColabStageRunner",
     "OciColabConfig",
     "PipelineConfig",
@@ -55,8 +63,12 @@ __all__ = [
     "TranscriptPullResult",
     "YamlOciConfigProvider",
     "YamlPipelineConfigProvider",
+    "apply_kannada_spelling_fixes",
+    "audit_kannada_spelling",
+    "clean_transcripts_spelling",
     "compute_bulletin_slice_bounds",
     "day_dir_name",
+    "load_kannada_spelling_rules",
     "overlaps_bulletin_windows",
     "parse_chunk_time_minutes",
     "parse_date_dir",

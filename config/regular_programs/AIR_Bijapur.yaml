@@ -1,0 +1,132 @@
+# Regular Programs for AIR Bijapur / Vijayapura (AIR_Bijapur)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: AIR_Bijapur
+
+programs:
+  - time: ["06:00-06:05", "18:00-18:05"]
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "06:10-06:30"
+    title:
+      kn: "ಭಕ್ತಿ ರಸ"
+      en: "Bhakti Rasa"
+    cleanup_kn_prefixes: ["ಭಕ್ತಿ ರಸಾ"]
+  - time: "06:30-06:35"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "06:35-06:40"
+    title:
+      kn: "ರೈತೋದಯ"
+      en: "Raitodaya"
+    cleanup_kn_prefixes: ["ರೈತು ಉದಯ"]
+  - time: "06:40-06:50"
+    title:
+      kn: "ಭಕ್ತಿ ಆಧಾರಿತ ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Devotional Film Songs"
+    cleanup_kn_prefixes: ["ಭಕ್ತಿ ಆಧಾರಿತ ಚಲನಚಿತ್ರ ಗೀತೆಗಳು"]
+  - time: "07:15-07:30"
+    days: [Monday, Thursday]
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
+  - time: "07:15-07:35"
+    days: [Wednesday]
+    title:
+      kn: "ತಂತ್ರಜ್ಞಾನ ತರಂಗ"
+      en: "Tantrajnana Taranga"
+  - time: "07:15-07:35"
+    days: [Saturday]
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+  - time: "07:30-07:35"
+    days: [Monday, Thursday]
+    title:
+      kn: "ಸೇವಾ ಮಾಹಿತಿ"
+      en: "Seva Mahiti"
+  - time: "07:45-08:00"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
+  - time: "08:30-08:35"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+  - time: "08:30-09:30"
+    days: [Sunday, Tuesday, Thursday, Friday]
+    title:
+      kn: "ಹಲೋ 101.8 ಎಫ್‌ಎಂ"
+      en: "Hello 101.8 FM"
+    cleanup_kn_prefixes: ["ಹಲೋ ನೂರಾ ಒಂದು ಪಾಯಿಂಟ್ ಎಂಟು ಎಫ್‌ಎಂ"]
+  - time: "08:35-09:30"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಹಲೋ 101.8 ಎಫ್‌ಎಂ"
+      en: "Hello 101.8 FM"
+    cleanup_kn_prefixes: ["ಹಲೋ ನೂರಾ ಒಂದು ಪಾಯಿಂಟ್ ಎಂಟು ಎಫ್‌ಎಂ"]
+  - time: "09:30-10:00"
+    title:
+      kn: "ಮ್ಯೂಸಿಕ್ ಜಂಕ್ಷನ್"
+      en: "Music Junction"
+  - time: "12:05-12:35"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+  - time: "12:35-13:00"
+    title:
+      kn: "ಆರೋಗ್ಯ ಸಂಚಿಕೆ"
+      en: "Arogya Sanchike"
+  - time: "13:00-13:10"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "15:00-16:00"
+    title:
+      kn: "ಸಖಿ ಸಹೇಲಿ"
+      en: "Sakhi Saheli"
+  - time: "16:00-17:00"
+    title:
+      kn: "ಇಂದ್ರಧನುಷ್"
+      en: "Indradhanush"
+  - time: "17:00-18:00"
+    title:
+      kn: "ಸಂಗೀತ ಸಂಜೆ"
+      en: "Sangeeta Sanje"
+  - time: "18:05-18:10"
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+  - time: "18:50-19:20"
+    title:
+      kn: "ಕಿಸಾನ್ವಾಣಿ"
+      en: "Kisanvani"
+    cleanup_kn_prefixes: ["ಕಿಸಾನ್ ವಾಣಿ"]
+  - time: "19:20-19:35"
+    title:
+      kn: "ಜನಪದ ಗೀತೆಗಳು"
+      en: "Folk Songs"
+    cleanup_kn_prefixes: ["ಜಾನಪದ ಸಂಗೀತ"]
+  - time: "20:00-20:15"
+    title:
+      kn: "ದಿಲ್ ಸೆ ದಿಲ್ ತಕ್"
+      en: "Dil Se Dil Tak"
+  - time: "20:30-20:45"
+    title:
+      kn: "ಪ್ರೇಮ ಸಂಗಮ"
+      en: "Prema Sangama"
+  - time: "21:15-21:30"
+    days: [Tuesday, Saturday]
+    title:
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Spotlight"

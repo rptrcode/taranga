@@ -1,0 +1,103 @@
+# Regular Programs for AIR Raichur (AIR_Raichur)
+# Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
+#
+# Fields per entry:
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
+#   days: [Monday, ...]                 (optional; omit for daily shows)
+#   title: { kn: "...", en: "...", rom: "..." }
+#   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
+#   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+
+station_id: AIR_Raichur
+
+programs:
+  - time: "06:10-06:30"
+    title:
+      kn: "ವಂದನಾ ಭಕ್ತಿ ಗೀತೆಗಳು"
+      en: "Vandana Devotional Songs"
+    cleanup_kn_prefixes: ["ವಂದನಾ", "ವಂದನ"]
+  - time: "06:30-06:35"
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+  - time: "07:15-07:35"
+    days: [Friday]
+    title:
+      kn: "ಪ್ರಗತಿ ಚಕ್ರ"
+      en: "Pragathi Chakra"
+  - time: "07:15-07:35"
+    days: [Saturday]
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+  - time: "08:30-08:35"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+  - time: "09:05-09:30"
+    title:
+      kn: "ಭಾವಗೀತೆಗಳು"
+      en: "Bhavageethegalu"
+  - time: "12:05-12:35"
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+    cleanup_kn_prefixes: ["ವನಿತ ವಿಹಾರ"]
+  - time: "12:35-13:00"
+    title:
+      kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ"
+      en: "Health Program"
+  - time: "13:00-13:10"
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+  - time: "13:20-14:00"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"
+  - time: "14:40-15:00"
+    days: [Monday]
+    title:
+      kn: "ಹಿಂದಿ ಪಾಠ"
+      en: "Hindi Lesson"
+  - time: "17:30-18:00"
+    days: [Friday, Saturday]
+    title:
+      kn: "ಯುವವಾಣಿ"
+      en: "Yuvavani"
+  - time: "18:00-18:05"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "18:05-18:10"
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+  - time: "18:10-18:15"
+    title:
+      kn: "ಪ್ರಕಟಣೆಗಳು"
+      en: "Announcements"
+  - time: "18:15-18:30"
+    days: [Monday, Tuesday]
+    title:
+      kn: "ಆರೋಗ್ಯ ಭಾಗ್ಯ"
+      en: "Arogya Bhagya"
+  - time: "18:30-18:40"
+    days: [Monday, Thursday]
+    title:
+      kn: "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ"
+      en: "Jilla Vartha Patra"
+  - time: "18:51-19:20"
+    title:
+      kn: "ಕೃಷಿ ರಂಗ"
+      en: "Krishi Ranga"
+    cleanup_kn_prefixes: ["ಕಿಸಾನ್ವಾಣಿ", "ಕಿಸಾನ್ ವಾಣಿ"]
+  - time: ["19:20-19:35", "20:30-20:45"]
+    title:
+      kn: "ಜನಪದ ಸಂಗೀತ"
+      en: "Folk Music"
+  - time: "19:45-20:00"
+    title:
+      kn: "ಚಿತ್ರಗೀತೆಗಳು"
+      en: "Film Songs"

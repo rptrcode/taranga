@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+import sys
 from typing import Any
 
 import click
 import yaml
 
 from app.core.config import AppConfig
+from app.core.console_progress import InlineProgressEmitter
 from app.core.exceptions import TarangaError
 from app.modules.pipeline import (
     ColabCliStageRunner,
@@ -19,10 +21,17 @@ from app.modules.pipeline import (
     RsyncSshTransfer,
     YamlOciConfigProvider,
     YamlPipelineConfigProvider,
+    audit_kannada_spelling,
+    clean_transcripts_spelling,
+    load_kannada_spelling_rules,
 )
 
 
-def _build_service(*, verbose: bool = False, emit_to_stderr: bool = False) -> PipelineService:
+def _build_service(
+    *,
+    verbose: bool = False,
+    emit_to_stderr: bool = False,
+) -> tuple[PipelineService, InlineProgressEmitter]:
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
@@ -30,10 +39,10 @@ def _build_service(*, verbose: bool = False, emit_to_stderr: bool = False) -> Pi
     app_cfg = AppConfig.from_env()
     cfg_provider = YamlPipelineConfigProvider(app_cfg.pipeline_config_path)
     oci_cfg_provider = YamlOciConfigProvider(app_cfg.oci_config_path)
-    emit_fn = lambda msg: click.echo(msg, err=emit_to_stderr)
-    return PipelineService(
+    emitter = InlineProgressEmitter(stream=sys.stderr if emit_to_stderr else sys.stdout)
+    svc = PipelineService(
         config_provider=cfg_provider,
-        transfer=RsyncSshTransfer(emit=emit_fn),
+        transfer=RsyncSshTransfer(emit=emitter),
         transcoder=FfmpegAudioTranscoder(),
         colab_runner=ColabCliStageRunner(
             oci_config_provider=oci_cfg_provider,
@@ -42,7 +51,7 @@ def _build_service(*, verbose: bool = False, emit_to_stderr: bool = False) -> Pi
             pipeline_config_path=app_cfg.pipeline_config_path,
             regular_programs_dir=app_cfg.regular_programs_dir,
             glossary_cache_path=app_cfg.state_dir / "glossary_cache.json",
-            emit=emit_fn,
+            emit=emitter,
         ),
         archive_dir=app_cfg.archive_dir,
         transcripts_dir=app_cfg.transcripts_dir,
@@ -50,8 +59,9 @@ def _build_service(*, verbose: bool = False, emit_to_stderr: bool = False) -> Pi
         station_config_path=app_cfg.station_config_path,
         program_headings_path=app_cfg.program_headings_path,
         regular_programs_dir=app_cfg.regular_programs_dir,
-        emit=emit_fn,
+        emit=emitter,
     )
+    return svc, emitter
 
 
 @click.group(name="taranga-pipeline", help="Taranga local/OCI data pipeline CLI.")
@@ -112,7 +122,7 @@ def sync_cmd(
 ) -> None:
     """Run selected pipeline stages with smart bulletin-overlap gating for Colab."""
     _ = recheck_archive
-    svc = _build_service(verbose=obj["verbose"] or cmd_verbose, emit_to_stderr=bool(obj["as_json"]))
+    svc, emitter = _build_service(verbose=obj["verbose"] or cmd_verbose, emit_to_stderr=bool(obj["as_json"]))
     try:
         res = svc.run_sync(
             stages=[s.strip() for s in stages.split(",") if s.strip()],
@@ -135,6 +145,8 @@ def sync_cmd(
         )
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
     if obj["as_json"]:
         click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
     else:
@@ -165,7 +177,7 @@ def pull_cmd(
     today_min_age_min: int | None,
 ) -> None:
     """Pull archive recordings from OCI."""
-    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
     try:
         res = svc.run_pull(
             date_mode=date_mode,
@@ -180,6 +192,8 @@ def pull_cmd(
         )
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
     click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
 
 
@@ -189,11 +203,13 @@ def pull_cmd(
 @click.pass_obj
 def pull_transcripts_cmd(obj: dict[str, Any], apply_flag: bool, stations: tuple[str, ...]) -> None:
     """Pull finished `.txt` transcripts from OCI `remote_transcripts_dir` into local `transcripts_dir`."""
-    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
     try:
         res = svc.run_pull_transcripts(stations=list(stations), apply=apply_flag)
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
     click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
 
 
@@ -213,7 +229,7 @@ def watch_cmd(
     from app.modules.pipeline import run_inotify_watcher
 
     cfg = AppConfig.from_env()
-    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=False)
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=False)
     try:
         run_inotify_watcher(
             svc,
@@ -221,10 +237,12 @@ def watch_cmd(
             apply=apply_flag,
             gpu=gpu,
             allow_t4_fallback=allow_t4_fallback,
-            emit=lambda msg: click.echo(msg, err=False),
+            emit=emitter,
         )
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
 
 
 @pipeline_cli.command("prep")
@@ -232,8 +250,11 @@ def watch_cmd(
 @click.pass_obj
 def prep_cmd(obj: dict[str, Any], apply_flag: bool) -> None:
     """Prepare 16kHz mono WAVs for bulletin-overlapping archive files."""
-    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
-    res = svc.run_prep(apply=apply_flag)
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    try:
+        res = svc.run_prep(apply=apply_flag)
+    finally:
+        emitter.finish()
     click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
 
 
@@ -243,11 +264,13 @@ def prep_cmd(obj: dict[str, Any], apply_flag: bool) -> None:
 @click.pass_obj
 def extract_cmd(obj: dict[str, Any], apply_flag: bool, stations: tuple[str, ...]) -> None:
     """Extract `web/data/*.json` schedules from transcripts + archive files + YAML configs."""
-    svc = _build_service(verbose=obj["verbose"])
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
     try:
         res = svc.run_extract(stations=list(stations), apply=apply_flag)
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
     click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
 
 
@@ -256,7 +279,7 @@ def extract_cmd(obj: dict[str, Any], apply_flag: bool, stations: tuple[str, ...]
 @click.pass_obj
 def build_glossary_cmd(obj: dict[str, Any], out_path: Path | None) -> None:
     """Build canonical Kannada/English heading glossary from YAML configs."""
-    svc = _build_service(verbose=obj["verbose"])
+    svc, _emitter = _build_service(verbose=obj["verbose"])
     glossary = svc.run_build_glossary()
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -269,9 +292,69 @@ def build_glossary_cmd(obj: dict[str, Any], out_path: Path | None) -> None:
 @click.pass_obj
 def learn_slots_cmd(obj: dict[str, Any], min_days: int) -> None:
     """Discover recurring time slots from extracted `web/data/*.json` files."""
-    svc = _build_service(verbose=obj["verbose"])
+    svc, _emitter = _build_service(verbose=obj["verbose"])
     learned = svc.run_learn_slots(min_days=min_days)
     click.echo(json.dumps(learned, ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("spelling-clean")
+@click.option("--station", "stations", multiple=True, help="Filter to specific station ID(s).")
+@click.option("--apply", "apply_flag", is_flag=True, default=False, help="Apply spelling fixes in place (default: dry-run).")
+@click.pass_obj
+def spelling_clean_cmd(obj: dict[str, Any], stations: tuple[str, ...], apply_flag: bool) -> None:
+    """Apply canonical `config/kannada_spelling.yaml` rules retroactively to `*_combined_clean_kannada.txt`."""
+    app_cfg = AppConfig.from_env()
+    spelling_yaml = app_cfg.pipeline_config_path.parent / "kannada_spelling.yaml"
+    rules = load_kannada_spelling_rules(
+        spelling_yaml,
+        program_headings_path=app_cfg.program_headings_path,
+        regular_programs_dir=app_cfg.regular_programs_dir,
+    )
+    emitter = InlineProgressEmitter(stream=sys.stderr if obj["as_json"] else sys.stdout)
+    try:
+        res = clean_transcripts_spelling(
+            transcripts_dir=app_cfg.transcripts_dir,
+            rules=rules,
+            stations=list(stations) or None,
+            apply=apply_flag,
+            emit=emitter,
+        )
+    finally:
+        emitter.finish()
+    if obj["as_json"]:
+        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("spelling-audit")
+@click.option("--min-count", default=2, type=int, help="Minimum occurrences to report.")
+@click.option("--max-distance", default=2, type=int, help="Max Levenshtein edit distance (1 or 2).")
+@click.option("--limit", default=40, type=int, help="Max candidate rows to return.")
+@click.pass_obj
+def spelling_audit_cmd(obj: dict[str, Any], min_count: int, max_distance: int, limit: int) -> None:
+    """Mine frequent Kannada spelling variants across transcripts to suggest `config/kannada_spelling.yaml` rules."""
+    app_cfg = AppConfig.from_env()
+    spelling_yaml = app_cfg.pipeline_config_path.parent / "kannada_spelling.yaml"
+    rules = load_kannada_spelling_rules(
+        spelling_yaml,
+        program_headings_path=app_cfg.program_headings_path,
+        regular_programs_dir=app_cfg.regular_programs_dir,
+    )
+    suggestions = audit_kannada_spelling(
+        transcripts_dir=app_cfg.transcripts_dir,
+        rules=rules,
+        min_count=max(1, min_count),
+        max_distance=max(1, min(3, max_distance)),
+        limit=max(1, limit),
+    )
+    if obj["as_json"]:
+        click.echo(json.dumps({"suggestions": suggestions}, ensure_ascii=False, indent=2))
+        return
+    if not suggestions:
+        click.echo("No new Kannada spelling candidates found.")
+        return
+    click.echo(f"Found {len(suggestions)} Kannada spelling candidate(s) (add verified ones to config/kannada_spelling.yaml):")
+    for item in suggestions:
+        click.echo(f"  {item['observed']}: {item['suggested']}   # count={item['count']} dist={item['distance']}")
 
 
 @pipeline_cli.command("completion")

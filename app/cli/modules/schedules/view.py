@@ -38,11 +38,21 @@ def render_schedule(
         click.echo(f"=== {day} ({len(slots)} slots) ===")
         for slot in slots:
             prog = slot.get("program")
-            title = prog.get("kn") or prog.get("en") or "" if isinstance(prog, dict) else str(prog or "")
+            heading = slot.get("heading") if isinstance(slot.get("heading"), dict) else {}
+            subheading = slot.get("subheading") if isinstance(slot.get("subheading"), dict) else {}
+            if heading:
+                title = heading.get("kn") or heading.get("en") or ""
+                detail = subheading.get("kn") or subheading.get("en") or ""
+            else:
+                raw = prog.get("kn") or prog.get("en") or "" if isinstance(prog, dict) else str(prog or "")
+                title, _, inline_detail = raw.partition("\n")
+                title = title.strip()
+                detail = (subheading.get("kn") or subheading.get("en") or inline_detail).strip()
+            display = f"{title} — {detail}" if detail and detail != title else title
             t_start = str(slot.get("time") or "")
             t_end = str(slot.get("end_time") or "")
             t_label = f"{t_start}-{t_end}" if t_end else t_start
-            click.echo(f"  {t_label}  {title}")
+            click.echo(f"  {t_label}  {display}")
 
 
 def render_catalog(payload: dict[str, Any], *, as_json: bool = False) -> None:

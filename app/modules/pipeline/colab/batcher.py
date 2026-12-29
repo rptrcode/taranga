@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date, timedelta
 import io
 import json
 import logging
@@ -16,6 +17,7 @@ import yaml
 from app.core.config import load_yaml_mapping
 
 from ..glossary_stage import build_glossary, load_glossary_auto_config, update_auto_glossary_cache
+from ..spelling import load_kannada_spelling_rules
 from .models import ColabBatch
 
 _LOG = logging.getLogger(__name__)
@@ -216,6 +218,34 @@ def pack_single_wav_bundle(station_id: str, wav_path: Path, bundle_path: Path) -
     return added
 
 
+def _previous_ddmmyy(ddmm: str) -> str | None:
+    """Return the previous calendar day as `DDMMYY` for a valid `DDMMYY` token."""
+    if len(ddmm) != 6 or not ddmm.isdigit():
+        return None
+    try:
+        prev = date(2000 + int(ddmm[4:6]), int(ddmm[2:4]), int(ddmm[0:2])) - timedelta(days=1)
+    except ValueError:
+        return None
+    return f"{prev.day:02d}{prev.month:02d}{prev.year % 100:02d}"
+
+
+def _stations_with_next_day_bulletins(pipeline_config_path: Path | None) -> set[str]:
+    """Return station IDs configured with `includes_next_day: true` in `pipeline.yaml`."""
+    if pipeline_config_path is None or not Path(pipeline_config_path).is_file():
+        return set()
+    raw = load_yaml_mapping(Path(pipeline_config_path))
+    windows_map = raw.get("bulletin_windows")
+    if not isinstance(windows_map, dict):
+        return set()
+    stations: set[str] = set()
+    for station_id, entries in windows_map.items():
+        if not isinstance(station_id, str) or not isinstance(entries, list):
+            continue
+        if any(isinstance(item, dict) and bool(item.get("includes_next_day", False)) for item in entries):
+            stations.add(station_id)
+    return stations
+
+
 def pack_batch_bundle(
     batch: ColabBatch,
     bundle_path: Path,
@@ -226,6 +256,8 @@ def pack_batch_bundle(
     regular_programs_dir: Path | None = None,
     existing_transcripts_dir: Path | None = None,
     glossary_cache_path: Path | None = None,
+    transcript_rules_path: Path | None = None,
+    kannada_spelling_path: Path | None = None,
     include_wavs: bool = True,
 ) -> int:
     """Pack batch WAVs + YAML-derived glossary & metadata into a `.tar.gz` bundle."""
@@ -250,6 +282,22 @@ def pack_batch_bundle(
         if cleaned and cleaned not in seen_words:
             seen_words.add(cleaned)
             manual_words.append(cleaned)
+    resolved_spelling_path = kannada_spelling_path
+    if resolved_spelling_path is None:
+        base_cfg_dir = (
+            Path(pipeline_config_path).parent
+            if pipeline_config_path is not None
+            else Path(program_headings_path).parent
+        )
+        candidate_spelling = base_cfg_dir / "kannada_spelling.yaml"
+        if candidate_spelling.is_file():
+            resolved_spelling_path = candidate_spelling
+    spelling_rules = load_kannada_spelling_rules(
+        resolved_spelling_path,
+        program_headings_path=program_headings_path,
+        regular_programs_dir=regular_programs_dir,
+    )
+
     min_freq, min_len, stopwords = load_glossary_auto_config(program_headings_path)
     auto_glossary, files_scanned, cache_stats = update_auto_glossary_cache(
         transcripts_dir=existing_transcripts_dir,
@@ -257,6 +305,7 @@ def pack_batch_bundle(
         min_frequency=min_freq,
         min_length=min_len,
         stopwords=stopwords,
+        exclude_words=spelling_rules.wrong_words,
     )
     _LOG.debug(
         "Auto glossary ready (%d terms from %d files; scanned=%d cached=%d pruned=%d)",
@@ -309,6 +358,21 @@ def pack_batch_bundle(
             seen.add("regular_programs.yaml")
             added += 1
 
+        resolved_rules_path = transcript_rules_path
+        if resolved_rules_path is None and pipeline_config_path is not None:
+            candidate_rules = Path(pipeline_config_path).parent / "transcript_rules.yaml"
+            if candidate_rules.is_file():
+                resolved_rules_path = candidate_rules
+        if resolved_rules_path is not None and Path(resolved_rules_path).is_file():
+            tar.add(resolved_rules_path, arcname="transcript_rules.yaml")
+            seen.add("transcript_rules.yaml")
+            added += 1
+
+        if resolved_spelling_path is not None and Path(resolved_spelling_path).is_file():
+            tar.add(resolved_spelling_path, arcname="kannada_spelling.yaml")
+            seen.add("kannada_spelling.yaml")
+            added += 1
+
         if include_wavs:
             for station_id, wav_path in batch.wav_items:
                 arcname = f"{station_id}/{wav_path.name}"
@@ -317,12 +381,20 @@ def pack_batch_bundle(
                     seen.add(arcname)
                     added += 1
 
-        # Include any existing raw transcripts / manifests for the batch's (station, DDMMYY) dates.
+        # Include any existing raw transcripts / manifests for the batch's (station, DDMMYY) dates,
+        # plus (D-1) raw transcripts for stations with `includes_next_day: true` bulletins so
+        # Stage 1.5 can always combine yesterday's 18:00/23:00 bulletin into today's schedule.
         if existing_transcripts_dir is not None and Path(existing_transcripts_dir).is_dir():
+            next_day_stations = _stations_with_next_day_bulletins(pipeline_config_path)
             dates_by_st: dict[str, set[str]] = defaultdict(set)
+            prev_dates_by_st: dict[str, set[str]] = defaultdict(set)
             for st, ddmm in batch.day_keys:
                 if ddmm != "undated":
                     dates_by_st[st].add(ddmm)
+                    if st in next_day_stations:
+                        prev_dd = _previous_ddmmyy(ddmm)
+                        if prev_dd and prev_dd not in dates_by_st[st]:
+                            prev_dates_by_st[st].add(prev_dd)
             for st, target_dates in sorted(dates_by_st.items()):
                 st_dir = Path(existing_transcripts_dir) / st
                 if not st_dir.is_dir():
@@ -334,8 +406,16 @@ def pack_batch_bundle(
                         tar.add(manifest, arcname=arcname)
                         seen.add(arcname)
                         added += 1
+                prev_dates = prev_dates_by_st.get(st, set()) - target_dates
                 for txt in sorted(st_dir.glob("*.txt")):
-                    if extract_ddmmyy(txt.name) in target_dates:
+                    txt_date = extract_ddmmyy(txt.name)
+                    include_same_day = txt_date in target_dates
+                    include_prev_raw = (
+                        txt_date in prev_dates
+                        and "_combined_" not in txt.name
+                        and not txt.stem.endswith(("_clean_kannada", "_english", "_romanized"))
+                    )
+                    if include_same_day or include_prev_raw:
                         arcname = f"{st}/{txt.name}"
                         if arcname not in seen:
                             tar.add(txt, arcname=arcname)

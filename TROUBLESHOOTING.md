@@ -2,6 +2,81 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Schedule Card Heading Disagrees With Its Transcript Subheading (e.g., `Folk Songs` Over a Health Program)
+
+- **Symptoms:** On dates where a station aired a different show in a regular time slot (or where an older transcript shifted morning slots `+12h`), a card shows the YAML regular title as its heading (e.g., `ಜಾನಪದ ಸಂಗೀತ` / `Folk Songs` at `12:45`, `ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು` at `20:15`, `ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು` at `20:30`) while the subheading describes a completely different known program (`ನಮ್ಮ ಆರೋಗ್ಯ`, `ಯುವವಾಣಿ`, `ಆಯುಷ್ವಾಣಿ`).
+- **Root Cause:** `apply_configured_regular_programs()` (`app/modules/pipeline/extractor/regular_slots.py`) unconditionally forced the slot's configured YAML entry as the heading without checking whether the transcript explicitly named a different known program from `config/regular_programs/<station_id>.yaml`.
+- **Fix ([`app/modules/pipeline/extractor/regular_slots.py`](app/modules/pipeline/extractor/regular_slots.py), [`config/regular_programs/AIR_Mysuru.yaml`](config/regular_programs/AIR_Mysuru.yaml)):**
+  - Added `_resolve_effective_program()` to inspect each transcribed slot's transcript text (`subheading` or raw `program` text), keeping the slot's configured YAML entry when the transcript matches it or is generic/additive, and falling back to the matching known program from the station's YAML catalog when the transcript explicitly names a different known show.
+  - Added `cleanup_kn_prefixes: ["ನಮ್ಮ ಆರೋಗ್ಯ"]` on `ನಾರಾಯಣ ಆಸ್ಪತ್ರೆ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ` in `config/regular_programs/AIR_Mysuru.yaml`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_extract_stage.py tests/modules/schedules tests/cli/test_cli.py`, restart `taranga.service`, and confirm `GET /data/AIR_Mysuru.json` resolves `12:45`, `20:15`, `20:30`, and `23:00` headings to match their transcripts.
+
+## Opening a Shared Deep Link (`?station=...&date=...&time=...`) Does Not Scroll to or Auto-Play the Program
+
+- **Symptoms:** Clicking a shared link such as `https://taranga.siritech.cc/?station=AIR_Mysuru&date=2026-12-28&time=12%3A45` loads the station and date, strips `time` from the URL, stays at the top of the schedule, and does not start playing the linked program.
+- **Root Cause:**
+  1. `App.tsx` parsed `deep.time` via `parseDeepLinkParams()` but only forwarded `{ station, date }` to `initStationsAndCatalog()`, never looking up the target slot or calling `playArchive()`, and `syncBrowserDeepLink()` immediately overwrote the URL without `time`.
+  2. `SchedulesPanel.tsx` only auto-scrolled to today's live slot (`activeDate === todayIst`) and had no focus ref for a deep-linked `time`.
+  3. `playArchive()` in `playerStore.ts` swallowed browser autoplay rejections (`NotAllowedError`) silently without exposing a one-tap resume prompt.
+- **Fix ([`frontend/src/modules/schedules/schedulesStore.ts`](frontend/src/modules/schedules/schedulesStore.ts), [`frontend/src/modules/schedules/SchedulesPanel.tsx`](frontend/src/modules/schedules/SchedulesPanel.tsx), [`frontend/src/modules/player/playerStore.ts`](frontend/src/modules/player/playerStore.ts), [`frontend/src/App.tsx`](frontend/src/App.tsx)):**
+  - Added `focusedSlotTime`, `normalizeSlotTime()`, and shared `resolveSlotTitles()` in `schedulesStore.ts`.
+  - Updated `App.tsx` startup to pass `deep.time`, auto-play the matched recorded slot (preserving mid-hour `computeProgramStartSeekSeconds()` offset), keep `time` synced in the address bar, and show a one-tap **Play now** banner if the browser blocks unmuted autoplay.
+  - Updated `SchedulesPanel.tsx` to prioritize `scrollIntoView({ behavior: "smooth", block: "center" })` for `focusedSlotTime`.
+- **Prevention / Verification:** Run `npm --prefix frontend test -- --run` and `npm --prefix frontend run build`, then open `/?station=AIR_Mysuru&date=2026-12-28&time=12%3A45` and confirm it scrolls directly to `12:45`, retains `time=12%3A45` in the URL, and starts playback (or shows the one-tap **Play now** banner if blocked by browser autoplay policy).
+
+## Transcript Combine Misses Cross-Day Bulletins, Shifts Morning Slots +12h, or Leaks News / Stubs
+
+- **Symptoms:**
+  1. Combined daily transcripts (`<DDMMYY>_combined_kannada.txt`) miss slots from the previous evening's `18:00`/`23:00` next-day bulletin (e.g., `AIR_Mysuru` `291226` had `0` `|| ALT:` lines despite `281226_1800` containing Dec 29's full schedule), and evening bulletins are skipped once morning `06:00` writes `_combined_clean_kannada.txt`.
+  2. Morning slots (`07:50`–`11:30`) shift +12h into night (`19:50`–`23:30`) in `AIR_Mysuru` and `AIR_Dharwad`; shared-title multi-time chains produce 1-word stubs (`0745 ಮಧ್ಯಾಹ್ನ.`, `1945 ಹಾಗೂ.`); inline `ಮರುಪ್ರಸಾರ 1810` steals the next show's text; clock-seconds IDs (`0635 ಸೆಕೆಂಡುಗಳು`) and English/Sanskrit news leak into slots.
+  3. Stage 2/3 LLMs drop or mutate `HHMM` timestamps, omit spaces (`0610ಗೀತಾರಾಧನ`), leave bare `||`, emit Kanglish in English output (`AIR_Mangaluru` `281226`), or re-normalize evening times to morning (`18:50 → 06:00`).
+  4. `time_parser.py` leaves orphan `ಗೆ` (`2200 ಗಂಟೆಗೆ` → `ಗೆ ...`) and drops English titles when the timestamp is at the end (`... at 2035.`).
+- **Root Cause:**
+  1. `pack_batch_bundle()` (`app/modules/pipeline/colab/batcher.py`) only packed `*.txt` for `batch.day_keys`, omitting `(D-1)` raw transcripts for `includes_next_day: true` stations; `_has_combined_transcript()` (`app/modules/pipeline/service.py`) checked only `<DDMMYY>_combined_clean_kannada.txt` instead of per-bulletin raw transcripts; `sync_transcripts()` (`app/modules/pipeline/repository.py`) omitted `.combined_manifest.json`.
+  2. `load_station_config()` (`colab/daily_merged_pipeline.py`) rejected `"HH:MM-HH:MM"` time ranges from `config/regular_programs/*.yaml`, silently dropping all recurring station slots and `cleanup_kn_prefixes`.
+  3. `normalize_kannada_times_to_24h()` allowed adjacent afternoon film-song mentions (`07:45 ಮಧ್ಯಾಹ್ನ 14:40`) to advance `last_main_minutes` into PM, parsed `ಸೆಕೆಂಡುಗಳು` clock IDs as schedule slots, and lacked `regular_programs` AM/PM anchoring; `extract_dated_slots_from_raw()` prepended wrapped `leading` text to the next slot (or dropped `> 90` chars), split inline `ಮರುಪ್ರಸಾರ` mentions as standalone slots, and missed same-line closing/news cues.
+  4. Stage 2/3 lacked deterministic `HHMM ` preservation, Kanglish retry detection, and title verification in `split_static_slot_lines()`, and ran a redundant second `normalize_kannada_times_to_24h()` pass on `_combined_kannada.txt` with `bulletin_info=None`.
+  5. `_LEADING_CONNECTOR_RE` (`app/modules/pipeline/extractor/time_parser.py`) used `\b` after Kannada words (which fails on combining vowel signs like `ೆ` in `ಗಂಟೆಗೆ`) and ignored text before a single post-title timestamp.
+- **Fix ([`config/transcript_rules.yaml`](config/transcript_rules.yaml), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`app/modules/pipeline/service.py`](app/modules/pipeline/service.py), [`app/modules/pipeline/repository.py`](app/modules/pipeline/repository.py), [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py), [`app/modules/pipeline/extractor/time_parser.py`](app/modules/pipeline/extractor/time_parser.py)):**
+  - Packed `(D-1)` raw transcripts for `includes_next_day: true` stations + `transcript_rules.yaml` in `batcher.py`, checked per-bulletin raw transcripts in `service.py`, and synced `.combined_manifest.json` in `repository.py`.
+  - Fixed `load_station_config()` to parse `"HH:MM-HH:MM"` ranges, `cleanup_kn_prefixes`, and `paired_times`, and loaded externalized ASR time/cue variants from `config/transcript_rules.yaml`.
+  - Hardened Stage 1.5 with `day_slots` AM/PM anchoring, adjacent multi-time drift protection, `ಸೆಕೆಂಡುಗಳು`/closing/news truncation, `\ufffd` scrubbing, previous-slot `leading` attachment, post-title canonicalization, rebroadcast title copying, and YAML-weighted candidate scoring.
+  - Added `_enforce_line_hhmm()`, `is_kanglish_line()`, bare-`||` stripping, title-verified `split_static_slot_lines()`, and skipped redundant post-Stage-3 time normalization on combined files.
+  - Replaced `\b` with `(?=\s|$|[,.:;–—-])` in `time_parser.py`, added post-title `<Title> at HHMM.` fallback, and filtered bare period/conjunction stubs.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_transcript_combine_golden.py tests/modules/pipeline/ tests/modules/schedules/ tests/test_documentation.py`.
+
+## Admin Tools → Schedule Transcripts Modal Appears Blank / Not Loaded
+
+- **Symptoms:** Opening **Admin Tools → Schedule Transcripts** shows an empty dropdown and empty transcript text area with no error message, even when signed in as admin and transcripts exist on disk.
+- **Root Cause:** `GET /api/schedule-transcripts` returns `TranscriptBulletinResponse` objects shaped `{ station_id, date, name, variants: { clean_kn, en, raw_kn } }`, but `TranscriptsDialog` (`frontend/src/modules/schedules/ScheduleModals.tsx`) read `t.source` (which does not exist), producing empty strings, and checked `list.length` before `.filter(Boolean)` so the empty-state message was also suppressed.
+- **Fix ([`frontend/src/modules/schedules/ScheduleModals.tsx`](frontend/src/modules/schedules/ScheduleModals.tsx)):** Parsed `variants` from `TranscriptBulletinResponse`, populated the bulletin `<select>` with `date · name`, added a variant `<select>` (`Clean Kannada`, `English`, `Raw Kannada`), and fetched the selected variant filename via `GET /api/schedule-transcript`.
+- **Prevention / Verification:** Run `npm --prefix frontend test -- --run` and `npm --prefix frontend run build`, then open **Admin Tools → Schedule Transcripts** while signed in as admin and verify bulletins and variants load cleanly.
+
+## Clicking Mid-Hour Programs (e.g., `12:05`, `12:35`) Starts at `00:00` Instead of Seeking
+
+- **Symptoms:** Clicking a program tile starting mid-hour (such as `12:05` or `12:35` inside an hourly `1200_DDMMYY_60m.m4a` recording) starts audio playback at `00:00` (`12:00`) instead of seeking to `05:00` or `35:00`.
+- **Root Cause:**
+  1. `playArchive()` (`frontend/src/modules/player/playerStore.ts`) did not compute a default start offset from the difference between the slot's `HH:MM` start time and the recording chunk's `HHMM_DDMMYY...` start time.
+  2. `playArchive()` set `archive.currentTime = req.seekSeconds` synchronously right after assigning `archive.src = url` (while `readyState === 0`), which browsers ignore or reset to `0` once metadata loads.
+- **Fix ([`frontend/src/modules/player/playerStore.ts`](frontend/src/modules/player/playerStore.ts), [`frontend/src/modules/schedules/SchedulesPanel.tsx`](frontend/src/modules/schedules/SchedulesPanel.tsx)):**
+  - Added `computeProgramStartSeekSeconds(slotTime, recordingPath)` and applied it automatically in `playArchive()` when `seekSeconds` is omitted on clip index `0` (covering Schedule, Regular Programs, Search, Tags, and Favorites).
+  - Deferred `archive.currentTime` assignment via a `loadedmetadata` listener with `pendingArchiveSeekSeconds` (and immediate seek when re-using the same already-loaded `src` across adjacent slots like `12:05` → `12:35`), while guarding `timeupdate` from resetting `currentTime` to `0` before the seek completes.
+  - Updated `SchedulesPanel.tsx` resume threshold to `histEntry.currentTime > defaultStartOffset + 10` so stale pre-fix history entries don't override the natural program start offset.
+- **Prevention / Verification:** Run `npm --prefix frontend test -- --run` and `npm --prefix frontend run build`, then click a `12:05` and `12:35` tile in the Web UI and verify the player seeks directly to `05:00` and `35:00`.
+
+## Adding a Regular Program Drops or Hides Schedule Subheadings
+
+- **Symptoms:** Adding a show to `config/regular_programs/<station_id>.yaml` replaces or clips the schedule card text without displaying the transcript details in the card subheading, or duplicates the program name at the start of the subheading.
+- **Root Cause:**
+  1. `apply_configured_regular_programs()` (`app/modules/pipeline/extractor/regular_slots.py`) and `normalize_schedule_payload()` (`app/modules/schedules/title_normalizer.py`) stored `"heading\nsubheading"` only inside `slot["program"][lang]` without populating structured `slot["heading"]` and `slot["subheading"]` fields. `SchedulesPanel.tsx` reads `slot.subheading` exclusively for card subheadings, leaving them blank while jamming the entire string into `<h3>`.
+  2. `_merge_regular_title_and_transcript()` checked `cleaned_tail != tail.strip()`, which evaluated `False` whenever `tail` began with whitespace, failing to strip space-separated duplicate prefixes.
+  3. `app/cli/modules/schedules/view.py` printed raw embedded newlines instead of `heading — subheading`.
+- **Fix ([`app/modules/pipeline/extractor/regular_slots.py`](app/modules/pipeline/extractor/regular_slots.py), [`app/modules/schedules/title_normalizer.py`](app/modules/schedules/title_normalizer.py), [`frontend/src/modules/schedules/SchedulesPanel.tsx`](frontend/src/modules/schedules/SchedulesPanel.tsx), [`app/cli/modules/schedules/view.py`](app/cli/modules/schedules/view.py)):**
+  - Fixed `_merge_regular_title_and_transcript()` to use `_LEADING_SEP_RE.match(tail)` and return `(heading, subheading)`, preserving any existing `slot["subheading"]` and populating structured `slot["heading"]` and `slot["subheading"]`.
+  - Updated `normalize_schedule_payload()` to normalize and split inline `\n` `program[lang]` values into `slot["heading"]` and `slot["subheading"]`.
+  - Added a defensive `\n` split fallback in `SchedulesPanel.tsx` and formatted `heading — subheading` in CLI `render_schedule()`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_extract_stage.py tests/modules/schedules tests/modules/regular_programs tests/cli/test_cli.py`, `npm --prefix frontend test -- --run`, and `npm --prefix frontend run build`, restart `taranga.service`, and confirm `GET /data/AIR_Dharwad.json` exposes clean `heading` and `subheading` fields on regular slots with transcripts.
+
 ## Kannada UI Displays English Fallback Labels (e.g., `"44 episodes"` Instead of `"44 ಕಂತುಗಳು"`)
 
 - **Symptoms:** Even when the Web UI is in Kannada mode, chrome labels such as `episodes`, `Regular Programs`, `Search`, and `Favorites` render in English.

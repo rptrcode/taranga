@@ -44,6 +44,7 @@ def update_auto_glossary_cache(
     min_frequency: int = 50,
     min_length: int = 3,
     stopwords: list[str] | None = None,
+    exclude_words: set[str] | frozenset[str] | None = None,
 ) -> tuple[dict[str, int], int, dict[str, int]]:
     """Incrementally maintain per-file Kannada word counts in `cache_path` and return filtered totals.
 
@@ -116,7 +117,7 @@ def update_auto_glossary_cache(
             {"version": _CACHE_SCHEMA_VERSION, "files": cached_files},
         )
 
-    stop_set = set(stopwords or ())
+    stop_set = set(stopwords or ()) | set(exclude_words or ())
     totals: Counter[str] = Counter()
     for entry in cached_files.values():
         for word, cnt in (entry.get("counts") or {}).items():

@@ -130,11 +130,46 @@ def normalize_schedule_payload(
             if not isinstance(slot, dict):
                 continue
             prog = slot.get("program")
+            heading_obj = slot.get("heading")
+            heading_map: dict[str, str] = dict(heading_obj) if isinstance(heading_obj, dict) else {}
+            sub_obj = slot.get("subheading")
+            sub_map: dict[str, str] = dict(sub_obj) if isinstance(sub_obj, dict) else {}
+
             if isinstance(prog, dict):
-                if isinstance(prog.get("kn"), str) and prog["kn"].strip():
-                    prog["kn"] = normalize_program_title(prog["kn"], "kn", yaml_path=yaml_path)
-                if isinstance(prog.get("en"), str) and prog["en"].strip():
-                    prog["en"] = normalize_program_title(prog["en"], "en", yaml_path=yaml_path)
+                for lang in ("kn", "en", "rom"):
+                    raw_val = prog.get(lang)
+                    if not isinstance(raw_val, str) or not raw_val.strip():
+                        continue
+                    norm_val = (
+                        normalize_program_title(raw_val, lang, yaml_path=yaml_path)
+                        if lang in ("kn", "en")
+                        else raw_val.strip()
+                    )
+                    prog[lang] = norm_val
+                    if "\n" in norm_val:
+                        head, _, rest = norm_val.partition("\n")
+                        head = head.strip()
+                        rest = rest.strip()
+                        if head and not heading_map.get(lang):
+                            heading_map[lang] = head
+                        if rest and not sub_map.get(lang) and rest.casefold() != head.casefold():
+                            sub_map[lang] = rest
+
+            for lang in ("kn", "en"):
+                if isinstance(heading_map.get(lang), str) and heading_map[lang].strip():
+                    heading_map[lang] = _normalize_single_line(heading_map[lang], lang, yaml_path=yaml_path)
+                if isinstance(sub_map.get(lang), str) and sub_map[lang].strip():
+                    sub_map[lang] = _normalize_single_line(sub_map[lang], lang, yaml_path=yaml_path)
+                    if heading_map.get(lang) and sub_map[lang].casefold() == heading_map[lang].casefold():
+                        sub_map.pop(lang, None)
+
+            if heading_map:
+                slot["heading"] = heading_map
+            if sub_map:
+                slot["subheading"] = sub_map
+            elif "subheading" in slot and not sub_map:
+                slot.pop("subheading", None)
+
             for key in ("kn", "program_kn", "title_kn"):
                 val = slot.get(key)
                 if isinstance(val, str) and val.strip():

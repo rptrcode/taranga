@@ -118,6 +118,8 @@ GLOSSARY_FILENAME = "glossary.json"           # Required: Kannada glossary, manu
 STATION_CONFIG_FILENAME = "station_config.json"  # Optional station names and known slots
 CAPTURE_SCHEDULE_FILENAME = "schedule.yaml"  # Bulletin timing and coverage rules
 REGULAR_PROGRAMS_FILENAME = "regular_programs.yaml"  # Recurring station shows (kn/en titles & weekdays)
+TRANSCRIPT_RULES_FILENAME = "transcript_rules.yaml"  # Optional YAML ASR time/cue overrides
+KANNADA_SPELLING_FILENAME = "kannada_spelling.yaml"  # Optional YAML deterministic Kannada spelling rules
 GLOSSARY_MIN_FREQUENCY = 50           # Minimum cumulative word occurrences required for glossary
 GLOSSARY_TOP_N = 100                  # Optional max cap on glossary terms injected into Stage 3
 GLOSSARY_MIN_LENGTH = 3               # Minimum Kannada character length when counting new words
@@ -205,6 +207,19 @@ def build_refine_solo_prompt(glossary_str: str) -> str:
 3. Fix ONLY obvious speech-to-text spelling and spacing errors in Kannada. Copy existing 4-digit schedule times exactly and in order.
 4. NEVER paraphrase, add quotation marks, refuse, or reply in English — even for stories, ads, or noisy fragments.
 5. Output ONLY the numbered corrected Kannada lines ([L1] ...)."""
+
+
+def build_kannada_spelling_polish_prompt() -> str:
+    """Build Stage 3.5 focused Kannada-only orthography and word-spacing proofreader prompt."""
+    return """You are a strict Kannada orthography and spelling proofreader for Akashvani (All India Radio) broadcast schedules.
+Your ONLY job is to fix Kannada spelling mistakes, missing vowel signs/ottaksharas, and merged or split Kannada words.
+STRICT RULES:
+1. Preserve EVERY [L1], [L2], ... tag on its own line in exact 1-to-1 order. Do NOT merge, split, skip, duplicate, or add lines.
+2. Copy every 4-digit timestamp (e.g. 0610, 1830) and all person/place/institution names EXACTLY.
+3. Fix Kannada spelling, ottaksharas, and word spacing (e.g. 'ವರುಹಾಡಿರುವ' -> 'ಅವರು ಹಾಡಿರುವ', 'ವಿಶ್ವವಿದ್ಯಾನಿಲಿಯ' -> 'ವಿಶ್ವವಿದ್ಯಾನಿಲಯ', 'ಪ್ರಾರ್ಥಕರು'/'ಪ್ರಯೋಜಕರು' -> 'ಪ್ರಾಯೋಜಕರು', 'ಕೇಳುಕರೆ' -> 'ಕೇಳುಗರೇ', 'ವಾಜನ' -> 'ವಾಚನ', 'ಮುದ್ರಣ್ಣದ' -> 'ಮುದ್ರಣದ').
+4. NEVER translate to English, NEVER add Latin words, NEVER paraphrase or shorten/drop details, and NEVER add commentary or quotation marks.
+5. If a line is already spelled correctly in Kannada, copy it unchanged.
+6. Output ONLY the numbered polished Kannada lines ([L1] ...)."""
 
 
 # Regex for counting Kannada-script words when updating glossary.json after Stage 3.
@@ -497,14 +512,29 @@ def load_station_config(
                     slot_info: dict[str, object] = {"kn": kn_title or en_title}
                     if en_title:
                         slot_info["en"] = en_title
+                    if bool(entry.get("static", False)):
+                        slot_info["static"] = True
+                    raw_aliases = entry.get("cleanup_kn_prefixes")
+                    if isinstance(raw_aliases, list):
+                        aliases = [str(a).strip() for a in raw_aliases if str(a).strip()]
+                        if aliases:
+                            slot_info["aliases"] = aliases
                     days = entry.get("days")
                     day_list = [str(d).strip() for d in days if str(d).strip()] if isinstance(days, list) else []
+                    parsed_hhmms: list[str] = []
                     for t_str in times_list:
                         if not isinstance(t_str, str):
                             continue
-                        hhmm = t_str.strip().replace(":", "")
+                        # Support both bare "HH:MM" and range "HH:MM-HH:MM" (extract start HHMM).
+                        start_part = t_str.strip().split("-", 1)[0].strip()
+                        hhmm = start_part.replace(":", "")
                         if re.fullmatch(r"(?:[01][0-9]|2[0-3])[0-5][0-9]", hhmm) is None:
                             continue
+                        if hhmm not in parsed_hhmms:
+                            parsed_hhmms.append(hhmm)
+                    if len(parsed_hhmms) > 1:
+                        slot_info["paired_times"] = list(parsed_hhmms)
+                    for hhmm in parsed_hhmms:
                         if day_list:
                             for wd in day_list:
                                 wk_slots.setdefault(wd, {})[hhmm] = dict(slot_info)
@@ -872,6 +902,29 @@ def _build_whisper_prompt_ids(
         return None
 
 
+def _text_matches_slot_info(text: str, slot_info: dict[str, object]) -> bool:
+    """Return True if `text` shares a meaningful Kannada title/alias token with `slot_info`."""
+    candidates: list[str] = []
+    kn = str(slot_info.get("kn") or "").strip()
+    if kn:
+        candidates.append(kn)
+    aliases = slot_info.get("aliases")
+    if isinstance(aliases, list):
+        candidates.extend(str(a).strip() for a in aliases if str(a).strip())
+    if not candidates:
+        return False
+    text_words = set(KANNADA_WORD_RE.findall(text))
+    if not text_words:
+        return False
+    for cand in candidates:
+        if cand in text:
+            return True
+        cand_words = [w for w in KANNADA_WORD_RE.findall(cand) if len(w) >= 3]
+        if cand_words and any(w in text_words for w in cand_words):
+            return True
+    return False
+
+
 def split_static_slot_lines(
     lines: list[str],
     day_slots: dict[str, dict[str, object]],
@@ -879,6 +932,8 @@ def split_static_slot_lines(
 ) -> tuple[list[str], dict[int, str]]:
     """Bypass LLM on CPU for `static: true` slots that have canonical `kn`+`en` and no extra guest text.
 
+    Guards against overwriting truncated stubs or mismatched shows by verifying that the raw
+    line actually matches the configured Kannada title/aliases.
     Returns `(lines_for_llm, bypassed_by_original_index)`.
     """
     if not day_slots:
@@ -904,8 +959,8 @@ def split_static_slot_lines(
         ):
             kn = str(slot_cfg["kn"]).strip()
             val = str(slot_cfg[field]).strip()
-            # Only bypass when raw line has no extra daily guest/speaker details.
-            if len(ln) <= max(60, len(kn) + 30):
+            # Only bypass when raw line matches the configured show and has no extra guest details.
+            if len(ln) <= max(60, len(kn) + 30) and _text_matches_slot_info(ln, slot_cfg):
                 bypassed[idx] = f"{hhmm} {val}."
                 continue
         llm_lines.append(ln)
@@ -1932,34 +1987,35 @@ KN_HOUR_TOKENS: dict[str, int] = {
     "ಒಂದು": 1, "ಒಂದ": 1, "ಒಂದಕ್ಕೆ": 1, "ಒಂದೂ": 1, "ಮಧ್ಯಾಹ್ನವಾಂತ": 1, "1": 1,
     "ಎರಡು": 2, "ಎರಡ": 2, "ಎರಡಕ್ಕೆ": 2, "ಎರಡೂ": 2, "ಎರೆಡು": 2, "2": 2,
     "ಮೂರು": 3, "ಮೂರ": 3, "ಮೂರಕ್ಕೆ": 3, "ಮೂರೂ": 3, "ಮುರು": 3, "3": 3,
-    "ನಾಲ್ಕು": 4, "ನಾಲ್ಕ": 4, "ನಾಲ್ಕಕ್ಕೆ": 4, "ನಾಲ್ಕೂ": 4, "4": 4,
+    "ನಾಲ್ಕು": 4, "ನಾಲ್ಕ": 4, "ನಾಲ್ಕಕ್ಕೆ": 4, "ನಾಲ್ಕೂ": 4, "ನಲ್ಕು": 4, "ನಲ್ಕ": 4, "ನಲ್ಕಕ್ಕೆ": 4, "ನಾಲಕು": 4, "4": 4,
     "ಐದು": 5, "ಐದ": 5, "ಐದಕ್ಕೆ": 5, "ಐದೂ": 5, "ಐತು": 5, "5": 5,
     "ಆರು": 6, "ಆರ": 6, "ಆರಕ್ಕೆ": 6, "ಆರೂ": 6, "ಅರು": 6, "ಅರ": 6, "ಅರವತ್ತು": 6, "ಆರ್ವೆ": 6, "ಸಂಜಾರು": 6, "6": 6,
     "ಏಳು": 7, "ಏಳ್": 7, "ಏಳ": 7, "ಏಳಕ್ಕೆ": 7, "ಏಳೂ": 7, "ಏಳುಗಡೆ": 7, "ಎಳು": 7, "ಎಳ": 7, "ಇಳು": 7, "ಎಪ್ಪತ್ತು": 7, "7": 7,
-    "ಎಂಟು": 8, "ಎಂಟ": 8, "ಎಂಟಕ್ಕೆ": 8, "ಎಂಟೂ": 8, "8": 8,
+    "ಎಂಟು": 8, "ಎಂಟ": 8, "ಎಂಟಕ್ಕೆ": 8, "ಎಂಟೂ": 8, "ಎಂಟಿ": 8, "ಎಂಟೆ": 8, "8": 8,
     "ಒಂಬತ್ತು": 9, "ಒಂಬತ್ತ": 9, "ಒಂಬತ್ತಕ್ಕೆ": 9, "ಒಂಬತ್ತೂ": 9, "ಒಂಬತ್ತಿ": 9,
     "ಒಂಭತ್ತು": 9, "ಒಂಭತ್ತ": 9, "ಒಂಭತ್ತಕ್ಕೆ": 9, "ಒಂಬಹತ್ತು": 9, "9": 9,
     "ಹತ್ತು": 10, "ಹತ್ತ": 10, "ಹತ್ತಕ್ಕೆ": 10, "ಹತ್ತೂ": 10, "10": 10,
-    "ಹನ್ನೊಂದು": 11, "ಹನ್ನೊಂದ": 11, "ಹನ್ನೊಂದಕ್ಕೆ": 11, "11": 11,
+    "ಹನ್ನೊಂದು": 11, "ಹನ್ನೊಂದ": 11, "ಹನ್ನೊಂದಕ್ಕೆ": 11, "ಹನೊಂದು": 11, "ಹನೊಂದ": 11, "ಹನೊಂದಕ್ಕೆ": 11, "11": 11,
     "ಹನ್ನೆರಡು": 12, "ಹನ್ನೆರಡ": 12, "ಹನ್ನೆರಡಕ್ಕೆ": 12, "12": 12,
 }
 
 # Standard minute tokens (5-minute increments + common AIR ASR variants).
 KN_MINUTE_TOKENS: dict[str, int] = {
-    "ಐದು": 5, "ಐದ": 5, "ಐತು": 5, "ಆಯಿತು": 5, "ಇದು": 5, "ಮತ್ತೈದು": 5, "ಇದ್ರೂ": 5, "ಗಂಟೈದು": 5, "5": 5, "05": 5,
+    "ಐದು": 5, "ಐದ": 5, "ಐತು": 5, "ಆಯಿತು": 5, "ಇದು": 5, "ಎದು": 5, "ಎದುರು": 5, "ಮತ್ತೈದು": 5, "ಇದ್ರೂ": 5, "ಗಂಟೈದು": 5, "5": 5, "05": 5,
     "ಹತ್ತು": 10, "ಹತ್ತ": 10, "ಹತಕ್ಕೆ": 10, "ಹಾತು": 10, "10": 10,
-    "ಹದಿನೈದು": 15, "ಹದಿನೈದಕ್ಕೆ": 15, "ಹದ್ನೈದು": 15, "ಹದಲೈದು": 15, "ಹತ್ತು ಎದು": 15, "ಹತ್ತೈದು": 15, "15": 15,
-    "ಇಪ್ಪತ್ತು": 20, "ಇಪ್ಪತ್ತ": 20, "ಇಪ್ಪತ್ತಕ್ಕೆ": 20, "20": 20,
+    "ಹದಿನೈದು": 15, "ಹದಿನೈದಕ್ಕೆ": 15, "ಹದ್ನೈದು": 15, "ಹದಲೈದು": 15, "ಹದನೈದು": 15, "ಹದನೈದಕ್ಕೆ": 15, "ಹೆದಲೈದು": 15, "ಹೆದಲೈದಕ್ಕೆ": 15, "ಹತ್ತು ಎದು": 15, "ಹತ್ತೈದು": 15, "15": 15,
+    "ಇಪ್ಪತ್ತು": 20, "ಇಪ್ಪತ್ತ": 20, "ಇಪ್ಪತ್ತಕ್ಕೆ": 20, "ಇಪ್ಪತ್ತ್": 20, "20": 20,
     "ಇಪ್ಪತ್ತೈದು": 25, "ಇಪ್ಪತ್ತೈದಕ್ಕೆ": 25, "ಇಪ್ಪತ್ತು ಐದು": 25, "25": 25,
     "ಮೂವತ್ತು": 30, "ಮೂವತ್ತ್": 30, "ಮೂವತ್ತ": 30, "ಮೂವತ್ತಕ್ಕೆ": 30, "ಮೂವತು": 30, "ಮೂವತ್ಕೆ": 30,
-    "ಮುವತ್ತು": 30, "ಮುವತ್ತ": 30, "ಮುವತ್ತ್": 30, "ಮುವತ್": 30, "ಮುವತ್ತಕ್ಕೆ": 30, "ಮಾವತಕ್ಕೆ": 30, "ಮೋತಕ್ಕೆ": 30, "30": 30,
+    "ಮುವತ್ತು": 30, "ಮುವತ್ತ": 30, "ಮುವತ್ತ್": 30, "ಮುವತ್": 30, "ಮುವತ್ತಕ್ಕೆ": 30, "ಮಾವತಕ್ಕೆ": 30, "ಮೋತಕ್ಕೆ": 30, "ಮುಹತ್ತು": 30, "ಮುಹತ್ತಕ್ಕೆ": 30, "ಮುವ್ವತ್ತು": 30, "ಮುವ್ವತ್ತಕ್ಕೆ": 30, "30": 30,
     "ಮೂವತ್ತೊಂದು": 31, "ಮೂವತ್ತೆಂದು": 31, "31": 31,
-    "ಮೂವತ್ತೈದು": 35, "ಮುವತ್ತೈದು": 35, "ಮೂವತ್ತು ಐದು": 35, "ಮುವತ್ತು ಐದು": 35,
+    "ಮೂವತ್ತೈದು": 35, "ಮುವತ್ತೈದು": 35, "ಮುವ್ವತ್ತೈದು": 35, "ಮುವ್ವತ್ತೈದಕ್ಕೆ": 35, "ಮುವತ್ತೈದಕ್ಕೆ": 35, "ಮೂವತ್ತು ಐದು": 35, "ಮುವತ್ತು ಐದು": 35,
     "ಮೂವತ್ತ್’ಐದು": 35, "ಮೂವತ್ತ್ ಐದು": 35, "ಮುವತ್ತ್ ಐದು": 35, "ಮೂವತ್ತೈದಕ್ಕೆ": 35, "ಮೂವತ್ತೈ": 35, "ಮೌತೈದಕ್ಕೆ": 35, "35": 35,
     "39": 39,
-    "ನಲವತ್ತು": 40, "ನಲವತ್ತ": 40, "ನಲವತ್ತಕ್ಕೆ": 40, "ನಲ್ವತ್ತು": 40, "ನಲ್ವತ್ತ": 40, "ನಲ್ವತ್ತಕ್ಕೆ": 40, "ನೆಲವತ್ತು": 40, "40": 40,
+    "ನಲವತ್ತು": 40, "ನಲವತ್ತ": 40, "ನಲವತ್ತಕ್ಕೆ": 40, "ನಲ್ವತ್ತು": 40, "ನಲ್ವತ್ತ": 40, "ನಲ್ವತ್ತಕ್ಕೆ": 40, "ನೆಲವತ್ತು": 40, "ನಲುತ್ತು": 40, "ನಲುತ್ತಕ್ಕೆ": 40, "40": 40,
     "ನಲವತ್ತೈದು": 45, "ನಲವತ್ತೈದಕ್ಕೆ": 45, "ನಲವತ್ತೈ": 45, "ನಲವತ್ತು ಐದು": 45, "ನಲ್ವತ್ತೈದು": 45, "ನಲ್ವತ್ತೈದಕ್ಕೆ": 45,
-    "ನೆಲವತ್ತೈದು": 45, "ನೆಲವತ್ತೈದಕ್ಕೆ": 45, "ನೆಲ್ವತ್ತೈದು": 45, "ನವತ್ತೈದು": 45, "ನನವತ್ತೈದು": 45, "ರೆಲ್ಲವತ್ತೈದು": 45, "45": 45,
+    "ನೆಲವತ್ತೈದು": 45, "ನೆಲವತ್ತೈದಕ್ಕೆ": 45, "ನೆಲ್ವತ್ತೈದು": 45, "ನವತ್ತೈದು": 45, "ನನವತ್ತೈದು": 45, "ರೆಲ್ಲವತ್ತೈದು": 45,
+    "ನಲತ್ತೈದು": 45, "ನಲತ್ತೈದಕ್ಕೆ": 45, "ನಲ್ಬತ್ತೈದು": 45, "ನಲ್ಬತ್ತೈದಕ್ಕೆ": 45, "ನೆಲಕ್ಕೆತ್ತು": 45, "ನೆಲಕ್ಕೈದು": 45, "45": 45,
     "ಐವತ್ತು": 50, "ಐವತ್ತ": 50, "ಐವತ್ತಕ್ಕೆ": 50, "ಇವತ್ತು": 50, "ಇವತ್ತಕ್ಕೆ": 50, "50": 50,
     "ಐವತ್ತೊಂದು": 51, "ಐವತ್ತೊಂದಕ್ಕೆ": 51, "ಐವತ್ತು ಒಂದು": 51, "ಇತ್ತೊಂದು": 51, "ಇವತ್ತೊಂದು": 51, "51": 51,
     "ಐವತ್ತೈದು": 55, "ಐವತ್ತು ಐದು": 55, "ಐವತ್ತ್ ಐದು": 55, "ಇವತ್ತೈದು": 55, "55": 55,
@@ -1975,9 +2031,24 @@ KN_EXPLICIT_MINUTE_ONLY: dict[str, int] = {
 KN_SPECIAL_TIME_PHRASES: dict[str, tuple[int, int]] = {
     "ಅರಮೂವತ್ತ": (6, 30),
     "ಅರಮೂವತ್ತಕ್ಕೆ": (6, 30),
+    "ಅರಗುಂಟೆ ಮೂವತ್ತು": (6, 30),
     "ಆರ್ವೆಐವತ್ತಕ್ಕೆ": (6, 50),
     "ಆರ್ವೈವತ್ತು": (6, 50),
+    "ಆರ ಇವತ್ತಕ್ಕೆ": (6, 50),
+    "ಆರು ಗಂಟೆ ಎತ್ತು ನಿಮಿಷ": (6, 50),
     "ಮುರುಮೋತಕ್ಕೆ": (3, 30),
+    "ಎಂಟುಮುವತ್ತೈದಕ್ಕೆ": (8, 35),
+    "ಎಂಟುಮೂವತ್ತೈದಕ್ಕೆ": (8, 35),
+    "ಹನ್ನೆರಡೈದಕ್ಕೆ": (12, 5),
+    "ಹನ್ನೆರಡೈದು": (12, 5),
+    "ಹನ್ನೆರಡುಐದಕ್ಕೆ": (12, 5),
+    "ಏಳುನಲ್ವತ್ತೈದು": (7, 45),
+    "ಏಳುನಲವತ್ತೈದು": (7, 45),
+    "ಏಳುಮುವತ್ತಕ್ಕೆ": (7, 30),
+    "ಏಳುಮೂವತ್ತಕ್ಕೆ": (7, 30),
+    "ಎರಡುನಲ್ವತ್ತು": (2, 40),
+    "ಎರಡುನಲವತ್ತು": (2, 40),
+    "ಎಂಟುಹದಿನೈದಕ್ಕೆ": (8, 15),
 }
 
 KN_PERIOD_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -2012,10 +2083,49 @@ KN_TOMORROW_MORNING_CUES: tuple[str, ...] = (
 )
 
 # Closing current-clock-time cues (e.g. 'ಆಕಾಶವಾಣಿ ಧಾರವಾಡ ಸಮಯ ಆರು ಗಂಟೆ ಐವತ್ತೈದು ನಿಮಿಷ ಆಗುತ್ತಲಿದೆ').
-KN_CLOCK_BEFORE_CUES: tuple[str, ...] = ("ಸಮಯ",)
+KN_CLOCK_BEFORE_CUES: tuple[str, ...] = ("ಸಮಯ", "ಸಮಿಯ", "ಸಮೆ ಸರಿಯಾಗಿ", "ವೇಳೆ")
 KN_CLOCK_AFTER_CUES: tuple[str, ...] = (
-    "ಆಗುತ್ತಲಿದೆ", "ಆಗುತ್ತಿದೆ", "ಆಗಲಿದೆ", "ನಿಮಿಷವಾಗುತ್ತಲಿದೆ", "ನಿಮಿಷಗಳಾಗಲಿವೆ", "ನಿಮಿಷಕಳಾಗಲಿದೆ"
+    "ಆಗುತ್ತಲಿದೆ", "ಆಗುತ್ತಿದೆ", "ಆಗಲಿದೆ", "ನಿಮಿಷವಾಗುತ್ತಲಿದೆ", "ನಿಮಿಷಗಳಾಗಲಿವೆ", "ನಿಮಿಷಕಳಾಗಲಿದೆ",
+    "ಸೆಕೆಂಡುಗಳು", "ಸೆಕೆಂಡ್ರಿಗಳು", "ನಿಮಿಷವಾಗ್ಲದೆ", "ನೆಮಷಿವಾಗಲಿದೆ", "ವಾಗತಲಿದೆ",
+    "ನೀಮಿಷಗಳಾಗುತ್ತಿಲ್ಲದೆ", "ಗಂಟೆಯಾಗುತ್ತಲೆದೆ",
 )
+KN_EXTRA_HOUR_MARKERS: list[str] = ["ಗಂಟೆಯು", "ಗಂಟೆಯ"]
+KN_EXTRA_MIN_MARKERS: list[str] = [
+    "ನೀಮಿಷಕ್ಕೆ", "ನೀಮಿಷ", "ನೀಮುಷ್ಯಕ್ಕೆ", "ರುಮಿಷಕ್ಕೆ", "ರು ಮುಷಕ್ಕೆ", "ನೂಮಿಷಕ್ಕೆ",
+    "ಇನ್ಮಿಷಕ್ಕೆ", "ತ್ರಿಮಿಷಕ್ಕೆ", "ಮುಷಕಿಗೆ", "ಮುಷಕ್ಕೆ", "ಮಷೆಕ್ಕೆ", "ನಿಮಿಷಕ್ಕಿ",
+    "ನಿಮಿಷ ಕೆ", "ಎದುರು ಮುಷಕ್ಕೆ", "ಎರಡು ಮುಷಕಿಗೆ",
+]
+KN_BULLETIN_CLOSING_CUES: list[str] = [
+    "ಇದುವರೆಗೆ ಇಂದು ನಮ್ಮ",
+    "ಇವಿಷ್ಟು ಇಂದು ನಮ್ಮ",
+    "ಇವಿಷ್ಟು ನಮ್ಮ",
+    "ಇವು ಇಂದು ನಮ್ಮ",
+    "ಇವು ಇವು ನಮ್ಮ",
+    "ಮುಂದಿನ ಕಾರ್ಯಕ್ರಮ ಇದೇಗ",
+    "ಕಾರ್ಯಕ್ರಮಗಳನ್ನ ಪರಿಚಯಿಸಿಕೊಂಡಿರಿ",
+    "ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ ಮಾಡಿಕೊಂಡಿರಿ",
+    "ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಜೆ",
+]
+KN_POST_BULLETIN_STOP_CUES: list[str] = [
+    "ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ ಮುಕ್ತಾಯ",
+    "ಕಾರ್ಯಕ್ರಮಗಳ ವಿವರ ಮುಕ್ತಾಯ",
+    "ಇವಿಷ್ಟು ಇಂದಿನ ಕಾರ್ಯಕ್ರಮ",
+    "ಆಕಾಶವಾಣಿ ವಾರ್ತೆಗಳು",
+    "ವಾರ್ತೆಗಳು ಓದುತ್ತಿರುವವರು",
+    "ವಾರ್ತೆಗಳನ್ನು ಓದುತ್ತಿರುವವರು",
+    "ಪ್ರದೇಶ ಸಮಾಚಾರ ಓದುತ್ತಿರುವವರು",
+    "ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ವಾರ್ತೆಗಳು",
+    "ಇಂಗ್ಲಿಷ್ ನಲ್ಲಿ ವಾರ್ತೆಗಳು",
+    "ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ವಾರ್ತಾ",
+    "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ",
+    "ಸಂಪ್ರತಿ ವಾರ್ತಾ",
+    "ಪ್ರವಾಚಕ",
+    "ಹಿಂದಿಯಲ್ಲಿ ವಾರ್ತೆಗಳು",
+    "ಲೋಕಸಭಾ ಸ್ಯಾಟ್",
+    "ಪ್ರೈಮಿನಿಸ್ಟರ್ ನರೇಂದ್ರ ಮೋದಿ",
+    "ಇದು ಆಕಾಶ್ವಾನಿ ನೀರ್",
+    "ಇದು ಆಕಾಶವಾಣಿ ನೀರ",
+]
 
 FILENAME_BROADCAST_RE = re.compile(r"(?:^|_)\d{6}_(\d{2})(\d{2})(?:\d{2})?(?:_|$)")
 
@@ -2036,13 +2146,17 @@ def _build_kannada_time_regex() -> re.Pattern[str]:
     digit_min_alt = "(?:" + "|".join(re.escape(p) for p in digit_minutes) + ")"
     explicit_min_alt = "(?:" + "|".join(re.escape(p) for p in explicit_only_minutes) + ")"
 
-    # Includes standard 'ಗಂಟೆ/ಗಂಟೆಗೆ/ಗಂಟೆಯಿಂದ' plus Whisper doubled-consonant variants ('ಬಟ್ಟೆ', 'ಕಟ್ಟಿಗೆ', 'ಕಟ್ಟೆ', 'ಗಟ್ಟೆ', 'ಘಟಗೆ', 'ಗುಂಟೆ', 'ಗೂಂಟೆ').
-    hour_marker = r"(?:[ಗಘಬಕ][ುೂ]?ಂ?(?:ಟ್)?ಟ(?:ೆಗಳಾಗಿ|ೆಗಳು|ೆಯಿಂದ|ೆಯವರೆಗೆ|ೆಗೆ|ೆ|ು|ಾ|ಿಗೆ)?|ಘಟಗೆ|ಕ್ಕೆ)"
+    extra_hm = "|".join(re.escape(p) for p in sorted(set(KN_EXTRA_HOUR_MARKERS), key=len, reverse=True))
+    extra_hm_part = f"|{extra_hm}" if extra_hm else ""
+    # Includes standard 'ಗಂಟೆ/ಗಂಟೆಗೆ/ಗಂಟೆಯಿಂದ/ಗಂಟೆಯ' plus Whisper doubled-consonant variants.
+    hour_marker = rf"(?:[ಗಘಬಕ][ುೂ]?ಂ?(?:ಟ್)?ಟ(?:ೆಗಳಾಗಿ|ೆಗಳು|ೆಯಿಂದ|ೆಯವರೆಗೆ|ೆಯು|ೆಯ|ೆಗೆ|ೆ|ು|ಾ|ಿಗೆ)?|ಘಟಗೆ|ಕ್ಕೆ{extra_hm_part})"
+    extra_mm = "|".join(re.escape(p) for p in sorted(set(KN_EXTRA_MIN_MARKERS), key=len, reverse=True))
+    extra_mm_part = f"|{extra_mm}" if extra_mm else ""
     # Consume Whisper variants of “minutes” so the full time ends at the program title.
     min_marker = (
-        r"(?:(?:ನಿಮಿಷ|ನಿಮಷ್ಯ|ನಿಮಷ|ನಮಿಷ|ನಮಶ|ನಮಷ್ಯ|ನಮಷಾ|ನುಮಿಷ|ನುಮಷೆ|ನಿಮಷೆ|ನಮಷೆ|ತೀರಿಮಿಷ|ಮೂಮಷೆ|ಮೂಮಷ|ಮುಷು|ಮುಷೆ|ಮುಷ|ರೂಮಿಷ|ಮೂಮಿಷ|ರಿಮಿಷ|"
+        r"(?:(?:ನಿಮಿಷ|ನೀಮಿಷ|ನಿಮಷ್ಯ|ನಿಮಷ|ನಮಿಷ|ನಮಶ|ನಮಷ್ಯ|ನಮಷಾ|ನುಮಿಷ|ನುಮಷೆ|ನಿಮಷೆ|ನಮಷೆ|ತೀರಿಮಿಷ|ಮೂಮಷೆ|ಮೂಮಷ|ಮುಷು|ಮುಷೆ|ಮುಷ|ರೂಮಿಷ|ಮೂಮಿಷ|ರಿಮಿಷ|"
         r"ರಂ\s+ಶಕೆ|ರೂಮ್ಸ|ತುರಂಶ|ರಂಶಿ?|ರಿಂಶ|ರಿಮೆಶ|ರಿಮೆಷ್ಯ|ನಂಶ|ಮಂಷ|ಮಂಶ|ಎಂದು\s+ಮಿಷ|ಮೀಷಾ|ಮೀಷ|ಮಿಷ)"
-        r"(?:ಕ್ಕೆ|ಕೆಯ|ಕೆ|ಕಿ|ೇಕಿ|ಿಗೆ|ದಿಂದ|ಗಳು|ದವರೆಗೆ|ವಾಗುತ್ತಲಿದೆ|ವಾಗುತ್ತಿದೆ|ವಾಗಲಿದೆ|ಗಳಾಗಲಿವೆ|ಕಳಾಗಲಿದೆ)?|ನೈಮ್\s*ಶಕ್ಕಿ|ಕ್ಕೆ|ಕೆ|ಗೆ)"
+        rf"(?:ಕ್ಕೆ|ಕೆಯ|ಕೆ|ಕಿ|ೇಕಿ|ಿಗೆ|ದಿಂದ|ಗಳು|ದವರೆಗೆ|ವಾಗುತ್ತಲಿದೆ|ವಾಗುತ್ತಿದೆ|ವಾಗಲಿದೆ|ಗಳಾಗಲಿವೆ|ಕಳಾಗಲಿದೆ)?|ನೈಮ್\s*ಶಕ್ಕಿ|ಕ್ಕೆ|ಕೆ|ಗೆ{extra_mm_part})"
     )
 
     standalone_tokens = [
@@ -2069,6 +2183,100 @@ def _build_kannada_time_regex() -> re.Pattern[str]:
 
 
 KN_TIME_REGEX = _build_kannada_time_regex()
+
+
+def load_transcript_rules(rules_path: Path | None, logger: logging.Logger | None = None) -> bool:
+    """Merge optional `transcript_rules.yaml` ASR variants & cues into module tables and recompile regexes."""
+    global KN_TIME_REGEX, KN_CLOCK_BEFORE_CUES, KN_CLOCK_AFTER_CUES
+    if rules_path is None or not rules_path.is_file():
+        return False
+    try:
+        import yaml
+        raw = yaml.safe_load(rules_path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:
+        if logger is not None:
+            logger.warning("Failed to parse %s: %s", rules_path, exc)
+        return False
+    if not isinstance(raw, dict):
+        return False
+
+    for k, v in (raw.get("extra_hour_tokens") or {}).items():
+        if isinstance(k, str) and isinstance(v, int) and 1 <= v <= 12:
+            KN_HOUR_TOKENS[k.strip()] = v
+    for k, v in (raw.get("extra_minute_tokens") or {}).items():
+        if isinstance(k, str) and isinstance(v, int) and 0 <= v < 60:
+            KN_MINUTE_TOKENS[k.strip()] = v
+    for k, v in (raw.get("extra_special_time_phrases") or {}).items():
+        if isinstance(k, str) and isinstance(v, list) and len(v) == 2:
+            KN_SPECIAL_TIME_PHRASES[k.strip()] = (int(v[0]), int(v[1]))
+    for item in raw.get("extra_hour_markers") or []:
+        s = str(item).strip()
+        if s and s not in KN_EXTRA_HOUR_MARKERS:
+            KN_EXTRA_HOUR_MARKERS.append(s)
+    for item in raw.get("extra_minute_markers") or []:
+        s = str(item).strip()
+        if s and s not in KN_EXTRA_MIN_MARKERS:
+            KN_EXTRA_MIN_MARKERS.append(s)
+    for item in raw.get("extra_closing_cues") or []:
+        s = str(item).strip()
+        if s and s not in KN_BULLETIN_CLOSING_CUES:
+            KN_BULLETIN_CLOSING_CUES.append(s)
+    for item in raw.get("extra_post_bulletin_stop_cues") or []:
+        s = str(item).strip()
+        if s and s not in KN_POST_BULLETIN_STOP_CUES:
+            KN_POST_BULLETIN_STOP_CUES.append(s)
+    extra_cb = [str(x).strip() for x in (raw.get("extra_clock_before_cues") or []) if str(x).strip()]
+    if extra_cb:
+        KN_CLOCK_BEFORE_CUES = tuple(dict.fromkeys([*KN_CLOCK_BEFORE_CUES, *extra_cb]))
+    extra_ca = [str(x).strip() for x in (raw.get("extra_clock_after_cues") or []) if str(x).strip()]
+    if extra_ca:
+        KN_CLOCK_AFTER_CUES = tuple(dict.fromkeys([*KN_CLOCK_AFTER_CUES, *extra_ca]))
+
+    KN_TIME_REGEX = _build_kannada_time_regex()
+    if logger is not None:
+        logger.info("Loaded transcript normalization rules from %s", rules_path)
+    return True
+
+
+def load_kannada_spelling_map(
+    spelling_path: Path | None,
+    logger: logging.Logger | None = None,
+) -> list[tuple[re.Pattern[str], str]]:
+    """Load optional `kannada_spelling.yaml` into Kannada-boundary-safe `(regex, replacement)` pairs."""
+    if spelling_path is None or not spelling_path.is_file():
+        return []
+    try:
+        import yaml
+        raw = yaml.safe_load(spelling_path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:
+        if logger is not None:
+            logger.warning("Failed to parse %s: %s", spelling_path, exc)
+        return []
+    if not isinstance(raw, dict):
+        return []
+    pairs: list[tuple[re.Pattern[str], str]] = []
+    for section in ("phrases", "words"):
+        mapping = raw.get(section)
+        if not isinstance(mapping, dict):
+            continue
+        for wrong, right in sorted(mapping.items(), key=lambda kv: len(str(kv[0])), reverse=True):
+            w, r = str(wrong).strip(), str(right).strip()
+            if w and r and w != r:
+                pat = re.compile(rf"(?<![\u0C80-\u0CFF]){re.escape(w)}(?![\u0C80-\u0CFF])", re.UNICODE)
+                pairs.append((pat, r))
+    if pairs and logger is not None:
+        logger.info("Loaded %d Kannada spelling rule(s) from %s", len(pairs), spelling_path)
+    return pairs
+
+
+def apply_kannada_spelling_map(text: str, rules: list[tuple[re.Pattern[str], str]]) -> str:
+    """Apply compiled Kannada spelling `(pattern, replacement)` rules deterministically."""
+    if not text or not rules:
+        return text
+    out = text
+    for pat, repl in rules:
+        out = pat.sub(repl, out)
+    return out
 
 # Matches an already-normalized HHMM followed by leftover ASR duplicate minute words (e.g. '0930 ಮೂವತ್ತು ನಿಮಿಷಕ್ಕೆ').
 _LEFTOVER_DUP_MIN_RE = re.compile(
@@ -2143,7 +2351,8 @@ def _resolve_24h_hhmm(
         hour_24 = 12 if hour_12 == 12 else hour_12 + 12
     elif explicit_period == "Night":
         if hour_12 == 12:
-            hour_24 = 0
+            # AIR Kannada stations do not broadcast at 00:xx; 12:xx is always noon (12:xx).
+            hour_24 = 12
         elif 6 <= hour_12 <= 11:
             hour_24 = hour_12 + 12
         else:
@@ -2166,6 +2375,7 @@ def normalize_kannada_times_to_24h(
     text: str,
     filename: str = "",
     bulletin_info: dict[str, object] | None = None,
+    day_slots: dict[str, dict[str, object]] | None = None,
 ) -> str:
     """Replace spoken Kannada time expressions with plain 4-digit 24h times (e.g. 0745, 1945).
 
@@ -2243,6 +2453,11 @@ def normalize_kannada_times_to_24h(
         window_before = text[max(0, prev_was_time_end, start_pos - 35) : start_pos]
         window_after = text[end_pos : min(len(text), end_pos + 30)]
 
+        # Ignore station clock-seconds announcements (e.g. 'ಸಮಯ ಆರು ಗಂಟೆ ಮೂವತ್ತೈದು ಸೆಕೆಂಡುಗಳು')
+        # so they never parse as a fake 0635 slot and overwrite real 06:35 shows.
+        if re.match(r"^\s*(?:ಸೆಕೆಂಡು|ಸೆಕೆಂಡ್ರಿ)", window_after):
+            continue
+
         # Detect closing current-clock-time announcements ('ಸಮಯ ಆರು ಗಂಟೆ ಐವತ್ತೈದು ನಿಮಿಷ ಆಗುತ್ತಲಿದೆ').
         is_clock_announcement = (
             any(c in window_before[-25:] for c in KN_CLOCK_BEFORE_CUES)
@@ -2260,10 +2475,39 @@ def normalize_kannada_times_to_24h(
 
         is_rebroadcast = any(k in window_before for k in KN_REBROADCAST_KEYWORDS)
 
+        # Use station regular_programs (`day_slots`) as an AM/PM disambiguation anchor when
+        # period is implicit and the upcoming text clearly matches the AM or PM show title.
+        if explicit_period is None and day_slots and 5 <= hm[0] <= 11:
+            am_hhmm = f"{hm[0]:02d}{hm[1]:02d}"
+            pm_hhmm = f"{hm[0] + 12:02d}{hm[1]:02d}"
+            lookahead = text[end_pos : min(len(text), end_pos + 90)]
+            am_cfg = day_slots.get(am_hhmm)
+            pm_cfg = day_slots.get(pm_hhmm)
+            am_hit = isinstance(am_cfg, dict) and _text_matches_slot_info(lookahead, am_cfg)
+            pm_hit = isinstance(pm_cfg, dict) and _text_matches_slot_info(lookahead, pm_cfg)
+            if am_hit and not pm_hit:
+                explicit_period = "Morning"
+            elif pm_hit and not am_hit:
+                explicit_period = "Evening"
+
         total_mins, hhmm = _resolve_24h_hhmm(hm[0], hm[1], explicit_period, last_main_minutes)
+        is_adjacent_multi_time = (
+            prev_was_time_end >= 0
+            and (start_pos - prev_was_time_end) <= 25
+            and "\n" not in text[prev_was_time_end:start_pos]
+        )
         if not is_rebroadcast and not is_clock_announcement:
             if explicit_period == "Morning":
                 last_main_minutes = total_mins
+            elif (
+                is_morning_bulletin
+                and last_main_minutes < 10 * 60
+                and total_mins >= 12 * 60
+                and is_adjacent_multi_time
+            ):
+                # Prevent adjacent multi-time film-song lists (e.g. '07:45 ಮಧ್ಯಾಹ್ನ 14:40 ರಾತ್ರಿ 19:45')
+                # inside a morning block from shifting subsequent 08:30-11:30 slots into PM.
+                pass
             elif total_mins >= last_main_minutes - 60:
                 last_main_minutes = total_mins
 
@@ -2324,6 +2568,62 @@ def parse_numbered_lines(output_text: str, expected_count: int) -> dict[int, str
         return {i: ln for i, ln in enumerate(raw_out, 1)}
 
     return parsed
+
+
+_KANGLISH_MARKER_RE = re.compile(
+    r"\b(?:karyakrama|karya\s+krama|prasara|prasaravagalide|avara|avarondige|bhagavahisuttare|"
+    r"sandarshana|sandarshaka|koduge|kendrada|chitragitegalu|bhavagitegalu|prastuti|"
+    r"prayojita|praarjit|haagu|kuritu|visiya|visaya|keluviri|aalisuviri)\b",
+    re.IGNORECASE,
+)
+_HHMM_GLUED_KN_RE = re.compile(r"\b([01]\d|2[0-3])([0-5]\d)(?=[\u0C80-\u0CFF])")
+
+
+def is_kanglish_line(raw_line: str, en_line: str) -> bool:
+    """Return True if Stage 2 emitted Romanized Kannada (Kanglish) instead of English translation."""
+    if not en_line or len(en_line) < 25:
+        return False
+    hits = _KANGLISH_MARKER_RE.findall(en_line)
+    return len(hits) >= 2
+
+
+def _enforce_line_hhmm(src_line: str, out_line: str) -> str:
+    """Ensure LLM output preserves the source line's leading `HHMM ` timestamp and never glues digits to Kannada."""
+    cleaned = _HHMM_GLUED_KN_RE.sub(r"\1\2 ", out_line.strip())
+    src_m = re.match(r"^\s*([01]\d|2[0-3])([0-5]\d)\b", src_line)
+    if not src_m:
+        return cleaned
+    expected_hhmm = f"{src_m.group(1)}{src_m.group(2)}"
+    out_m = re.match(r"^\s*([01]\d|2[0-3])([0-5]\d)\b(.*)$", cleaned)
+    if out_m:
+        got_hhmm = f"{out_m.group(1)}{out_m.group(2)}"
+        rest = out_m.group(3).lstrip(" :.-")
+        if got_hhmm != expected_hhmm:
+            return f"{expected_hhmm} {rest}".strip()
+        return f"{expected_hhmm} {rest}".strip() if rest else expected_hhmm
+    # If LLM kept expected_hhmm mid-sentence (e.g. "At 0635, ..."), keep as-is; otherwise prepend it.
+    if re.search(rf"\b{expected_hhmm}\b", cleaned):
+        return cleaned
+    return f"{expected_hhmm} {cleaned}".strip()
+
+
+def _is_valid_spelling_polish(src_line: str, out_line: str) -> tuple[bool, str]:
+    """Validate a Stage 3.5 Kannada spelling-polish output line against strict safety guardrails.
+
+    Returns `(accepted, final_line)`. Rejects empty lines, English refusals, foreign scripts,
+    and truncated/bloated hallucinations outside 60%-145% of the source length.
+    """
+    cand = _strip_alt_fallback(out_line).strip()
+    if not cand:
+        return False, src_line
+    cand = _enforce_line_hhmm(src_line, cand)
+    if is_english_refusal_line(src_line, cand):
+        return False, src_line
+    src_len = max(1, len(src_line.strip()))
+    cand_len = len(cand)
+    if src_len >= 20 and (cand_len < int(src_len * 0.60) or cand_len > int(src_len * 1.45)):
+        return False, src_line
+    return True, cand
 
 
 def is_english_refusal_line(raw_line: str, cleaned_line: str) -> bool:
@@ -2408,11 +2708,12 @@ def build_romanized_path(base_txt: Path) -> Path:
 
 _FILENAME_DATE_RE = re.compile(r"(?:^|_)(\d{2})(\d{2})(\d{2})_")
 _HHMM_TOKEN_RE = re.compile(r"\b([01]\d|2[0-3])([0-5]\d)\b")
+_PERIOD_WORDS_ALT = "|".join(re.escape(word) for words in KN_PERIOD_KEYWORDS.values() for word in words)
 _SHARED_TITLE_CONNECTOR_RE = re.compile(
-    r"(?:ಹಾಗೂ|ಹಾಗು|ಹಗು|ಮತ್ತು|ರಲ್ಲೂ)\s+(?:(?:ಮತ್ತೆ|ಮತ್ತು)\s+)?(?:ಈ\s+)?(?:"
-    + "|".join(re.escape(word) for words in KN_PERIOD_KEYWORDS.values() for word in words)
-    + r")|(?:ಈ\s+)?ಸಂಜೆ"
+    rf"(?:(?:ಹಾಗೂ|ಹಾಗು|ಹಗು|ಮತ್ತು|ರಲ್ಲೂ)(?:\s+(?:ಮತ್ತೆ|ಮತ್ತು))?(?:\s+(?:ಈ\s+)?(?:{_PERIOD_WORDS_ALT}))?|"
+    rf"(?:ಈ\s+)?(?:{_PERIOD_WORDS_ALT}))\s*[.,]?"
 )
+_INLINE_REBROADCAST_RE = re.compile(r"(?:ಮರು\s*ಪ್ರಸಾರ|ಮಲು\s*ಪ್ರಸಾರ)")
 
 
 def _parse_file_date(filename: str) -> date | None:
@@ -2432,21 +2733,45 @@ def _format_ddmmyy(d: date) -> str:
 
 
 def _is_closing_clock_segment(segment: str) -> bool:
-    """Return True if a normalized segment is a closing 'current time is...' station ID."""
-    return (
-        any(c in segment for c in KN_CLOCK_BEFORE_CUES)
-        and any(c in segment for c in KN_CLOCK_AFTER_CUES)
-    )
+    """Return True if a normalized segment is a station-ID clock announcement or pure intro framing."""
+    has_before = any(c in segment for c in KN_CLOCK_BEFORE_CUES)
+    has_after = any(c in segment for c in KN_CLOCK_AFTER_CUES)
+    if has_before and has_after:
+        return True
+    if any(c in segment for c in ("ಸೆಕೆಂಡುಗಳು", "ಸೆಕೆಂಡ್ರಿಗಳು")):
+        return True
+    if has_before and any(c in segment for c in KN_SCHEDULE_INTRO_CUES):
+        return True
+    return False
 
 
 def _strip_alt_fallback(text: str) -> str:
-    """Safety post-clean: if any line still contains ` || ALT: `, keep only the primary side."""
+    """Safety post-clean: if any line still contains ` || ALT: ` or bare ` || `, keep only the primary side."""
     out: list[str] = []
     for ln in text.splitlines():
         if ALT_SEPARATOR in ln:
             ln = ln.split(ALT_SEPARATOR, 1)[0].strip()
+        elif " || " in ln:
+            ln = ln.split(" || ", 1)[0].strip()
+        elif "||" in ln:
+            ln = ln.split("||", 1)[0].strip()
         out.append(ln)
     return "\n".join(out)
+
+
+def _truncate_at_bulletin_end(line: str) -> tuple[str, bool]:
+    """Truncate `line` before any mid-line closing or post-bulletin news cue.
+
+    Returns `(trimmed_line, ended_here)`.
+    """
+    earliest: int | None = None
+    for cue in (*KN_BULLETIN_CLOSING_CUES, *KN_POST_BULLETIN_STOP_CUES):
+        pos = line.find(cue)
+        if pos != -1 and (earliest is None or pos < earliest):
+            earliest = pos
+    if earliest is None:
+        return line, False
+    return line[:earliest].strip(" ,;:-"), True
 
 
 def extract_dated_slots_from_raw(
@@ -2467,10 +2792,13 @@ def extract_dated_slots_from_raw(
     if file_date is None:
         return []
 
-    raw_text = raw_path.read_text(encoding="utf-8", errors="ignore")
+    raw_text = raw_path.read_text(encoding="utf-8", errors="ignore").replace("\ufffd", "")
     bulletin_info = resolve_bulletin_info(raw_path, audio_dir, station_config)
+    day_slots, _ = resolve_day_slots(raw_path, audio_dir, station_config)
     scrubbed = scrub_whisper_repetitions(raw_text)
-    normalized = normalize_kannada_times_to_24h(scrubbed, filename=raw_path.name, bulletin_info=bulletin_info)
+    normalized = normalize_kannada_times_to_24h(
+        scrubbed, filename=raw_path.name, bulletin_info=bulletin_info, day_slots=day_slots
+    )
 
     includes_next_day = bool(bulletin_info.get("includes_next_day", False)) if bulletin_info else False
     # For unmatched files, the YAML can allow evening bulletins to use tomorrow cues.
@@ -2494,25 +2822,38 @@ def extract_dated_slots_from_raw(
             start_idx = idx + 1
             break
 
-    _POST_BULLETIN_STOP_CUES = (
-        "ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ ಮುಕ್ತಾಯ",
-        "ಕಾರ್ಯಕ್ರಮಗಳ ವಿವರ ಮುಕ್ತಾಯ",
-        "ಇವಿಷ್ಟು ಇಂದಿನ ಕಾರ್ಯಕ್ರಮ",
-        "ಆಕಾಶವಾಣಿ ವಾರ್ತೆಗಳು",
-        "ವಾರ್ತೆಗಳು ಓದುತ್ತಿರುವವರು",
-        "ವಾರ್ತೆಗಳನ್ನು ಓದುತ್ತಿರುವವರು",
-        "ಪ್ರದೇಶ ಸಮಾಚಾರ ಓದುತ್ತಿರುವವರು",
-    )
     slots: list[dict[str, object]] = []
     cur_date = file_date
     switched_next_day = False
     last_slot_mins: int | None = None
     continuation_count = 0
     stop_continuations = False
+    bulletin_ended = False
+
+    def _append_to_prev_slot(extra_text: str) -> None:
+        nonlocal continuation_count, stop_continuations
+        if not slots or stop_continuations or not extra_text.strip(" ."):
+            return
+        prev_txt = str(slots[-1]["text"]).rstrip(".")
+        if len(prev_txt) >= MAX_SLOT_CHARS:
+            stop_continuations = True
+            return
+        combined = f"{prev_txt} {extra_text.strip()}"
+        if len(combined) > MAX_SLOT_CHARS:
+            cut = combined[:MAX_SLOT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:")
+            combined = (cut or combined[:MAX_SLOT_CHARS]).rstrip(".") + "."
+            stop_continuations = True
+        elif not combined.endswith("."):
+            combined = combined + "."
+        slots[-1]["text"] = combined
 
     for line_idx in range(start_idx, len(lines)):
+        if bulletin_ended:
+            break
         ln = lines[line_idx]
         if _is_closing_clock_segment(ln):
+            if len(slots) >= 3:
+                stop_continuations = True
             continue
 
         # Detect transition into tomorrow morning inside next-day evening bulletins.
@@ -2522,37 +2863,61 @@ def extract_dated_slots_from_raw(
                 switched_next_day = True
                 last_slot_mins = None
 
+        # Truncate any mid-line closing cue or post-bulletin English/Sanskrit news tail.
+        trimmed_ln, ended_here = _truncate_at_bulletin_end(ln)
+        if ended_here:
+            ln = trimmed_ln
+            stop_continuations = True
+            if len(slots) >= 3:
+                bulletin_ended = True
+            if not ln:
+                continue
+
         matches = list(_HHMM_TOKEN_RE.finditer(ln))
         if not matches:
             # Continuation line (speaker, sponsor, interviewer) -> attach to the latest slot,
             # bounded so trailing news bulletins / songs in a 15-min WAV never bloat one slot.
             if slots and not stop_continuations:
-                if any(cue in ln for cue in _POST_BULLETIN_STOP_CUES) or (
-                    any(c in ln for c in _CLOSING_CUES) and "ಕಾರ್ಯಕ್ರಮ" in ln
-                ):
+                if any(c in ln for c in _CLOSING_CUES) and "ಕಾರ್ಯಕ್ರಮ" in ln:
+                    stop_continuations = True
+                    if len(slots) >= 3:
+                        bulletin_ended = True
+                    continue
+                if continuation_count >= MAX_SLOT_CONTINUATION_LINES:
                     stop_continuations = True
                     continue
-                prev_txt = str(slots[-1]["text"]).rstrip(".")
-                if continuation_count >= MAX_SLOT_CONTINUATION_LINES or len(prev_txt) >= MAX_SLOT_CHARS:
-                    stop_continuations = True
-                    continue
-                combined = f"{prev_txt} {ln}"
-                if len(combined) > MAX_SLOT_CHARS:
-                    cut = combined[:MAX_SLOT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:")
-                    combined = (cut or combined[:MAX_SLOT_CHARS]).rstrip(".") + "."
-                    stop_continuations = True
-                slots[-1]["text"] = combined
+                _append_to_prev_slot(ln)
                 continuation_count += 1
             continue
 
         continuation_count = 0
         stop_continuations = False
 
-        # If text precedes the first HHMM on this line (e.g. "ಪ್ರಗತಿ ಪಥ 1300 ..."), keep it attached.
+        # Handle text before the first HHMM on this line:
+        # - If this is a post-title slot (single HHMM with empty trailing text, e.g. "ಸಿತಾರ್ ವಾದನ 0835."),
+        #   canonicalize it to "0835 ಸಿತಾರ್ ವಾದನ.".
+        # - Otherwise, if we already have a previous slot, `leading` is the wrapped tail of the
+        #   previous slot (speaker/sponsor/credit) -> attach it to `slots[-1]`.
         leading = ln[: matches[0].start()].strip()
         segment_ends = [m.start() for m in matches[1:]] + [len(ln)]
         titles = [ln[m.end():end].strip() for m, end in zip(matches, segment_ends)]
-        # When a time is followed only by a conjunction and time-of-day cue, the cue
+
+        is_post_title_single = (
+            len(matches) == 1
+            and bool(leading)
+            and not titles[0].strip(" .")
+            and not any(cue in leading for cue in KN_SCHEDULE_INTRO_CUES)
+            and not _is_closing_clock_segment(leading)
+        )
+        if is_post_title_single:
+            titles[0] = leading
+            leading = ""
+        elif leading and slots and not any(cue in leading for cue in KN_SCHEDULE_INTRO_CUES):
+            if not _is_closing_clock_segment(leading):
+                _append_to_prev_slot(leading)
+            leading = ""
+
+        # When a time is followed only by a conjunction and/or time-of-day cue, the cue
         # introduces the next time. Both slots use its title. Work backwards so a
         # chain of joined times can share the final title without crossing ASR lines.
         for idx in range(len(titles) - 2, -1, -1):
@@ -2575,9 +2940,36 @@ def extract_dated_slots_from_raw(
                 and not _is_closing_clock_segment(ln[matches[idx + 1].start():segment_ends[idx + 1]])
             ):
                 titles[idx] = next_title
+
         for m_idx, m in enumerate(matches):
             hhmm = f"{m.group(1)}{m.group(2)}"
             slot_mins = int(m.group(1)) * 60 + int(m.group(2))
+
+            # Guard against inline rebroadcast mentions (e.g. "... ಮರುಪ್ರಸಾರ ಸಂಜೆ 1810")
+            # creating a stub slot that steals the next program's continuation lines.
+            before_this = ln[max(0, m.start() - 35) : m.start()]
+            is_inline_rebroadcast = bool(_INLINE_REBROADCAST_RE.search(before_this))
+            if is_inline_rebroadcast and slots:
+                prev_slot = slots[-1]
+                prev_hhmm = str(prev_slot["hhmm"])
+                prev_text = str(prev_slot["text"])
+                # Strip the trailing "ಮರುಪ್ರಸಾರ ಸಂಜೆ" phrase from the copied title.
+                clean_prev_body = _INLINE_REBROADCAST_RE.split(prev_text, 1)[0].strip(" .")
+                if clean_prev_body.startswith(prev_hhmm):
+                    clean_prev_body = clean_prev_body[len(prev_hhmm) :].strip()
+                if clean_prev_body:
+                    slots.append({
+                        "station_dir": raw_path.parent,
+                        "target_date": _format_ddmmyy(cur_date),
+                        "source_date": _format_ddmmyy(file_date),
+                        "source_file": raw_path.name,
+                        "hhmm": hhmm,
+                        "slot_mins": slot_mins,
+                        "text": f"{hhmm} {clean_prev_body}.",
+                    })
+                    stop_continuations = True
+                continue
+
             body = f"{hhmm} {titles[m_idx]}".strip()
             if m_idx == 0 and leading and len(leading) <= 90:
                 # Avoid carrying noisy intro phrases onto the first time slot.
@@ -2586,6 +2978,19 @@ def extract_dated_slots_from_raw(
 
             if _is_closing_clock_segment(body):
                 continue
+
+            # Drop empty/stub-only segments (e.g. "0745 .", "1440 ರಾತ್ರಿ.")
+            stripped_title = titles[m_idx].strip(" .")
+            if not stripped_title or _SHARED_TITLE_CONNECTOR_RE.fullmatch(stripped_title):
+                # Keep only if next line is a non-timestamp continuation that can supply the title.
+                has_next_cont = (
+                    m_idx == len(matches) - 1
+                    and line_idx + 1 < len(lines)
+                    and not _HHMM_TOKEN_RE.search(lines[line_idx + 1])
+                    and not _is_closing_clock_segment(lines[line_idx + 1])
+                )
+                if not has_next_cont:
+                    continue
 
             # Detect implicit wrap from late evening (>=1800) to morning (<1200) on next-day bulletins.
             if (
@@ -2612,21 +3017,31 @@ def extract_dated_slots_from_raw(
                 "text": body,
             })
 
+        if ended_here:
+            stop_continuations = True
+
     return slots
 
 
-def _candidate_quality_score(cand: dict[str, object], stopwords: set[str]) -> tuple[int, int, int]:
-    """Score a raw slot candidate (higher is better): same-day > fewer stopwords > richer length (capped)."""
+def _candidate_quality_score(
+    cand: dict[str, object],
+    stopwords: set[str],
+    expected_slot_cfg: dict[str, object] | None = None,
+) -> tuple[int, int, int, int]:
+    """Score a raw slot candidate (higher is better): YAML title match > same-day > fewer stopwords > length."""
+    text = str(cand["text"])
+    yaml_match = 1 if (isinstance(expected_slot_cfg, dict) and _text_matches_slot_info(text, expected_slot_cfg)) else 0
     same_day = 1 if cand["source_date"] == cand["target_date"] else 0
-    words = KANNADA_WORD_RE.findall(str(cand["text"]))
+    words = KANNADA_WORD_RE.findall(text)
     stop_hits = sum(1 for w in words if w in stopwords)
-    return (same_day, -stop_hits, min(len(str(cand["text"])), MAX_SLOT_CHARS))
+    return (yaml_match, same_day, -stop_hits, min(len(text), MAX_SLOT_CHARS))
 
 
 def _merge_slot_candidates_option_b(
     candidates: list[dict[str, object]],
     stopwords: set[str],
     similarity_threshold: float = MERGE_ALT_SIMILARITY_THRESHOLD,
+    expected_slot_cfg: dict[str, object] | None = None,
 ) -> tuple[str, bool]:
     """Merge 1+ raw candidates for the same `(station, date, hhmm)` using Option B.
 
@@ -2636,7 +3051,7 @@ def _merge_slot_candidates_option_b(
     """
     ranked = sorted(
         candidates,
-        key=lambda c: _candidate_quality_score(c, stopwords),
+        key=lambda c: _candidate_quality_score(c, stopwords, expected_slot_cfg=expected_slot_cfg),
         reverse=True,
     )
     best_text = str(ranked[0]["text"]).strip()
@@ -2722,10 +3137,15 @@ def build_daily_combined_files(
         src_list = sorted(sources_by_day[(st_dir, ddmm)])
         prev_sources = manifests[st_dir].get(out_path.name)
 
+        day_slots_for_out, _ = resolve_day_slots(out_path, audio_dir, station_config)
         merged_lines: list[str] = []
         alt_here = 0
         for hhmm in sorted(slots_by_hhmm.keys()):
-            merged_ln, had_alt = _merge_slot_candidates_option_b(slots_by_hhmm[hhmm], stopwords)
+            merged_ln, had_alt = _merge_slot_candidates_option_b(
+                slots_by_hhmm[hhmm],
+                stopwords,
+                expected_slot_cfg=day_slots_for_out.get(hhmm),
+            )
             merged_lines.append(merged_ln)
             if had_alt:
                 alt_here += 1
@@ -3328,7 +3748,10 @@ def run_llm_lines_aligned(
             candidate = parsed.get(l_idx + 1, "").strip()
             if candidate and normalize_numbers:
                 candidate = normalize_english_numbers(candidate)
-            if not candidate or (require_kannada and is_english_refusal_line(src_line, candidate)):
+            if candidate:
+                candidate = _enforce_line_hhmm(src_line, candidate)
+            is_bad_en = (not require_kannada) and normalize_numbers and is_kanglish_line(src_line, candidate)
+            if not candidate or (require_kannada and is_english_refusal_line(src_line, candidate)) or is_bad_en:
                 chunk_res.append(None)
                 retry_coords.append((c_idx, l_idx, src_line, ctx))
             else:
@@ -3360,6 +3783,8 @@ def run_llm_lines_aligned(
                 candidate = m_tag.group(2).strip() if m_tag else first_ln
             if candidate and normalize_numbers:
                 candidate = normalize_english_numbers(candidate)
+            if candidate:
+                candidate = _enforce_line_hhmm(src_line, candidate)
             if not candidate or (require_kannada and is_english_refusal_line(src_line, candidate)):
                 resolved_chunks[c_idx][l_idx] = src_line
             else:
@@ -3409,6 +3834,8 @@ def run_llm_dual_aligned(
         chunk_res: list[str | None] = []
         for l_idx, (r_line, e_line) in enumerate(zip(r_lines, e_lines)):
             candidate = parsed.get(l_idx + 1, "").strip()
+            if candidate:
+                candidate = _enforce_line_hhmm(r_line, candidate)
             if not candidate or is_english_refusal_line(r_line, candidate):
                 chunk_res.append(None)
                 retry_coords.append((c_idx, l_idx, r_line, e_line))
@@ -3442,6 +3869,8 @@ def run_llm_dual_aligned(
                 first_ln = next((ln.strip() for ln in r_out.splitlines() if ln.strip()), "")
                 m_tag = _LINE_TAG_RE.match(first_ln)
                 candidate = m_tag.group(2).strip() if m_tag else first_ln
+            if candidate:
+                candidate = _enforce_line_hhmm(r_line, candidate)
             if not candidate or is_english_refusal_line(r_line, candidate):
                 resolved_chunks[c_idx][l_idx] = r_line
             else:
@@ -3462,6 +3891,7 @@ def run_stages_2_3_4_llm(
     update_glossary_on_run: bool = UPDATE_GLOSSARY_ON_RUN,
     run_stage4_romanize: bool = RUN_STAGE4_ROMANIZE,
     stage4_romanize_mode: str = STAGE4_ROMANIZE_MODE,
+    run_stage35_spelling_polish: bool = True,
     llm_backend: str = LLM_BACKEND,
     file_group_size: int | None = None,
     llm_batch_size: int | None = None,
@@ -3491,6 +3921,8 @@ def run_stages_2_3_4_llm(
     glossary_str, glossary_counts, glossary_manual, glossary_stopwords, glossary_files_scanned = load_glossary_from_json(
         resolved_glossary_path, top_n=glossary_top_n, logger=logger
     )
+    load_transcript_rules(audio_dir / TRANSCRIPT_RULES_FILENAME, logger=logger)
+    kn_spelling_rules = load_kannada_spelling_map(audio_dir / KANNADA_SPELLING_FILENAME, logger=logger)
     resolved_station_cfg_path = (
         station_config_path if station_config_path is not None else (audio_dir / STATION_CONFIG_FILENAME)
     )
@@ -3707,6 +4139,7 @@ def run_stages_2_3_4_llm(
                     src_for_en = scrub_whisper_repetitions(
                         raw_t if isinstance(raw_t, str) else Path(st["clean_path"]).read_text(encoding="utf-8")
                     )
+                    src_for_en = apply_kannada_spelling_map(src_for_en, kn_spelling_rules)
                     all_lines = [ln.strip() for ln in src_for_en.splitlines() if ln.strip()]
                     llm_lines, en_bypassed = split_static_slot_lines(
                         all_lines, st["day_slots"], field="en"  # type: ignore[arg-type]
@@ -3912,12 +4345,15 @@ def run_stages_2_3_4_llm(
                             llm_flat = [ln for ch in dual_resolved[c0:c1] for ln in ch]
                             merged_kn = merge_bypassed_lines(total_ln, llm_flat, kn_bypassed)
                             clean_text = _strip_alt_fallback("\n".join(merged_kn))
+                            clean_text = apply_kannada_spelling_map(clean_text, kn_spelling_rules)
                             src_name = Path(st["raw_path"] or st["clean_path"]).name
-                            clean_text = normalize_kannada_times_to_24h(
-                                clean_text,
-                                filename=src_name,
-                                bulletin_info=st["bulletin_info"],  # type: ignore[arg-type]
-                            )
+                            if not src_name.endswith(COMBINED_SUFFIX):
+                                clean_text = normalize_kannada_times_to_24h(
+                                    clean_text,
+                                    filename=src_name,
+                                    bulletin_info=st["bulletin_info"],  # type: ignore[arg-type]
+                                    day_slots=st["day_slots"],  # type: ignore[arg-type]
+                                )
                             Path(st["clean_path"]).write_text(clean_text, encoding="utf-8")
                             st["clean_text"] = clean_text
                             newly_refined_texts.append(clean_text)
@@ -3966,12 +4402,15 @@ def run_stages_2_3_4_llm(
                             llm_flat = [ln for ch in solo_resolved[c0:c1] for ln in ch]
                             merged_kn = merge_bypassed_lines(total_ln, llm_flat, kn_bypassed)
                             clean_text = _strip_alt_fallback("\n".join(merged_kn))
+                            clean_text = apply_kannada_spelling_map(clean_text, kn_spelling_rules)
                             src_name = Path(st["raw_path"] or st["clean_path"]).name
-                            clean_text = normalize_kannada_times_to_24h(
-                                clean_text,
-                                filename=src_name,
-                                bulletin_info=st["bulletin_info"],  # type: ignore[arg-type]
-                            )
+                            if not src_name.endswith(COMBINED_SUFFIX):
+                                clean_text = normalize_kannada_times_to_24h(
+                                    clean_text,
+                                    filename=src_name,
+                                    bulletin_info=st["bulletin_info"],  # type: ignore[arg-type]
+                                    day_slots=st["day_slots"],  # type: ignore[arg-type]
+                                )
                             Path(st["clean_path"]).write_text(clean_text, encoding="utf-8")
                             st["clean_text"] = clean_text
                             newly_refined_texts.append(clean_text)
@@ -3995,6 +4434,90 @@ def run_stages_2_3_4_llm(
                 except Exception as exc:
                     failed += len(solo_slices)
                     logger.exception("[fail-clean-solo-batch] Group %d: %s", g_start + 1, exc)
+
+            # ---------------------------------------------------------------
+            # Stage 3.5 (cross-file batched): Focused Kannada Spelling & Spacing Polish
+            # Reuses the already-loaded GPU LLM with strict HHMM + length + script guardrails.
+            # ---------------------------------------------------------------
+            if run_stage35_spelling_polish and need_gpu_llm and model is not None:
+                polish_prompt = build_kannada_spelling_polish_prompt()
+                polish_all_chunks: list[list[str]] = []
+                polish_all_ctxs: list[str] = []
+                polish_slices: list[tuple[dict[str, object], int, int, list[str]]] = []
+                polish_chunk_chars = (
+                    MAX_CHUNK_CHARS_VLLM if active_backend == "vllm" else MAX_CHUNK_CHARS
+                )
+                for st in states:
+                    if not st["need_clean"] or not isinstance(st["clean_text"], str) or not st["clean_text"].strip():
+                        continue
+                    src_lines = [ln.strip() for ln in st["clean_text"].splitlines() if ln.strip()]
+                    if not src_lines:
+                        continue
+                    file_chunks = [
+                        [ln for ln in ch.splitlines() if ln.strip()]
+                        for ch in chunk_lines("\n".join(src_lines), max_chars=polish_chunk_chars)
+                    ]
+                    c0 = len(polish_all_chunks)
+                    polish_all_chunks.extend(file_chunks)
+                    for ch_lines in file_chunks:
+                        parts = [
+                            p
+                            for p in (
+                                build_chunk_known_slots_block(ch_lines, st["day_slots"]),  # type: ignore[arg-type]
+                                build_chunk_glossary_block(
+                                    ch_lines,
+                                    all_glossary_terms,
+                                    core_terms=core_glossary_terms,
+                                ),
+                            )
+                            if p
+                        ]
+                        polish_all_ctxs.append("\n".join(parts))
+                    polish_slices.append((st, c0, len(polish_all_chunks), src_lines))
+
+                if polish_slices and polish_all_chunks:
+                    try:
+                        polish_resolved, t_polish_group = run_llm_lines_aligned(
+                            tokenizer,
+                            model,
+                            polish_all_chunks,
+                            batch_size=active_llm_batch,
+                            normalize_numbers=False,
+                            require_kannada=True,
+                            chunk_contexts=polish_all_ctxs,
+                            logger=logger,
+                            prompt_header=polish_prompt,
+                        )
+                        clean_sec += t_polish_group
+                        total_polish_chunks = max(1, len(polish_all_chunks))
+                        for st, c0, c1, src_lines in polish_slices:
+                            try:
+                                cand_flat = [ln for ch in polish_resolved[c0:c1] for ln in ch]
+                                final_lines: list[str] = []
+                                improved = 0
+                                for idx_ln, src_ln in enumerate(src_lines):
+                                    raw_cand = cand_flat[idx_ln] if idx_ln < len(cand_flat) else src_ln
+                                    ok, checked = _is_valid_spelling_polish(src_ln, raw_cand)
+                                    checked = apply_kannada_spelling_map(checked, kn_spelling_rules)
+                                    if ok and checked != src_ln:
+                                        improved += 1
+                                    final_lines.append(checked)
+                                polished_text = "\n".join(final_lines)
+                                Path(st["clean_path"]).write_text(polished_text, encoding="utf-8")
+                                st["clean_text"] = polished_text
+                                est_sec = t_polish_group * (c1 - c0) / total_polish_chunks
+                                logger.info(
+                                    "[done-polish] %s | time=%.2fs | lines_improved=%d/%d -> %s",
+                                    st["display_src"],
+                                    est_sec,
+                                    improved,
+                                    len(src_lines),
+                                    Path(st["clean_path"]).name,
+                                )
+                            except Exception as exc:
+                                logger.warning("[warn-polish] %s: %s", st["display_src"], exc)
+                    except Exception as exc:
+                        logger.warning("[warn-polish-batch] Group %d: %s", g_start + 1, exc)
 
             # ---------------------------------------------------------------
             # Stage 4: Refined Kannada -> Romanized (CPU fast path or LLM)
@@ -4177,6 +4700,7 @@ def run_4stage_pipeline_t4(
     update_glossary_on_run: bool = UPDATE_GLOSSARY_ON_RUN,
     run_stage4_romanize: bool = RUN_STAGE4_ROMANIZE,
     stage4_romanize_mode: str = STAGE4_ROMANIZE_MODE,
+    run_stage35_spelling_polish: bool = True,
     llm_backend: str = LLM_BACKEND,
     file_group_size: int | None = None,
     llm_batch_size: int | None = None,
@@ -4245,6 +4769,7 @@ def run_4stage_pipeline_t4(
         update_glossary_on_run=update_glossary_on_run,
         run_stage4_romanize=run_stage4_romanize,
         stage4_romanize_mode=stage4_romanize_mode,
+        run_stage35_spelling_polish=run_stage35_spelling_polish,
         llm_backend=llm_backend,
         file_group_size=file_group_size,
         llm_batch_size=llm_batch_size,
@@ -4326,6 +4851,11 @@ if __name__ == "__main__":
         default=None,
         help="Optional comma-separated DDMMYY list restricting Stage 1.5/2/3/4 output dates.",
     )
+    cli_parser.add_argument(
+        "--no-spelling-polish",
+        action="store_true",
+        help="Skip Stage 3.5 focused Kannada spelling/spacing polish pass.",
+    )
     cli_args = cli_parser.parse_args()
 
     resolved_audio_dir = cli_args.audio_dir
@@ -4347,5 +4877,6 @@ if __name__ == "__main__":
         glossary_path=cli_args.glossary,
         station_config_path=cli_args.station_config,
         delete_wav_on_success=not cli_args.no_delete_wav,
+        run_stage35_spelling_polish=not cli_args.no_spelling_polish,
         only_dates=parsed_only_dates,
     )

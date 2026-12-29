@@ -368,9 +368,11 @@ class RsyncSshTransfer:
             for st in station_targets:
                 cmd.append(f"--include={st}/")
                 cmd.append(f"--include={st}/*.txt")
+                cmd.append(f"--include={st}/.combined_manifest.json")
         else:
             cmd.append("--include=*/")
             cmd.append("--include=*.txt")
+            cmd.append("--include=.combined_manifest.json")
         cmd.extend(["--exclude=*", "-e", ssh_e])
         if not apply:
             cmd.append("--dry-run")

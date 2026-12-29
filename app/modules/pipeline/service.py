@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import json
 import logging
 from pathlib import Path
+import re
 from typing import Any, Callable
 
 from app.core.config import load_yaml_mapping
@@ -13,6 +14,7 @@ from app.core.exceptions import ValidationError
 
 from .extract_stage import extract_schedules
 from .glossary_stage import build_glossary, learn_recurring_slots
+from .spelling import clean_transcripts_spelling, load_kannada_spelling_rules
 from .interfaces import (
     AudioTranscoderProtocol,
     ColabStageRunnerProtocol,
@@ -316,6 +318,25 @@ class PipelineService:
     ) -> ExtractResult:
         """Rebuild `web/data/*.json` from transcripts + archive files + YAML configs."""
         cfg = self._config_provider.get_config()
+        if apply:
+            spelling_yaml = self._station_config_path.parent / "kannada_spelling.yaml"
+            if spelling_yaml.is_file():
+                rules = load_kannada_spelling_rules(
+                    spelling_yaml,
+                    program_headings_path=self._program_headings_path,
+                    regular_programs_dir=self._regular_programs_dir,
+                )
+                sp_res = clean_transcripts_spelling(
+                    transcripts_dir=self._transcripts_dir,
+                    rules=rules,
+                    stations=stations or None,
+                    apply=True,
+                )
+                if sp_res["replacements"] > 0:
+                    self._emit(
+                        f"spelling-clean: updated {sp_res['files_changed']} file(s), "
+                        f"{sp_res['replacements']} replacement(s)"
+                    )
         self._emit("substage: extract.parse | Rebuilding station schedule JSONs")
 
         def _do_extract() -> ExtractResult:
@@ -541,6 +562,40 @@ class PipelineService:
         st_dir = self._transcripts_dir / station_id
         return (st_dir / f"{ddmm}_combined_clean_kannada.txt").is_file()
 
+    def _has_bulletin_transcript(
+        self,
+        station_id: str,
+        rec_date: date,
+        chunk_start_min: int | None,
+        *,
+        window_count: int,
+        tolerance_min: int = 20,
+    ) -> bool:
+        """Return True if this specific bulletin chunk already has a transcript on disk.
+
+        For multi-bulletin stations (e.g. Mysuru 06:00/18:00/23:00, Dharwad 06:50/23:00),
+        a morning `06:00` run creates `<DDMMYY>_combined_clean_kannada.txt` before `18:00`
+        or `23:00` have aired; checking per-bulletin raw transcripts prevents skipping later
+        bulletins for the same day.
+        """
+        ddmm = rec_date.strftime("%d%m%y")
+        st_dir = self._transcripts_dir / station_id
+        has_combined = (st_dir / f"{ddmm}_combined_clean_kannada.txt").is_file()
+        if window_count <= 1 or chunk_start_min is None or not st_dir.is_dir():
+            return has_combined
+
+        raw_times: list[int] = []
+        for path in st_dir.glob(f"*{ddmm}*_kannada.txt"):
+            name = path.name
+            if "_combined_" in name or path.stem.endswith("_clean_kannada"):
+                continue
+            m = re.search(rf"(?:^|_){ddmm}_([01]\d|2[0-3])([0-5]\d)(?:_|$)", name)
+            if m:
+                raw_times.append(int(m.group(1)) * 60 + int(m.group(2)))
+        if not raw_times:
+            return has_combined
+        return any(abs(t - chunk_start_min) <= tolerance_min for t in raw_times)
+
     def _discover_local_bulletin_files(
         self,
         cfg: Any,
@@ -622,7 +677,14 @@ class PipelineService:
         for item in raw_items:
             if allowed_dates is not None and item.recording_date not in allowed_dates:
                 continue
-            if not force and self._has_combined_transcript(item.station_id, item.recording_date):
+            windows = cfg.windows_for_station(item.station_id)
+            if not force and self._has_bulletin_transcript(
+                item.station_id,
+                item.recording_date,
+                item.chunk_start_min,
+                window_count=len(windows),
+                tolerance_min=cfg.bulletin_tolerance_minutes,
+            ):
                 continue
             found.append(item)
         return found

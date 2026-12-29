@@ -198,6 +198,41 @@ class ExtractStageTests(unittest.TestCase):
             by_time["10:00"]["program"]["en"],
             "Carnatic Classical Music\nT.B. Shankara Narayana vocal.",
         )
+        self.assertEqual(
+            by_time["10:00"]["heading"],
+            {"kn": "ಕರ್ನಾಟಕ ಶಾಸ್ತ್ರೀಯ ಸಂಗೀತ", "en": "Carnatic Classical Music"},
+        )
+        self.assertEqual(
+            by_time["10:00"]["subheading"],
+            {"kn": "ಟಿ.ಬಿ. ಶಂಕರನಾರಾಯಣ ಅವರ ಗಾಯನ.", "en": "T.B. Shankara Narayana vocal."},
+        )
+
+        # Space-separated prefix is also stripped without duplicating the regular title
+        space_days = {
+            "2026-12-28": {
+                "slots": [
+                    {
+                        "time": "12:05",
+                        "program": {
+                            "kn": "ವನಿತಾ ವಿಹಾರ ನನ್ನ ನಲ್ಲಿಮೆಯ ಪುಸ್ತಕ ವಿದ್ಯಾಶಿರಹಟ್ಟಿ.",
+                            "en": "Vanita Vihara writer Vidya Shirahatti speaks.",
+                            "rom": "",
+                        },
+                    }
+                ]
+            }
+        }
+        apply_configured_regular_programs(
+            space_days,
+            [{"time": "12:05-12:35", "title": {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"}}],
+            inject_missing=False,
+        )
+        s1205 = space_days["2026-12-28"]["slots"][0]
+        self.assertEqual(s1205["heading"], {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"})
+        self.assertEqual(
+            s1205["subheading"],
+            {"kn": "ನನ್ನ ನಲ್ಲಿಮೆಯ ಪುಸ್ತಕ ವಿದ್ಯಾಶಿರಹಟ್ಟಿ.", "en": "writer Vidya Shirahatti speaks."},
+        )
 
         # Non-matching transcript details preserved intact in subheading
         self.assertEqual(
@@ -258,6 +293,105 @@ class ExtractStageTests(unittest.TestCase):
             by_time["07:05"]["archive_files"],
             ["Week51/191226_Saturday/AIR_Dharwad/0700_191226_60m.m4a"],
         )
+
+    def test_regular_heading_falls_back_when_transcript_names_different_known_program(self) -> None:
+        from app.modules.pipeline.extractor.regular_slots import apply_configured_regular_programs
+
+        configured = [
+            {"time": "06:40-06:50", "title": {"kn": "ಪದ ಸಂಸ್ಕೃತಿ", "en": "Pada Samskruthi"}},
+            {"time": "06:50-06:55", "title": {"kn": "ರೈತರಿಗೆ ಸಲಹೆಗಳು", "en": "Advice for Farmers"}},
+            {"time": "08:30-08:35", "title": {"kn": "ಆಯುಷ್ವಾಣಿ", "en": "Ayushvani"}},
+            {
+                "time": "09:00-09:30",
+                "days": ["Monday"],
+                "title": {
+                    "kn": "ನಾರಾಯಣ ಆಸ್ಪತ್ರೆ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ",
+                    "en": "Narayana Hospital Sponsored Health Program",
+                },
+                "cleanup_kn_prefixes": ["ನಮ್ಮ ಆರೋಗ್ಯ"],
+            },
+            {"time": "12:35-12:45", "title": {"kn": "ಭಕ್ತಿ ಗೀತೆಗಳು", "en": "Devotional Songs"}},
+            {"time": "12:45-13:00", "title": {"kn": "ಜಾನಪದ ಸಂಗೀತ", "en": "Folk Songs"}},
+            {"time": "20:00-20:15", "title": {"kn": "ಯುವವಾಣಿ", "en": "Yuvavani"}},
+            {"time": "20:15-20:30", "title": {"kn": "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು", "en": "Kannada Film Songs"}},
+            {"time": "20:30-20:45", "title": {"kn": "ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು", "en": "Hindi Film Songs"}},
+        ]
+        days = {
+            "2026-12-28": {  # Monday
+                "slots": [
+                    {
+                        # Matches configured slot (ಪದ ಸಂಸ್ಕೃತಿ) even though ರೈತರಿಗೆ ಸಲಹೆಗಳು appears later
+                        "time": "06:40",
+                        "program": {
+                            "kn": "ಪದ ಸಂಸ್ಕೃತಿ, ಕನ್ನಡ ಪದಗಳ ಬಳಕೆ ಕಲಿಕೆಯ ವಿಶಿಷ್ಟ ಬಾನುಲಿ ಸರಣಿ, ರೈತರಿಗೆ ಸಲಹೆಗಳು.",
+                            "en": "Pada Samskruthi, a special series on Kannada words.",
+                            "rom": "",
+                        },
+                    },
+                    {
+                        # Generic additive description -> keep configured Devotional Songs heading
+                        "time": "12:35",
+                        "program": {"kn": "ದೇವರ ನಾಮಗಳು.", "en": "Devaranamas.", "rom": ""},
+                    },
+                    {
+                        # Explicitly names Narayana Hospital health program via cleanup_kn_prefixes -> fallback
+                        "time": "12:45",
+                        "program": {
+                            "kn": "ನಮ್ಮ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮದಲ್ಲಿ ಚಳಿಕಾಲದಲ್ಲಿ ಶ್ವಾಸಕೋಶ ತೊಂದರೆಗಳು.",
+                            "en": "in our health program, respiratory problems during winter.",
+                            "rom": "",
+                        },
+                    },
+                    {
+                        # Already had Kannada Film Songs stamped previously, but subheading names Yuvavani -> fallback
+                        "time": "20:15",
+                        "heading": {"kn": "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು", "en": "Kannada Film Songs"},
+                        "subheading": {
+                            "kn": "ಯುವವಾಣಿ ಯುವ ಸೆಲೆಬ್ರಿಟಿ ರಮಿಕಾ ಶಿವ ಅವರೊಂದಿಗೆ ಮಾತುಕತೆ.",
+                            "en": "in Yuvavani, a conversation with Ramika Shiva.",
+                        },
+                        "program": {
+                            "kn": "ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು\nಯುವವಾಣಿ ಯುವ ಸೆಲೆಬ್ರಿಟಿ ರಮಿಕಾ ಶಿವ ಅವರೊಂದಿಗೆ ಮಾತುಕತೆ.",
+                            "en": "Kannada Film Songs\nin Yuvavani, a conversation with Ramika Shiva.",
+                            "rom": "",
+                        },
+                    },
+                    {
+                        # Morning +12h shifted Ayushvani landed on 20:30 Hindi Film Songs -> fallback to Ayushvani
+                        "time": "20:30",
+                        "program": {
+                            "kn": "ಆಯುಷ್ವಾಣಿ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ ವಿಷಯ ಅಮೃತಬಳ್ಳಿ.",
+                            "en": "in the program sponsored by Ayushvani, topic Amruthaballi.",
+                            "rom": "",
+                        },
+                    },
+                ]
+            }
+        }
+
+        apply_configured_regular_programs(days, configured, inject_missing=False)
+        by_time = {s["time"]: s for s in days["2026-12-28"]["slots"]}
+
+        self.assertEqual(by_time["06:40"]["heading"]["kn"], "ಪದ ಸಂಸ್ಕೃತಿ")
+        self.assertEqual(by_time["12:35"]["heading"]["kn"], "ಭಕ್ತಿ ಗೀತೆಗಳು")
+        self.assertEqual(by_time["12:35"]["subheading"]["kn"], "ದೇವರ ನಾಮಗಳು.")
+
+        self.assertEqual(
+            by_time["12:45"]["heading"]["kn"],
+            "ನಾರಾಯಣ ಆಸ್ಪತ್ರೆ ಪ್ರಾಯೋಜಿತ ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ",
+        )
+        self.assertEqual(
+            by_time["12:45"]["heading"]["en"],
+            "Narayana Hospital Sponsored Health Program",
+        )
+        self.assertEqual(by_time["12:45"]["subheading"]["kn"], "ಚಳಿಕಾಲದಲ್ಲಿ ಶ್ವಾಸಕೋಶ ತೊಂದರೆಗಳು.")
+
+        self.assertEqual(by_time["20:15"]["heading"], {"kn": "ಯುವವಾಣಿ", "en": "Yuvavani"})
+        self.assertEqual(by_time["20:15"]["configured_program_tag"], "ಯುವವಾಣಿ")
+        self.assertEqual(by_time["20:15"]["subheading"]["kn"], "ಯುವ ಸೆಲೆಬ್ರಿಟಿ ರಮಿಕಾ ಶಿವ ಅವರೊಂದಿಗೆ ಮಾತುಕತೆ.")
+
+        self.assertEqual(by_time["20:30"]["heading"], {"kn": "ಆಯುಷ್ವಾಣಿ", "en": "Ayushvani"})
+        self.assertEqual(by_time["20:30"]["configured_program_tag"], "ಆಯುಷ್ವಾಣಿ")
 
 
 if __name__ == "__main__":

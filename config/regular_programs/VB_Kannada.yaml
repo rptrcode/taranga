@@ -2,84 +2,134 @@
 # Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
 #
 # Fields per entry:
-#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
 #   days: [Monday, ...]                 (optional; omit for daily shows)
 #   title: { kn: "...", en: "...", rom: "..." }
 #   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
 #   tags: ["..."]                       (optional; omit to auto-tag with Kannada title.kn, or use [] for no tag)
+#
+# Note: Umbrella magazine blocks (07:15-09:00 Shubhodaya Karnataka, 17:02-18:00 Honna Theru,
+# 18:02-20:00 Happy Journey) intentionally enclose brief embedded news bulletins and sponsored segments.
 
 station_id: VB_Kannada
 
 programs:
-  - time: "06:05"
+  - time: "06:04-06:10"
+    title:
+      kn: "ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Schedule"
+  - time: "06:10-07:05"
     title:
       kn: "ನಾದೋಪಾಸನೆ"
       en: "Naadopaasane"
-  - time: "07:15"
+  - time: ["07:05-07:15", "12:00-12:05", "14:30-14:40"]
+    title:
+      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
+      en: "Pradesha Samachara"
+  - time: "07:15-09:00"  # Umbrella morning block; encloses 07:35/07:45/08:00/08:15/08:45 segments
     title:
       kn: "ಶುಭೋದಯ ಕರ್ನಾಟಕ"
       en: "Shubhodaya Karnataka"
-  - time: "08:15"
-    days: [Friday, Saturday, Sunday]
+  - time: ["07:35-07:45", "19:35-19:45"]
+    title:
+      kn: "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
+      en: "Kannada News"
+  - time: "07:45-07:50"
+    days: [Monday, Wednesday, Saturday]
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+  - time: "08:00-08:15"
+    title:
+      kn: "ಸಮಾಚಾರ ಪ್ರಭಾತ್"
+      en: "Samachar Prabhat"
+  - time: "08:15-08:30"
+    days: [Wednesday, Friday, Saturday, Sunday]
     title:
       kn: "ಬ್ಯಾಕ್ ಟು ಬ್ಯಾಕ್ ಚಿತ್ರಗೀತೆಗಳು"
       en: "Back to Back Film Songs"
-  - time: "09:02"
+    cleanup_kn_prefixes: ["ಬ್ಯಾಕ್ ಟು ಬ್ಯಾಕ್ ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು"]
+  - time: "08:45-09:00"
+    days: [Thursday]
+    title:
+      kn: "ವನಸ್ಪಂದನ"
+      en: "Vanaspandana"
+  - time: "09:02-10:00"
     title:
       kn: "ಇಂದಿನ ವಿಶೇಷ"
       en: "Indina Vishesha"
-  - time: ["10:02", "17:02"]
+  - time: ["10:02-11:00", "17:02-18:00"]  # 17:02-18:00 encloses Fri-Sun 17:15 Spice and Fri 17:25 Kreeda Loka
     title:
       kn: "ಹೊನ್ನ ತೇರು"
       en: "Honna Theru"
-  - time: "11:02"
+  - time: "11:02-11:30"
     title:
       kn: "ಭಾವನವನವೀನ"
       en: "Bhavanavanaveena"
-  - time: "11:30"
+  - time: "11:30-12:00"
     title:
       kn: "ಕಲಾ ಭಾರತಿ"
       en: "Kala Bharati"
-  - time: "12:00"
-    days: [Saturday, Sunday]
-    title:
-      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
-      en: "Pradesha Samachara"
-  - time: "12:05"
+  - time: "12:05-13:00"
     title:
       kn: "ಕರೆಗೊಂದು ಹಾಡು"
       en: "Karegondu Haadu"
-  - time: "14:02"
+  - time: "13:02-14:00"
+    title:
+      kn: "ಮಧ್ಯಾಹ್ನದ ವಿಶೇಷ"
+      en: "Afternoon Special"
+    cleanup_kn_prefixes: ["ವಿಚಾರ ತರಂಗ", "ಗೇಮ್ ಶೋ", "ಪದ ಬಂಧ", "ನಮ್ಮ ನಾಡು", "ಸಂದೇಶ ನಮಗೆ ಸಂಗೀತ ನಿಮಗೆ"]
+  - time: "14:02-14:15"
     title:
       kn: "ಚಿತ್ರಗೀತೆಗಳು"
       en: "Film Songs"
-  - time: "14:30"
-    days: [Monday, Saturday, Sunday]
+  - time: "14:15-14:30"
     title:
-      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
-      en: "Pradesha Samachara"
-  - time: "14:40"
+      kn: "ದೋಪಹರ್ ಸಮಾಚಾರ"
+      en: "Dopahar Samachar"
+    cleanup_kn_prefixes: ["ದೋಪಾಹರ್ ಸಮಾಚಾರ", "ದೋಪಹರ ಸಮಾಚಾರ"]
+  - time: "14:40-15:00"
     title:
       kn: "ಚಿತ್ರತಾನ"
       en: "Chitratana"
-  - time: "15:00"
+  - time: "15:00-16:00"
     title:
       kn: "ಸಖಿ ಸಹೇಲಿ"
       en: "Sakhi Saheli"
-  - time: "16:00"
+  - time: "16:00-17:00"
     title:
       kn: "ಇಂದ್ರಧನುಷ್"
       en: "Indradhanush"
-  - time: "18:02"
+  - time: "17:15-17:25"
+    days: [Friday, Saturday, Sunday]
+    title:
+      kn: "ಸ್ಪೈಸ್"
+      en: "Spice"
+  - time: "17:25-18:00"
+    days: [Friday]
+    title:
+      kn: "ಕ್ರೀಡಾ ಲೋಕ"
+      en: "Kreeda Loka"
+    cleanup_kn_prefixes: ["ಕ್ರೀಡಾಲೋಕ"]
+  - time: "18:02-20:00"  # Umbrella evening block; encloses 19:35-19:45 Kannada News
     title:
       kn: "ಹ್ಯಾಪಿ ಜರ್ನಿ ಹಾಡಿನ ಸವಾರಿ"
       en: "Happy Journey Haadina Savari"
-  - time: "21:00"
+  - time: "20:02-20:45"
+    title:
+      kn: "ರಾತ್ರಿ ವಿಶೇಷ"
+      en: "Night Special"
+    cleanup_kn_prefixes: ["ನಿಮ್ಮ ಜಿಲ್ಲೆಯ ನಿಮ್ಮ ಆಯ್ಕೆ", "ಮಧುರ ಆಲಾಪ", "ನಮ್ಮ ಆಯ್ಕೆ ಆರ್ಜೆಗಳ ಆಯ್ಕೆ", "ಯುವಧ್ವನಿ", "ನ್ಯಾಯವಾಣಿ"]
+  - time: "20:45-21:00"
+    title:
+      kn: "ಸಮಾಚಾರ ಸಂಧ್ಯಾ"
+      en: "Samachar Sandhya"
+    cleanup_kn_prefixes: ["ಸಮಾಚಾರ್ ಸಂಧ್ಯಾ", "ಸಮಾಚಾರ ಸಂಧ್ಯ"]
+  - time: "21:00-22:00"
     title:
       kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
       en: "Mumbai Vividh Bharati Hindi Programs"
-  - time: "22:02"
-    days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+  - time: "22:02-23:00"
     title:
       kn: "ಪ್ರೇಮನಿನಾದ"
       en: "Premaninada"

@@ -62,3 +62,26 @@ def test_normalize_schedule_payload_updates_slots() -> None:
     slot = normalized["days"][0]["slots"][0]
     assert slot["kn"] == "ಚಿತ್ರಗೀತೆಗಳು"
     assert slot["en"] == "Film Songs"
+
+
+def test_normalize_schedule_payload_splits_inline_heading_and_subheading() -> None:
+    payload = {
+        "station_id": "AIR_Dharwad",
+        "days": {
+            "2026-12-28": {
+                "slots": [
+                    {
+                        "time": "12:05",
+                        "program": {
+                            "kn": "ವನಿತಾ ವಿಹಾರ\nಲೇಖಕಿ ವಿದ್ಯಾಶಿರಹಟ್ಟಿ ಪ್ರಸಾರವಾಗಲಿದೆ.",
+                            "en": "Vanita Vihara\nVidya Shirahatti will be broadcast.",
+                        },
+                    }
+                ]
+            }
+        },
+    }
+    normalized = normalize_schedule_payload(payload)
+    slot = normalized["days"]["2026-12-28"]["slots"][0]
+    assert slot["heading"] == {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"}
+    assert slot["subheading"] == {"kn": "ಲೇಖಕಿ ವಿದ್ಯಾಶಿರಹಟ್ಟಿ", "en": "Vidya Shirahatti"}

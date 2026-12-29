@@ -1,0 +1,124 @@
+# Transcript Combine & Normalization Rules
+# Read live by colab/daily_merged_pipeline.py (bundled into Colab metadata by app/modules/pipeline/colab/batcher.py).
+#
+# Keeps Whisper ASR time/marker variants and bulletin boundary cues out of Python source
+# so new ASR spelling variants can be added without modifying pipeline code.
+
+# Extra Kannada hour-word ASR variants -> 12h hour integer (1..12)
+extra_hour_tokens:
+  ನಲ್ಕು: 4
+  ನಲ್ಕ: 4
+  ನಲ್ಕಕ್ಕೆ: 4
+  ನಾಲಕು: 4
+  ಎಂಟಿ: 8
+  ಎಂಟೆ: 8
+  ಹನೊಂದು: 11
+  ಹನೊಂದ: 11
+  ಹನೊಂದಕ್ಕೆ: 11
+
+# Extra Kannada minute-word ASR variants -> minute integer (0..59)
+extra_minute_tokens:
+  ಎದು: 5
+  ಎದುರು: 5
+  ಹದನೈದು: 15
+  ಹದನೈದಕ್ಕೆ: 15
+  ಹೆದಲೈದು: 15
+  ಹೆದಲೈದಕ್ಕೆ: 15
+  ಇಪ್ಪತ್ತ್: 20
+  ಮುಹತ್ತು: 30
+  ಮುಹತ್ತಕ್ಕೆ: 30
+  ಮುವ್ವತ್ತು: 30
+  ಮುವ್ವತ್ತಕ್ಕೆ: 30
+  ಮುವ್ವತ್ತೈದು: 35
+  ಮುವ್ವತ್ತೈದಕ್ಕೆ: 35
+  ಮುವತ್ತೈದಕ್ಕೆ: 35
+  ನಲುತ್ತು: 40
+  ನಲುತ್ತಕ್ಕೆ: 40
+  ನಲತ್ತೈದು: 45
+  ನಲತ್ತೈದಕ್ಕೆ: 45
+  ನಲ್ಬತ್ತೈದು: 45
+  ನಲ್ಬತ್ತೈದಕ್ಕೆ: 45
+  ನೆಲಕ್ಕೆತ್ತು: 45
+  ನೆಲಕ್ಕೈದು: 45
+
+# Extra compound/no-space time phrases -> [hour_12, minute]
+extra_special_time_phrases:
+  ಎಂಟುಮುವತ್ತೈದಕ್ಕೆ: [8, 35]
+  ಎಂಟುಮೂವತ್ತೈದಕ್ಕೆ: [8, 35]
+  ಹನ್ನೆರಡೈದಕ್ಕೆ: [12, 5]
+  ಹನ್ನೆರಡೈದು: [12, 5]
+  ಹನ್ನೆರಡುಐದಕ್ಕೆ: [12, 5]
+  ಆರ ಇವತ್ತಕ್ಕೆ: [6, 50]
+  ಆರು ಗಂಟೆ ಎತ್ತು ನಿಮಿಷ: [6, 50]
+  ಅರಗುಂಟೆ ಮೂವತ್ತು: [6, 30]
+  ಏಳುನಲ್ವತ್ತೈದು: [7, 45]
+  ಏಳುನಲವತ್ತೈದು: [7, 45]
+  ಎರಡುನಲ್ವತ್ತು: [2, 40]
+  ಎರಡುನಲವತ್ತು: [2, 40]
+  ಎಂಟುಹದಿನೈದಕ್ಕೆ: [8, 15]
+  ಏಳುಮುವತ್ತಕ್ಕೆ: [7, 30]
+  ಏಳುಮೂವತ್ತಕ್ಕೆ: [7, 30]
+
+# Extra hour-marker suffixes (e.g. 'ಗಂಟೆಯ', 'ಗಂಟೆಯು')
+extra_hour_markers:
+  - ಗಂಟೆಯು
+  - ಗಂಟೆಯ
+
+# Extra minute-marker ASR variants (consumed right after minute words)
+extra_minute_markers:
+  - ನೀಮಿಷಕ್ಕೆ
+  - ನೀಮಿಷ
+  - ನೀಮುಷ್ಯಕ್ಕೆ
+  - ರುಮಿಷಕ್ಕೆ
+  - ರು ಮುಷಕ್ಕೆ
+  - ನೂಮಿಷಕ್ಕೆ
+  - ಇನ್ಮಿಷಕ್ಕೆ
+  - ತ್ರಿಮಿಷಕ್ಕೆ
+  - ಮುಷಕಿಗೆ
+  - ಮುಷಕ್ಕೆ
+  - ಮಷೆಕ್ಕೆ
+  - ನಿಮಿಷಕ್ಕಿ
+  - ನಿಮಿಷ ಕೆ
+  - ಎದುರು ಮುಷಕ್ಕೆ
+  - ಎರಡು ಮುಷಕಿಗೆ
+
+# Closing cues that end a schedule bulletin (truncate remainder of line & stop continuations)
+extra_closing_cues:
+  - ಇದುವರೆಗೆ ಇಂದು ನಮ್ಮ
+  - ಇವಿಷ್ಟು ಇಂದು ನಮ್ಮ
+  - ಇವಿಷ್ಟು ನಮ್ಮ
+  - ಇವು ಇಂದು ನಮ್ಮ
+  - ಇವು ಇವು ನಮ್ಮ
+  - ಮುಂದಿನ ಕಾರ್ಯಕ್ರಮ ಇದೇಗ
+  - ಕಾರ್ಯಕ್ರಮಗಳನ್ನ ಪರಿಚಯಿಸಿಕೊಂಡಿರಿ
+  - ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ ಮಾಡಿಕೊಂಡಿರಿ
+  - ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಜೆ
+
+# Post-bulletin news / next-show stop cues (English, Sanskrit, Hindi news bulletins)
+extra_post_bulletin_stop_cues:
+  - ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ವಾರ್ತೆಗಳು
+  - ಇಂಗ್ಲಿಷ್ ನಲ್ಲಿ ವಾರ್ತೆಗಳು
+  - ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ವಾರ್ತಾ
+  - ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ
+  - ಸಂಪ್ರತಿ ವಾರ್ತಾ
+  - ಪ್ರವಾಚಕ
+  - ಹಿಂದಿಯಲ್ಲಿ ವಾರ್ತೆಗಳು
+  - ಲೋಕಸಭಾ ಸ್ಯಾಟ್
+  - ಪ್ರೈಮಿನಿಸ್ಟರ್ ನರೇಂದ್ರ ಮೋದಿ
+  - ಇದು ಆಕಾಶ್ವಾನಿ ನೀರ್
+  - ಇದು ಆಕಾಶವಾಣಿ ನೀರ
+
+# Extra station-ID clock announcement cues (discard as non-program framing)
+extra_clock_before_cues:
+  - ಸಮಿಯ
+  - ಸಮೆ ಸರಿಯಾಗಿ
+  - ವೇಳೆ
+
+extra_clock_after_cues:
+  - ಸೆಕೆಂಡುಗಳು
+  - ಸೆಕೆಂಡ್ರಿಗಳು
+  - ನಿಮಿಷವಾಗ್ಲದೆ
+  - ನೆಮಷಿವಾಗಲಿದೆ
+  - ವಾಗತಲಿದೆ
+  - ನೀಮಿಷಗಳಾಗುತ್ತಿಲ್ಲದೆ
+  - ಗಂಟೆಯಾಗುತ್ತಲೆದೆ
