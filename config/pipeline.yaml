@@ -25,6 +25,8 @@ bulletin_windows:
   AIR_Mysuru:
     - window: "06:00-06:05"
       includes_next_day: false
+    - window: "12:30-12:35"
+      includes_next_day: false
     - window: "18:00-18:05"
       includes_next_day: true
     - window: "23:00-23:05"
