@@ -30,7 +30,7 @@ interface TagsState {
   exclusions: TagExclusion[];
   loading: boolean;
   statusText: string;
-  loadTags: (preferredTag?: string) => Promise<void>;
+  loadTags: (preferredTags?: string[]) => Promise<void>;
   selectTag: (tag: string) => Promise<void>;
   loadAdminData: () => Promise<void>;
   addTagsToSlot: (payload: { station_id: string; schedule_date: string; slot_time: string; tags: string[] }) => Promise<void>;
@@ -49,13 +49,15 @@ export const useTagsStore = create<TagsState>((set, get) => ({
   loading: false,
   statusText: "",
 
-  loadTags: async (preferredTag = "") => {
+  loadTags: async (preferredTags = []) => {
     set({ loading: true });
     try {
       const resp = await tagsApi.listTags();
       const tags = Array.isArray(resp) ? resp : resp?.tags || [];
       set({ tags, loading: false });
-      const preferred = tags.find((item) => item.tag.trim().toLowerCase() === preferredTag.trim().toLowerCase());
+      const preferred = preferredTags
+        .map((name) => tags.find((item) => item.tag.trim().toLowerCase() === name.trim().toLowerCase()))
+        .find((item) => item !== undefined);
       const active = preferred?.tag || get().activeTag || tags[0]?.tag || "";
       if (active) {
         await get().selectTag(active);

@@ -57,7 +57,7 @@ function mockFetchForApp() {
           { id: "news", label: "News & Bulletins", label_kn: "ಸುದ್ದಿ", accent: "#3b82f6", keywords: ["samachara", "news"] },
           { id: "music", label: "Music & Film Songs", label_kn: "ಸಂಗೀತ", accent: "#ec4899", keywords: ["music", "songs"] },
         ],
-        tag_translations: {},
+        tag_translations: { "ವನಿತಾ ವಿಹಾರ": { kn: "ವನಿತಾ ವಿಹಾರ", en: "Vanitha Vihara" } },
         ui_strings: {
           kn: {
             favorites: "ಮೆಚ್ಚಿನವು",
@@ -146,6 +146,7 @@ function mockFetchForApp() {
     if (url.startsWith("/api/tags")) {
       return jsonResp({
         tags: [
+          { tag: "ವನಿತಾ ವಿಹಾರ", count: 255 },
           { tag: "Health", count: 3 },
           { tag: "Pradesha Samachara", count: 2 },
           { tag: "Music", count: 5 },
@@ -351,8 +352,17 @@ describe("App shell", () => {
     mockFetchForApp();
     render(<App />);
     await screen.findByText("Devotional Songs");
+    act(() => {
+      useSchedulesStore.setState((state) => ({
+        carouselTopics: [
+          ...state.carouselTopics,
+          { id: "health", label: "Health, Women & Family", label_kn: "ಆರೋಗ್ಯ, ಮಹಿಳಾ ಮತ್ತು ಕುಟುಂಬ", accent: "#14b8a6", keywords: ["health", "women", "family", "ವನಿತಾ ವಿಹಾರ"] },
+        ],
+      }));
+    });
     fireEvent.click(screen.getByRole("button", { name: /Tags/i }));
     expect(await screen.findByRole("button", { name: /Health/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Vanitha Vihara/ })).toBeInTheDocument();
     expect(await screen.findAllByText("Regional News")).toHaveLength(1);
     expect(screen.getByText("Morning regional bulletin")).toBeInTheDocument();
     expect(screen.getByText("Regional News")).toBeInTheDocument();

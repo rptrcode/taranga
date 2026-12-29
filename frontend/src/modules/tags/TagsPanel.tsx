@@ -76,7 +76,9 @@ export const TagsPanel: React.FC = () => {
   const [ruleTime, setRuleTime] = useState("");
 
   useEffect(() => {
-    void loadTags("Health");
+    // Open the same Women & Family program collection shown in the reference view.
+    // Fall back to the broader Health tag when this station has no Vanitha Vihara tag.
+    void loadTags(["ವನಿತಾ ವಿಹಾರ", "Health"]);
     if (isAdmin) void loadAdminData();
   }, [loadTags, loadAdminData, isAdmin]);
 
