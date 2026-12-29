@@ -30,7 +30,11 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({ activeTab, onSelectT
 
   return (
     <div id="library-panel" className="library-shell">
-      <div className="library-tabs" role="tablist" aria-label="Library sections">
+      <div
+        className="library-tabs"
+        role="tablist"
+        aria-label={translateUi(uiStrings, "favorites", lang, "Favorites")}
+      >
         {tabs.map((tab) => (
           <button
             key={tab.id}

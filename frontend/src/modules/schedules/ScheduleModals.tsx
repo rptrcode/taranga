@@ -176,38 +176,123 @@ interface TranscriptsDialogProps {
   onClose: () => void;
 }
 
+interface TranscriptBulletinItem {
+  station_id: string;
+  date?: string | null;
+  name: string;
+  variants: Record<string, string>;
+}
+
+const VARIANT_LABELS: Record<string, string> = {
+  clean_kn: "Clean Kannada",
+  en: "English",
+  raw_kn: "Raw Kannada",
+  rom: "Romanized",
+};
+
+const VARIANT_ORDER = ["clean_kn", "en", "raw_kn", "rom"];
+
+function pickDefaultVariant(variants: Record<string, string>): string {
+  for (const key of VARIANT_ORDER) {
+    if (variants[key]) return key;
+  }
+  return Object.keys(variants)[0] || "";
+}
+
 export const TranscriptsDialog: React.FC<TranscriptsDialogProps> = ({ open, onClose }) => {
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
-  const [sources, setSources] = useState<string[]>([]);
-  const [selectedSource, setSelectedSource] = useState("");
+  const [bulletins, setBulletins] = useState<TranscriptBulletinItem[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedVariant, setSelectedVariant] = useState("");
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
 
   useEffect(() => {
     if (!open || !activeStationId) return;
+    let cancelled = false;
     setStatus("Loading transcripts…");
+    setBulletins([]);
+    setSelectedIndex(0);
+    setSelectedVariant("");
+    setText("");
     schedulesApi
       .listTranscripts(activeStationId)
       .then((resp) => {
-        const list = Array.isArray(resp.transcripts)
-          ? (resp.transcripts as Array<{ source?: string } | string>).map((t) =>
-              typeof t === "string" ? t : String(t.source || ""),
-            )
-          : [];
-        setSources(list.filter(Boolean));
-        if (list[0]) setSelectedSource(list[0]);
-        setStatus(list.length ? "" : "No transcripts available.");
+        if (cancelled) return;
+        const rawList = Array.isArray(resp.transcripts) ? resp.transcripts : [];
+        const parsed: TranscriptBulletinItem[] = rawList
+          .map((item) => {
+            if (typeof item === "string") {
+              return { station_id: activeStationId, name: item, variants: { clean_kn: item } };
+            }
+            const obj = item as Partial<TranscriptBulletinItem> & { source?: string };
+            const variants =
+              obj.variants && typeof obj.variants === "object"
+                ? Object.fromEntries(
+                    Object.entries(obj.variants).filter(([, val]) => typeof val === "string" && val.trim()),
+                  )
+                : obj.source
+                  ? { clean_kn: String(obj.source) }
+                  : {};
+            return {
+              station_id: String(obj.station_id || activeStationId),
+              date: obj.date ?? null,
+              name: String(obj.name || Object.values(variants)[0] || ""),
+              variants,
+            };
+          })
+          .filter((b) => Object.keys(b.variants).length > 0);
+
+        setBulletins(parsed);
+        if (parsed.length > 0) {
+          setSelectedIndex(0);
+          setSelectedVariant(pickDefaultVariant(parsed[0].variants));
+          setStatus("");
+        } else {
+          setStatus("No transcripts available.");
+        }
       })
-      .catch(() => setStatus("Failed to load transcripts."));
+      .catch((err) => {
+        if (cancelled) return;
+        setStatus(err instanceof Error && err.message ? err.message : "Failed to load transcripts.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, activeStationId]);
 
+  const activeBulletin = bulletins[selectedIndex];
+  const availableVariants = activeBulletin
+    ? [
+        ...VARIANT_ORDER.filter((k) => Boolean(activeBulletin.variants[k])),
+        ...Object.keys(activeBulletin.variants).filter((k) => !VARIANT_ORDER.includes(k)),
+      ]
+    : [];
+  const activeFilename =
+    activeBulletin && selectedVariant
+      ? activeBulletin.variants[selectedVariant] || activeBulletin.variants[pickDefaultVariant(activeBulletin.variants)]
+      : "";
+
   useEffect(() => {
-    if (!open || !activeStationId || !selectedSource) return;
+    if (!open || !activeStationId || !activeFilename) return;
+    let cancelled = false;
+    setStatus("Loading transcript…");
     schedulesApi
-      .getTranscript(activeStationId, selectedSource)
-      .then((resp) => setText(String(resp.text || resp.content || JSON.stringify(resp, null, 2))))
-      .catch(() => setText("Failed to fetch transcript."));
-  }, [open, activeStationId, selectedSource]);
+      .getTranscript(activeStationId, activeFilename)
+      .then((resp) => {
+        if (cancelled) return;
+        setText(String(resp.text || resp.content || ""));
+        setStatus("");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setText("");
+        setStatus(err instanceof Error && err.message ? err.message : "Failed to fetch transcript.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeStationId, activeFilename]);
 
   return (
     <AppDialog id="transcripts-dialog" className="app-dialog-wide" open={open} onClose={onClose}>
@@ -220,15 +305,38 @@ export const TranscriptsDialog: React.FC<TranscriptsDialogProps> = ({ open, onCl
       <div className="transcript-controls">
         <select
           className="control"
-          value={selectedSource}
-          onChange={(e) => setSelectedSource(e.target.value)}
+          aria-label="Select bulletin"
+          value={String(selectedIndex)}
+          disabled={bulletins.length === 0}
+          onChange={(e) => {
+            const idx = Number(e.target.value);
+            setSelectedIndex(idx);
+            const next = bulletins[idx];
+            if (next && !next.variants[selectedVariant]) {
+              setSelectedVariant(pickDefaultVariant(next.variants));
+            }
+          }}
         >
-          {sources.map((s) => (
-            <option key={s} value={s}>
-              {s}
+          {bulletins.map((b, idx) => (
+            <option key={`${b.station_id}-${b.name}-${idx}`} value={String(idx)}>
+              {b.date ? `${b.date} · ${b.name}` : b.name}
             </option>
           ))}
         </select>
+        {availableVariants.length > 0 && (
+          <select
+            className="control"
+            aria-label="Select transcript variant"
+            value={selectedVariant}
+            onChange={(e) => setSelectedVariant(e.target.value)}
+          >
+            {availableVariants.map((v) => (
+              <option key={v} value={v}>
+                {VARIANT_LABELS[v] || v}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       {status && <p role="status">{status}</p>}
       <pre className="transcript-text-container">{text}</pre>

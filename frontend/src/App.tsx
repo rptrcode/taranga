@@ -21,7 +21,12 @@ import {
   TranscriptsDialog,
 } from "./modules/schedules/ScheduleModals";
 import { SchedulesPanel } from "./modules/schedules/SchedulesPanel";
-import { extractArchiveFiles, useSchedulesStore } from "./modules/schedules/schedulesStore";
+import {
+  extractArchiveFiles,
+  normalizeSlotTime,
+  resolveSlotTitles,
+  useSchedulesStore,
+} from "./modules/schedules/schedulesStore";
 import { SearchPanel } from "./modules/search/SearchPanel";
 import { AdminSettingsPanel } from "./modules/settings/AdminSettingsPanel";
 import { AppearanceDrawer } from "./modules/settings/AppearanceDrawer";
@@ -66,6 +71,7 @@ export const App: React.FC = () => {
 
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
   const activeDate = useSchedulesStore((s) => s.activeDate);
+  const focusedSlotTime = useSchedulesStore((s) => s.focusedSlotTime);
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
   const initStationsAndCatalog = useSchedulesStore((s) => s.initStationsAndCatalog);
   const selectStation = useSchedulesStore((s) => s.selectStation);
@@ -75,6 +81,12 @@ export const App: React.FC = () => {
   const playerMode = usePlayerStore((s) => s.mode);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
+  const autoplayBlocked = usePlayerStore((s) => s.autoplayBlocked);
+  const playerStationId = usePlayerStore((s) => s.stationId);
+  const playerDate = usePlayerStore((s) => s.date);
+  const playerTime = usePlayerStore((s) => s.time);
+  const playerTitleKn = usePlayerStore((s) => s.titleKn);
+  const playerTitleEn = usePlayerStore((s) => s.titleEn);
   const historyCount = usePlayerStore((s) => s.history.length);
   const playLive = usePlayerStore((s) => s.playLive);
   const playArchive = usePlayerStore((s) => s.playArchive);
@@ -108,16 +120,53 @@ export const App: React.FC = () => {
       await initStationsAndCatalog(String(loaded.default_station || ""), {
         station: deep.station,
         date: deep.date,
+        time: deep.time,
       });
+      if (deep.time) {
+        const sState = useSchedulesStore.getState();
+        const targetTime = normalizeSlotTime(deep.time);
+        const matchedSlot = sState.getCurrentSlots().find((sl) => normalizeSlotTime(sl.time) === targetTime);
+        if (matchedSlot) {
+          const recordings = extractArchiveFiles(matchedSlot);
+          if (recordings.length > 0) {
+            const activeLang = useSettingsStore.getState().lang;
+            const { titleKn, titleEn } = resolveSlotTitles(matchedSlot, activeLang);
+            const result = await playArchive(
+              {
+                stationId: sState.activeStationId,
+                stationLabel: sState.getStationLabel(sState.activeStationId, activeLang),
+                date: sState.activeDate,
+                time: String(matchedSlot.time || targetTime),
+                titleKn,
+                titleEn,
+                recordings,
+              },
+              loaded,
+            );
+            if (result === "blocked") {
+              showToast("Autoplay paused by browser — tap Play to start");
+            }
+          } else {
+            showToast(`No recording available for ${targetTime}`);
+          }
+        }
+      }
       void loadReminders();
     })();
-  }, [initSession, loadSettings, initStationsAndCatalog, loadReminders]);
+  }, [initSession, loadSettings, initStationsAndCatalog, loadReminders, playArchive, showToast]);
 
   useEffect(() => {
     if (activeStationId) {
-      syncBrowserDeepLink({ stationId: activeStationId, date: activeDate });
+      const syncedTime =
+        playerMode === "archive" &&
+        playerStationId === activeStationId &&
+        playerDate === activeDate &&
+        playerTime
+          ? playerTime
+          : focusedSlotTime;
+      syncBrowserDeepLink({ stationId: activeStationId, date: activeDate, time: syncedTime });
     }
-  }, [activeStationId, activeDate]);
+  }, [activeStationId, activeDate, focusedSlotTime, playerMode, playerStationId, playerDate, playerTime]);
 
   useEffect(() => {
     if (activeStationId) {
@@ -400,11 +449,11 @@ export const App: React.FC = () => {
   };
 
   const navItems: Array<{ mode: CanvasMode; label: string; badge?: number }> = [
-    { mode: "on-now", label: translateUi(uiStrings, "on_now", lang, "On Now") },
-    { mode: "search", label: translateUi(uiStrings, "search_btn", lang, "Search") },
     { mode: "regulars", label: translateUi(uiStrings, "regulars", lang, "Regulars"), badge: regularsCount || undefined },
     { mode: "tags", label: translateUi(uiStrings, "tags", lang, "Tags"), badge: tagsCount || undefined },
-    { mode: "library", label: translateUi(uiStrings, "library", lang, "Library"), badge: libraryCount || undefined },
+    { mode: "library", label: translateUi(uiStrings, "favorites", lang, "Favorites"), badge: libraryCount || undefined },
+    { mode: "on-now", label: translateUi(uiStrings, "on_now", lang, "On Now") },
+    { mode: "search", label: translateUi(uiStrings, "search_btn", lang, "Search") },
   ];
 
   return (
@@ -512,21 +561,11 @@ export const App: React.FC = () => {
             )}
 
             <button
-              id="lang-toggle"
-              type="button"
-              className="btn btn-sm header-lang-btn"
-              title="Switch language"
-              onClick={() => void toggleLanguage(isAdmin)}
-            >
-              {lang === "kn" ? "EN" : "ಕನ್ನಡ"}
-            </button>
-
-            <button
               id="menu-toggle-btn"
               type="button"
               className="btn btn-sm btn-icon"
-              aria-label="Appearance and menu"
-              title="Appearance & Menu"
+              aria-label={translateUi(uiStrings, "quick_controls", lang, "Quick Controls")}
+              title={translateUi(uiStrings, "quick_controls", lang, "Quick Controls")}
               onClick={() => setAppearanceOpen(true)}
             >
               ☰
@@ -577,6 +616,20 @@ export const App: React.FC = () => {
       {isOffline && (
         <div id="offline-banner" className="offline-banner" role="status">
           {translateUi(uiStrings, "offline_notice", lang, "You are offline — reconnect to stream or refresh schedules.")}
+        </div>
+      )}
+
+      {autoplayBlocked && playerMode === "archive" && !isPlaying && (
+        <div className="global-ops-banner is-info" role="status">
+          <span>
+            ▶ Ready to play {playerTime}{" "}
+            {(lang === "kn" ? playerTitleKn || playerTitleEn : playerTitleEn || playerTitleKn) || ""}
+          </span>
+          <div className="global-ops-actions">
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void togglePlayPause()}>
+              Play now
+            </button>
+          </div>
         </div>
       )}
 
@@ -695,6 +748,11 @@ export const App: React.FC = () => {
         onNavigate={(mode) => setCanvasMode(mode)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenTranscripts={() => setTranscriptsOpen(true)}
+        language={lang}
+        uiStrings={uiStrings}
+        languageLabel={translateUi(uiStrings, "language_label", lang, "Language")}
+        quickControlsLabel={translateUi(uiStrings, "quick_controls", lang, "Quick Controls")}
+        onToggleLanguage={() => void toggleLanguage(isAdmin)}
       />
       <CityPickerDialog
         open={cityPickerOpen}

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { apiClient } from "../../core/apiClient";
 import { getTodayIstIso } from "../../core/dateFormat";
-import { pickStrictStationLabel } from "../../core/langFilter";
+import { pickStrictLocalizedText, pickStrictStationLabel } from "../../core/langFilter";
 import type {
   ArchiveFileRef,
   CarouselTopic,
@@ -67,10 +67,41 @@ export function extractAvailableDates(data: StationScheduleData | undefined, rec
   return allDates.filter((d) => extractSlotsForDate(data, d).some((s) => extractArchiveFiles(s).length > 0));
 }
 
+export function normalizeSlotTime(raw?: string): string {
+  const value = String(raw || "").trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return value;
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+export function resolveSlotTitles(slot: ScheduleSlot, lang: UiLang) {
+  const splitInline = (raw: string): [string, string] => {
+    const idx = raw.indexOf("\n");
+    if (idx === -1) return [raw.trim(), ""];
+    return [raw.slice(0, idx).trim(), raw.slice(idx + 1).trim()];
+  };
+  const rawKn =
+    pickStrictLocalizedText(slot.heading || slot.program, "kn") ||
+    pickStrictLocalizedText(slot.program_kn, "kn") ||
+    "";
+  const rawEn =
+    pickStrictLocalizedText(slot.heading || slot.program, "en") ||
+    pickStrictLocalizedText(slot.program_en || slot.program_rom, "en") ||
+    "";
+  const [titleKn, inlineSubKn] = splitInline(rawKn);
+  const [titleEn, inlineSubEn] = splitInline(rawEn);
+  const displayTitle = lang === "kn" ? titleKn || titleEn : titleEn || titleKn;
+  const explicitSub = pickStrictLocalizedText(slot.subheading, lang);
+  const fallbackSub = lang === "kn" ? inlineSubKn || inlineSubEn : inlineSubEn || inlineSubKn;
+  const subheading = explicitSub || (fallbackSub && fallbackSub !== displayTitle ? fallbackSub : "");
+  return { titleKn, titleEn, displayTitle: displayTitle || slot.time, subheading };
+}
+
 interface SchedulesState {
   stations: StationMeta[];
   activeStationId: string;
   activeDate: string;
+  focusedSlotTime: string;
   liveMode: boolean;
   scheduleCache: Record<string, StationScheduleData>;
   carouselTopics: CarouselTopic[];
@@ -79,9 +110,13 @@ interface SchedulesState {
   loading: boolean;
   error: string;
 
-  initStationsAndCatalog: (preferredStation?: string, deepLink?: { station?: string; date?: string }) => Promise<void>;
-  selectStation: (stationId: string, preferredDate?: string) => Promise<void>;
+  initStationsAndCatalog: (
+    preferredStation?: string,
+    deepLink?: { station?: string; date?: string; time?: string },
+  ) => Promise<void>;
+  selectStation: (stationId: string, preferredDate?: string, preferredTime?: string) => Promise<void>;
   selectDate: (dateIso: string) => void;
+  setFocusedSlotTime: (time: string) => void;
   setLiveMode: (enabled: boolean) => void;
   getStationById: (stationId: string) => StationMeta | undefined;
   getStationLabel: (stationId: string, lang: UiLang) => string;
@@ -93,6 +128,7 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
   stations: [],
   activeStationId: "",
   activeDate: "",
+  focusedSlotTime: "",
   liveMode: false,
   scheduleCache: {},
   carouselTopics: [],
@@ -123,7 +159,7 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
         "";
 
       if (targetStation) {
-        await get().selectStation(targetStation, deepLink?.date);
+        await get().selectStation(targetStation, deepLink?.date, deepLink?.time);
       } else {
         set({ loading: false });
       }
@@ -132,9 +168,10 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
     }
   },
 
-  selectStation: async (stationId, preferredDate) => {
+  selectStation: async (stationId, preferredDate, preferredTime) => {
     if (!stationId) return;
-    set({ activeStationId: stationId, loading: true, error: "" });
+    const normalizedFocus = normalizeSlotTime(preferredTime);
+    set({ activeStationId: stationId, focusedSlotTime: normalizedFocus, loading: true, error: "" });
     try {
       let data = get().scheduleCache[stationId];
       if (!data) {
@@ -156,13 +193,15 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
       } else {
         chosenDate = recordedDates[0] || allDates[0] || "";
       }
-      set({ activeDate: chosenDate, loading: false });
+      set({ activeDate: chosenDate, focusedSlotTime: normalizedFocus, loading: false });
     } catch (err) {
       set({ loading: false, error: err instanceof Error ? err.message : "Failed to load schedule" });
     }
   },
 
-  selectDate: (dateIso) => set({ activeDate: dateIso, liveMode: false }),
+  selectDate: (dateIso) => set({ activeDate: dateIso, focusedSlotTime: "", liveMode: false }),
+
+  setFocusedSlotTime: (time) => set({ focusedSlotTime: normalizeSlotTime(time) }),
 
   setLiveMode: (enabled) => {
     const state = get();

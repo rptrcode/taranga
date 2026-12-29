@@ -15,8 +15,10 @@ const STAGE_LABELS: Record<string, string> = {
   extract: "Extract",
 };
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const INPLACE_PROGRESS_RE = /^((?:pull|pull_transcripts|prep|extract|maintenance\s+(?:cleanup|combine|tagging))\s+\[[^\]]+\]\s+[^:]+):/i;
-const COLAB_INPLACE_PATTERNS: Array<{ re: RegExp; key: (m: RegExpExecArray) => string }> = [
+const INPLACE_PROGRESS_RE = /^((?:pull|pull_transcripts|extract)\s+\[[^\]]+\]\s+[^:]+):/i;
+const SUBSTAGE_INPLACE_PATTERNS: Array<{ re: RegExp; key: (m: RegExpExecArray) => string }> = [
+  { re: /^(maintenance\s+(?:cleanup|combine|tagging))\s+\[[^\]]+\]\s+[^:]+:/i, key: (m) => m[1].toLowerCase() },
+  { re: /^(prep)\s+\[\d+\/\d+\]\s+/i, key: () => "prep" },
   { re: /^\[[^\]]+\]\s+\[colab hb\]\s+([^|]+)\|/i, key: (m) => `colab-hb:${m[1].trim().toLowerCase()}` },
   { re: /\[HEARTBT\s*\]\s+([^\s|]+)/i, key: (m) => `colab-heartbt:${m[1].trim().toLowerCase()}` },
   { re: /^\[colab\]\s+(Batch \d+\/\d+):\s+uploading WAV/i, key: (m) => `colab-upload:${m[1].toLowerCase()}` },
@@ -39,7 +41,7 @@ function compactLogLines(raw: string): string {
     if (match) {
       key = match[1].toLowerCase();
     } else {
-      for (const pat of COLAB_INPLACE_PATTERNS) {
+      for (const pat of SUBSTAGE_INPLACE_PATTERNS) {
         const cm = pat.re.exec(trimmed);
         if (cm) {
           key = pat.key(cm);

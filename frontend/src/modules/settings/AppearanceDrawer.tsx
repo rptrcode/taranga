@@ -3,6 +3,7 @@ import { AppDialog } from "../../core/AppDialog";
 import type { CanvasMode } from "../../core/types";
 import { useAuthStore } from "../auth/authStore";
 import { FONT_SIZE_LABELS, normalizeThemeStyle, THEME_STYLES, useSettingsStore } from "./settingsStore";
+import { translateUi } from "../../core/uiHelpers";
 
 interface AppearanceDrawerProps {
   open: boolean;
@@ -10,6 +11,11 @@ interface AppearanceDrawerProps {
   onNavigate: (mode: CanvasMode) => void;
   onOpenShortcuts: () => void;
   onOpenTranscripts: () => void;
+  language: "kn" | "en";
+  uiStrings: Record<string, Record<string, string | undefined>>;
+  languageLabel: string;
+  quickControlsLabel: string;
+  onToggleLanguage: () => void;
 }
 
 export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
@@ -18,6 +24,11 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   onNavigate,
   onOpenShortcuts,
   onOpenTranscripts,
+  language,
+  uiStrings,
+  languageLabel,
+  quickControlsLabel,
+  onToggleLanguage,
 }) => {
   const settings = useSettingsStore((s) => s.settings);
   const setLocalOrSharedSetting = useSettingsStore((s) => s.setLocalOrSharedSetting);
@@ -32,18 +43,35 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   const setNowPlayingDialogOpen = useAuthStore((s) => s.setNowPlayingDialogOpen);
 
   const activeListeners = presenceCounts.active_listeners ?? presenceCounts.total ?? 0;
+  const text = (key: string, fallback: string) => translateUi(uiStrings, key, language, fallback);
 
   return (
     <AppDialog id="appearance-dialog" open={open} onClose={onClose}>
       <div className="dialog-header">
-        <h2>Appearance &amp; Menu</h2>
+        <h2>{quickControlsLabel}</h2>
         <button type="button" className="btn btn-sm" onClick={onClose}>
-          Close
+          {text("close", "Close")}
         </button>
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Theme Mode</span>
+        <span className="appearance-label">{languageLabel}</span>
+        <div className="pill-row">
+          <button
+            id="lang-toggle"
+            type="button"
+            className="btn btn-sm"
+            aria-label={`${languageLabel}: ${language === "kn" ? text("english", "English") : text("kannada", "Kannada")}`}
+            title={text("switch_language", "Switch language")}
+            onClick={onToggleLanguage}
+          >
+            {language === "kn" ? "EN" : "ಕನ್ನಡ"}
+          </button>
+        </div>
+      </div>
+
+      <div className="appearance-section">
+        <span className="appearance-label">{text("theme_mode", "Theme Mode")}</span>
         <div className="pill-row">
           {(["dark", "light", "system"] as const).map((mode) => (
             <button
@@ -52,14 +80,18 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
               className={`btn btn-sm${settings.theme === mode ? " is-active" : ""}`}
               onClick={() => void setLocalOrSharedSetting("theme", mode, isAdmin)}
             >
-              {mode === "dark" ? "🌙 Dark" : mode === "light" ? "☀ Light" : "💻 System"}
+              {mode === "dark"
+                ? `🌙 ${text("dark", "Dark")}`
+                : mode === "light"
+                  ? `☀ ${text("light", "Light")}`
+                  : `💻 ${text("system", "System")}`}
             </button>
           ))}
         </div>
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Theme Style</span>
+        <span className="appearance-label">{text("theme_style", "Theme Style")}</span>
         <div className="pill-row">
           {THEME_STYLES.map((t) => (
             <button
@@ -76,7 +108,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Text Size</span>
+        <span className="appearance-label">{text("text_size", "Text Size")}</span>
         <div className="pill-row">
           <button type="button" className="btn btn-sm" onClick={() => void stepZoom(-1, isAdmin)}>
             A−
@@ -91,7 +123,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Listener &amp; Shortcuts</span>
+        <span className="appearance-label">{text("listener_shortcuts", "Listener & Shortcuts")}</span>
         <div className="pill-row">
           <button
             type="button"
@@ -101,7 +133,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
               setUsernameDialogOpen(true);
             }}
           >
-            👤 {listenerName || "Set Listener Name"}
+            👤 {listenerName || text("set_listener_name", "Set Listener Name")}
           </button>
           <button
             type="button"
@@ -111,14 +143,16 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
               onOpenShortcuts();
             }}
           >
-            ⌨ Shortcuts (?)
+            ⌨ {text("shortcuts", "Shortcuts")} (?)
           </button>
-          {activeListeners > 0 && <span className="status-inline">🎧 {activeListeners} listening</span>}
+          {activeListeners > 0 && (
+            <span className="status-inline">🎧 {activeListeners} {text("listening", "listening")}</span>
+          )}
         </div>
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Admin Tools</span>
+        <span className="appearance-label">{text("admin_tools", "Admin Tools")}</span>
         <div className="pill-row">
           <button
             id="auth-btn"
@@ -130,7 +164,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
               else setAuthDialogOpen(true);
             }}
           >
-            {isAdmin ? "🔓 Sign Out" : "🔒 Admin Sign In"}
+            {isAdmin ? `🔓 ${text("sign_out", "Sign Out")}` : `🔒 ${text("admin_sign_in", "Admin Sign In")}`}
           </button>
           {isAdmin && (
             <>
@@ -142,7 +176,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
                   setNowPlayingDialogOpen(true);
                 }}
               >
-                🎧 Now Playing
+                🎧 {text("now_playing", "Now Playing")}
               </button>
               <button
                 type="button"
@@ -152,7 +186,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
                   onOpenTranscripts();
                 }}
               >
-                📄 Transcripts
+                📄 {text("transcripts", "Transcripts")}
               </button>
               <button
                 type="button"
@@ -162,7 +196,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
                   onNavigate("sync");
                 }}
               >
-                ⚡ Sync Jobs
+                ⚡ {text("sync_jobs", "Sync Jobs")}
               </button>
               <button
                 type="button"
@@ -172,7 +206,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
                   onNavigate("admin-settings");
                 }}
               >
-                ⚙ Shared Settings
+                ⚙ {text("shared_settings", "Shared Settings")}
               </button>
             </>
           )}

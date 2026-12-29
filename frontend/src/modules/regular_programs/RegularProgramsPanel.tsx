@@ -8,6 +8,7 @@ import { InlinePicker, TopicTreeBranch } from "../../core/TopicTree";
 import type { RegularProgramEpisode, RegularProgramGroup, StationScheduleData } from "../../core/types";
 import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { useFavoritesStore } from "../favorites/favoritesStore";
+import { useAuthStore } from "../auth/authStore";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
 import { usePlayerStore } from "../player/playerStore";
@@ -17,6 +18,7 @@ import { useRegularProgramsStore } from "./regularProgramsStore";
 
 type FrequencyFilter = "all" | "daily" | "weekly";
 type PeriodFilter = "all" | "morning" | "afternoon" | "evening" | "night";
+const DEFAULT_TOPIC_SELECTION = "__default_health__";
 
 const WEEKDAY_STRIP: ReadonlyArray<{ key: string; en: string; kn: string }> = [
   { key: "Monday", en: "M", kn: "ಸೋ" },
@@ -112,6 +114,7 @@ function resolveGroupEpisodes(
 }
 
 export const RegularProgramsPanel: React.FC = () => {
+  const isAdmin = useAuthStore((s) => s.authenticated);
   const groups = useRegularProgramsStore((s) => s.groups);
   const loading = useRegularProgramsStore((s) => s.loading);
   const error = useRegularProgramsStore((s) => s.error);
@@ -141,7 +144,7 @@ export const RegularProgramsPanel: React.FC = () => {
   const [showAllMap, setShowAllMap] = useState<Record<string, boolean>>({});
   const [freqFilter, setFreqFilter] = useState<FrequencyFilter>("all");
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
-  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [selectedTopicId, setSelectedTopicId] = useState(DEFAULT_TOPIC_SELECTION);
   const [groupByTopic, setGroupByTopic] = useState(false);
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
   const [timeFiltersOpen, setTimeFiltersOpen] = useState(false);
@@ -150,7 +153,7 @@ export const RegularProgramsPanel: React.FC = () => {
     setOpenKey(null);
     setFreqFilter("all");
     setPeriodFilter("all");
-    setSelectedTopicId("");
+    setSelectedTopicId(DEFAULT_TOPIC_SELECTION);
     setExpandedTopics({});
     if (activeStationId) {
       void load(activeStationId);
@@ -203,18 +206,25 @@ export const RegularProgramsPanel: React.FC = () => {
     [baseFilteredGroups, carouselTopics, lang],
   );
 
+  const selectedTopicFilterId =
+    selectedTopicId === DEFAULT_TOPIC_SELECTION
+      ? topicBuckets.some((bucket) => bucket.id === "health")
+        ? "health"
+        : ""
+      : selectedTopicId;
+
   const filteredGroups = useMemo(() => {
-    if (!selectedTopicId) return baseFilteredGroups;
-    return baseFilteredGroups.filter((grp) => (resolveGroupTopic(grp)?.id || "other") === selectedTopicId);
+    if (!selectedTopicFilterId) return baseFilteredGroups;
+    return baseFilteredGroups.filter((grp) => (resolveGroupTopic(grp)?.id || "other") === selectedTopicFilterId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseFilteredGroups, selectedTopicId, carouselTopics, lang]);
+  }, [baseFilteredGroups, selectedTopicFilterId, carouselTopics, lang]);
 
   const displayBuckets = useMemo(() => {
-    if (!selectedTopicId) return topicBuckets;
-    return topicBuckets.filter((b) => b.id === selectedTopicId);
-  }, [topicBuckets, selectedTopicId]);
+    if (!selectedTopicFilterId) return topicBuckets;
+    return topicBuckets.filter((b) => b.id === selectedTopicFilterId);
+  }, [topicBuckets, selectedTopicFilterId]);
 
-  const hasActiveFilters = freqFilter !== "all" || periodFilter !== "all" || selectedTopicId !== "";
+  const hasActiveFilters = freqFilter !== "all" || periodFilter !== "all" || selectedTopicFilterId !== "";
 
   return (
     <section id="regular-programs-panel" className="canvas-panel">
@@ -331,7 +341,7 @@ export const RegularProgramsPanel: React.FC = () => {
             <InlinePicker
               className="regulars-topic-select"
               ariaLabel={translateUi(uiStrings, "all_topics", lang, "Filter by topic")}
-              value={selectedTopicId}
+              value={selectedTopicFilterId}
               options={[
                 {
                   value: "",
@@ -374,7 +384,8 @@ export const RegularProgramsPanel: React.FC = () => {
             slotTime;
           const isOpen = openKey === key;
           const stationData = scheduleCache[grpStationId];
-          const allEpisodes = resolveGroupEpisodes(grp, stationData, lang, title);
+          const resolvedEpisodes = resolveGroupEpisodes(grp, stationData, lang, title);
+          const allEpisodes = isAdmin ? resolvedEpisodes : resolvedEpisodes.filter((ep) => ep.recordings.length > 0);
           const latestPlayable = allEpisodes.find((ep) => ep.recordings.length > 0);
           const episodeCount =
             allEpisodes.length || grp.recorded_days_count || grp.days_count || (grp.dates?.length ?? 0);
@@ -666,7 +677,7 @@ export const RegularProgramsPanel: React.FC = () => {
         };
 
         if (groupByTopic && displayBuckets.length > 0) {
-          const autoExpandAll = Boolean(selectedTopicId);
+          const autoExpandAll = Boolean(selectedTopicFilterId);
           return (
             <div id="regular-programs-groups" className="topic-tree-list" role="tree" aria-label="Regular programs by topic">
               {displayBuckets.map((bucket, bIdx) => {

@@ -2,18 +2,17 @@ import React, { useEffect, useRef, useState } from "react";
 import { buildDeepLinkUrl, shareOrCopyDeepLink } from "../../core/deepLinks";
 import { formatClockSeconds, formatShortDate, getCurrentIstHHMM, getTodayIstIso } from "../../core/dateFormat";
 import { BellIcon, ChevronDownIcon, ShareIcon, StarIcon, TagIcon } from "../../core/Icons";
-import { filterStrictTagDescriptors, pickStrictLocalizedText } from "../../core/langFilter";
+import { filterStrictTagDescriptors } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
 import { parseCardTextLimits, resolveCarouselTopic, translateUi, truncateText } from "../../core/uiHelpers";
-import type { ScheduleSlot } from "../../core/types";
 import { useAuthStore } from "../auth/authStore";
 import { useFavoritesStore } from "../favorites/favoritesStore";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
-import { usePlayerStore } from "../player/playerStore";
+import { computeProgramStartSeekSeconds, usePlayerStore } from "../player/playerStore";
 import { useRemindersStore } from "../reminders/remindersStore";
 import { useSettingsStore } from "../settings/settingsStore";
-import { extractArchiveFiles, useSchedulesStore } from "./schedulesStore";
+import { extractArchiveFiles, normalizeSlotTime, resolveSlotTitles, useSchedulesStore } from "./schedulesStore";
 
 interface SchedulesPanelProps {
   onOpenTagModal?: (slot: { stationId: string; date: string; time: string; title: string }) => void;
@@ -22,6 +21,7 @@ interface SchedulesPanelProps {
 export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }) => {
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
   const activeDate = useSchedulesStore((s) => s.activeDate);
+  const focusedSlotTime = useSchedulesStore((s) => s.focusedSlotTime);
   const liveMode = useSchedulesStore((s) => s.liveMode);
   const loading = useSchedulesStore((s) => s.loading);
   const error = useSchedulesStore((s) => s.error);
@@ -54,9 +54,11 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [openActionsKey, setOpenActionsKey] = useState<string | null>(null);
   const liveCardRef = useRef<HTMLElement | null>(null);
+  const focusedCardRef = useRef<HTMLElement | null>(null);
   const autoScrolledKeyRef = useRef<string>("");
   const limits = parseCardTextLimits(settings);
   const slots = getCurrentSlots();
+  const visibleSlots = isAdmin ? slots : slots.filter((slot) => extractArchiveFiles(slot).length > 0);
 
   const todayIst = getTodayIstIso();
   const nowIst = getCurrentIstHHMM();
@@ -65,25 +67,16 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
     playerHistory.map((h) => [`${h.stationId}|${h.date}|${h.time}`, h]),
   );
 
-  const resolveSlotTitles = (slot: ScheduleSlot) => {
-    const titleKn =
-      pickStrictLocalizedText(slot.heading || slot.program, "kn") ||
-      pickStrictLocalizedText(slot.program_kn, "kn") ||
-      "";
-    const titleEn =
-      pickStrictLocalizedText(slot.heading || slot.program, "en") ||
-      pickStrictLocalizedText(slot.program_en || slot.program_rom, "en") ||
-      "";
-    const displayTitle = lang === "kn" ? titleKn || titleEn : titleEn || titleKn;
-    const subheading = pickStrictLocalizedText(slot.subheading, lang);
-    return { titleKn, titleEn, displayTitle: displayTitle || slot.time, subheading };
-  };
+  const normalizedFocusTime = normalizeSlotTime(focusedSlotTime);
+  const focusedSlotIndex = normalizedFocusTime
+    ? visibleSlots.findIndex((s) => normalizeSlotTime(s.time) === normalizedFocusTime)
+    : -1;
 
   let liveSlotIndex = -1;
   if (activeDate === todayIst) {
-    for (let i = 0; i < slots.length; i += 1) {
-      const t = String(slots[i].time || "");
-      const nextT = i + 1 < slots.length ? String(slots[i + 1].time || "23:59") : "23:59";
+    for (let i = 0; i < visibleSlots.length; i += 1) {
+      const t = String(visibleSlots[i].time || "");
+      const nextT = i + 1 < visibleSlots.length ? String(visibleSlots[i + 1].time || "23:59") : "23:59";
       if (t <= nowIst && nowIst < nextT) {
         liveSlotIndex = i;
         break;
@@ -92,7 +85,16 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
   }
 
   useEffect(() => {
-    const scopeKey = `${activeStationId}|${activeDate}`;
+    if (focusedSlotIndex >= 0 && focusedCardRef.current) {
+      const focusScopeKey = `focus|${activeStationId}|${activeDate}|${normalizedFocusTime}`;
+      if (autoScrolledKeyRef.current !== focusScopeKey) {
+        autoScrolledKeyRef.current = focusScopeKey;
+        focusedCardRef.current.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+
+    const scopeKey = `live|${activeStationId}|${activeDate}`;
     if (
       activeDate === todayIst &&
       liveSlotIndex >= 0 &&
@@ -102,7 +104,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
       autoScrolledKeyRef.current = scopeKey;
       liveCardRef.current.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
-  }, [activeStationId, activeDate, todayIst, liveSlotIndex, slots.length]);
+  }, [activeStationId, activeDate, todayIst, liveSlotIndex, focusedSlotIndex, normalizedFocusTime, visibleSlots.length]);
 
   return (
     <div id="schedule-body" className="schedule-body">
@@ -112,21 +114,21 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
         </div>
       )}
 
-      {loading && !slots.length ? (
+      {loading && !visibleSlots.length ? (
         <div className="empty-state">
           <div className="spinner" aria-hidden="true" />
           <p>Loading schedule…</p>
         </div>
-      ) : !slots.length ? (
+      ) : !visibleSlots.length ? (
         <div className="empty-state">
           <p>{translateUi(uiStrings, "no_programs", lang, "No programs found for this date.")}</p>
         </div>
       ) : (
         <div id="live-carousel-track" className="program-grid">
-          {slots.map((slot, index) => {
+          {visibleSlots.map((slot, index) => {
             const timeStr = String(slot.time || "");
             const cardKey = `${activeStationId}-${activeDate}-${timeStr}-${index}`;
-            const { titleKn, titleEn, displayTitle, subheading } = resolveSlotTitles(slot);
+            const { titleKn, titleEn, displayTitle, subheading } = resolveSlotTitles(slot, lang);
             const recordings = extractArchiveFiles(slot);
             const hasRecording = recordings.length > 0;
             const isCurrentSlot =
@@ -134,10 +136,16 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
               playerStationId === activeStationId &&
               playerDate === activeDate &&
               playerTime === timeStr;
+            const isFocusedSlot = index === focusedSlotIndex;
             const isNowSlot = activeDate === todayIst && index === liveSlotIndex;
             const isLiveNow = liveMode && isNowSlot;
             const histEntry = historyBySlot.get(`${activeStationId}|${activeDate}|${timeStr}`);
-            const hasResume = !isCurrentSlot && Boolean(histEntry && histEntry.currentTime > 10);
+            const defaultStartOffset = computeProgramStartSeekSeconds(timeStr, recordings[0]);
+            const canResume = Boolean(
+              histEntry &&
+                (histEntry.currentIndex > 0 || histEntry.currentTime > defaultStartOffset + 10),
+            );
+            const hasResume = !isCurrentSlot && canResume;
             const fav = isFavorite(activeStationId, activeDate, timeStr);
             const tagDescriptors = filterStrictTagDescriptors(slot.tags, lang, tagTranslations);
             const topic = resolveCarouselTopic(
@@ -169,8 +177,8 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                     titleKn,
                     titleEn,
                     recordings,
-                    startIndex: histEntry?.currentIndex,
-                    seekSeconds: histEntry && histEntry.currentTime > 10 ? histEntry.currentTime : undefined,
+                    startIndex: canResume ? histEntry?.currentIndex : 0,
+                    seekSeconds: canResume ? histEntry?.currentTime : undefined,
                   },
                   settings,
                 );
@@ -180,7 +188,10 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
             return (
               <article
                 key={cardKey}
-                ref={isNowSlot ? liveCardRef : undefined}
+                ref={(el) => {
+                  if (isFocusedSlot) focusedCardRef.current = el;
+                  if (isNowSlot) liveCardRef.current = el;
+                }}
                 className={`program-card${isCurrentSlot ? " is-playing" : ""}${isLiveNow ? " is-live-now" : ""}${!hasRecording ? " is-unrecorded" : ""}`}
                 data-topic={topic?.id || "default"}
                 style={cardStyle}

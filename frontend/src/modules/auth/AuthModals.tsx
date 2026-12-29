@@ -140,7 +140,7 @@ export const ShortcutsDialog: React.FC<{ open: boolean; onClose: () => void }> =
         <div className="shortcut-row"><dt><kbd>C</kbd> / <kbd>D</kbd></dt><dd>Station / Date picker</dd></div>
         <div className="shortcut-row"><dt><kbd>R</kbd></dt><dd>Toggle Live Radio</dd></div>
         <div className="shortcut-row"><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>What&apos;s On Now / Recently Played</dd></div>
-        <div className="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Library / Regulars / Tags</dd></div>
+        <div className="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Favorites / Regulars / Tags</dd></div>
         <div className="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show / Hide shortcuts</dd></div>
       </dl>
     </AppDialog>

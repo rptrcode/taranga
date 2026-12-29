@@ -79,27 +79,79 @@ function saveHistory(items: HistoryItem[]): void {
   }
 }
 
+export function computeProgramStartSeekSeconds(
+  slotTime: string | undefined,
+  recordingPath: string | undefined,
+): number {
+  const timeMatch = String(slotTime || "")
+    .trim()
+    .match(/^(\d{1,2}):?(\d{2})$/);
+  if (!timeMatch || !recordingPath) return 0;
+  const slotH = Number(timeMatch[1]);
+  const slotM = Number(timeMatch[2]);
+  if (slotH < 0 || slotH > 23 || slotM < 0 || slotM > 59) return 0;
+
+  const baseName = String(recordingPath).split("/").pop() || "";
+  const recMatch = baseName.match(/^(\d{2})(\d{2})_/);
+  if (!recMatch) return 0;
+  const recH = Number(recMatch[1]);
+  const recM = Number(recMatch[2]);
+  if (recH < 0 || recH > 23 || recM < 0 || recM > 59) return 0;
+
+  const diffMin = slotH * 60 + slotM - (recH * 60 + recM);
+  if (diffMin <= 0 || diffMin >= 180) return 0;
+  return diffMin * 60;
+}
+
 // Singleton HTMLAudioElements + HLS instance live outside React lifecycles so view switches never interrupt audio.
 let archiveAudio: HTMLAudioElement | null = null;
 let liveAudio: HTMLAudioElement | null = null;
 let hlsInstance: Hls | null = null;
 let sleepTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let onArchiveQueueEndedCallback: (() => void) | null = null;
+let pendingArchiveSeekSeconds: number | null = null;
+
+function applyPendingArchiveSeek(audio: HTMLAudioElement): void {
+  if (pendingArchiveSeekSeconds === null) return;
+  const target = pendingArchiveSeekSeconds;
+  const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
+  const clamped = Math.max(0, Math.min(dur > 1 ? dur - 1 : dur, target));
+  pendingArchiveSeekSeconds = null;
+  try {
+    audio.currentTime = clamped;
+  } catch {
+    // ignore browser seek error if not yet seekable
+  }
+  usePlayerStore.setState({
+    currentTime: clamped,
+    duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+  });
+}
 
 function ensureAudioElements(): { archive: HTMLAudioElement; live: HTMLAudioElement } {
   if (!archiveAudio) {
     archiveAudio = document.createElement("audio");
     archiveAudio.preload = "auto";
     archiveAudio.setAttribute("playsinline", "");
+    archiveAudio.addEventListener("loadedmetadata", () => {
+      if (!archiveAudio) return;
+      if (pendingArchiveSeekSeconds !== null) {
+        applyPendingArchiveSeek(archiveAudio);
+      } else {
+        const dur = Number.isFinite(archiveAudio.duration) ? archiveAudio.duration : 0;
+        usePlayerStore.setState({ duration: dur });
+      }
+    });
     archiveAudio.addEventListener("timeupdate", () => {
       if (!archiveAudio) return;
+      if (pendingArchiveSeekSeconds !== null) return;
       const cur = archiveAudio.currentTime || 0;
       const dur = Number.isFinite(archiveAudio.duration) ? archiveAudio.duration : 0;
       usePlayerStore.setState({ currentTime: cur, duration: dur });
       usePlayerStore.getState().updateHistoryProgress(cur);
     });
     archiveAudio.addEventListener("playing", () => {
-      usePlayerStore.setState({ isPlaying: true, isBuffering: false });
+      usePlayerStore.setState({ isPlaying: true, isBuffering: false, autoplayBlocked: false });
       updateMediaSessionPlaybackState("playing");
     });
     archiveAudio.addEventListener("pause", () => {
@@ -176,6 +228,7 @@ interface PlayerState {
   mode: PlaybackMode;
   isPlaying: boolean;
   isBuffering: boolean;
+  autoplayBlocked: boolean;
   stationId: string;
   stationLabel: string;
   date: string;
@@ -192,7 +245,7 @@ interface PlayerState {
   liveStatusText: string;
   history: HistoryItem[];
 
-  playArchive: (req: ArchiveTrackRequest, settings?: SettingsMap) => Promise<void>;
+  playArchive: (req: ArchiveTrackRequest, settings?: SettingsMap) => Promise<"playing" | "blocked" | "unavailable">;
   playLive: (station: StationMeta, stationLabel: string, settings?: SettingsMap) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   stopAll: () => void;
@@ -214,6 +267,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   mode: "idle",
   isPlaying: false,
   isBuffering: false,
+  autoplayBlocked: false,
   stationId: "",
   stationLabel: "",
   date: "",
@@ -231,7 +285,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   history: loadHistory(),
 
   playArchive: async (req, settings) => {
-    if (!req.recordings.length) return;
+    if (!req.recordings.length) return "unavailable";
     const { archive, live } = ensureAudioElements();
     destroyHls();
     live.pause();
@@ -240,10 +294,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const idx = Math.max(0, Math.min(req.startIndex ?? 0, req.recordings.length - 1));
     const url = buildArchiveUrl(req.recordings[idx]);
     const rate = get().playbackRate || Number(settings?.default_playback_speed) || 1;
+    const targetSeekSeconds =
+      typeof req.seekSeconds === "number" && Number.isFinite(req.seekSeconds) && req.seekSeconds >= 0
+        ? req.seekSeconds
+        : idx === 0
+          ? computeProgramStartSeekSeconds(req.time, req.recordings[idx])
+          : 0;
+
+    pendingArchiveSeekSeconds = targetSeekSeconds > 0 ? targetSeekSeconds : null;
 
     set({
       mode: "archive",
       isBuffering: true,
+      autoplayBlocked: false,
       stationId: req.stationId,
       stationLabel: req.stationLabel,
       date: req.date,
@@ -252,15 +315,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       titleEn: req.titleEn,
       recordings: req.recordings,
       currentIndex: idx,
-      currentTime: req.seekSeconds || 0,
+      currentTime: targetSeekSeconds,
       duration: 0,
       liveStatusText: "",
     });
 
-    archive.src = url;
+    const isSameSrc = Boolean(archive.getAttribute("src") === url && archive.readyState >= 1);
+    if (!isSameSrc) {
+      archive.src = url;
+    }
     archive.playbackRate = rate;
-    if (req.seekSeconds && req.seekSeconds > 0) {
-      archive.currentTime = req.seekSeconds;
+    if (isSameSrc) {
+      if (pendingArchiveSeekSeconds !== null) {
+        applyPendingArchiveSeek(archive);
+      } else {
+        archive.currentTime = 0;
+      }
     }
 
     updateMediaSessionMetadata(req.titleKn || req.titleEn || req.time, req.stationLabel);
@@ -278,7 +348,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         titleEn: req.titleEn,
         recordings: req.recordings,
         currentIndex: idx,
-        currentTime: req.seekSeconds || 0,
+        currentTime: targetSeekSeconds,
         playedAt: Date.now(),
       },
       ...get().history.filter((h) => h.key !== key),
@@ -288,8 +358,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     try {
       await archive.play();
+      set({ autoplayBlocked: false });
+      return "playing";
     } catch {
-      set({ isPlaying: false, isBuffering: false });
+      set({ isPlaying: false, isBuffering: false, autoplayBlocked: true });
+      return "blocked";
     }
   },
 
@@ -374,6 +447,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     } else {
       try {
         await target.play();
+        set({ autoplayBlocked: false });
       } catch {
         // ignore autoplay block
       }
@@ -381,6 +455,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   stopAll: () => {
+    pendingArchiveSeekSeconds = null;
     if (archiveAudio) {
       archiveAudio.pause();
     }
@@ -397,6 +472,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       mode: "idle",
       isPlaying: false,
       isBuffering: false,
+      autoplayBlocked: false,
       liveStatusText: "",
       sleepMinutesRemaining: null,
     });

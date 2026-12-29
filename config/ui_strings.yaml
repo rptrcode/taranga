@@ -34,6 +34,8 @@ kn:
   show_all_tags: ಎಲ್ಲಾ ಟ್ಯಾಗ್‌ಗಳು
   show_fewer: ಕಡಿಮೆ ತೋರಿಸಿ
   show_more: ಇನ್ನಷ್ಟು ತೋರಿಸಿ
+  more: ಇನ್ನಷ್ಟು
+  less: ಕಡಿಮೆ
   live: ನೇರ
   close: ಮುಚ್ಚಿ
   cancel: ರದ್ದು
@@ -43,6 +45,24 @@ kn:
   search_placeholder: ಕಾರ್ಯಕ್ರಮಗಳನ್ನು ಹುಡುಕಿ…
   import_shared: ಹಂಚಿದವುಗಳನ್ನು ಆಮದು ಮಾಡಿ
   controls: ನಿಯಂತ್ರಣಗಳು
+  quick_controls: ತ್ವರಿತ ನಿಯಂತ್ರಣಗಳು
+  switch_language: ಭಾಷೆ ಬದಲಿಸಿ
+  english: ಇಂಗ್ಲಿಷ್
+  kannada: ಕನ್ನಡ
+  theme_mode: ಥೀಮ್ ಮೋಡ್
+  dark: ಗಾಢ
+  light: ಬೆಳಕು
+  system: ಸಿಸ್ಟಮ್
+  theme_style: ಥೀಮ್ ಶೈಲಿ
+  text_size: ಪಠ್ಯದ ಗಾತ್ರ
+  listener_shortcuts: ಕೇಳುಗ ಮತ್ತು ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
+  set_listener_name: ಕೇಳುಗನ ಹೆಸರನ್ನು ನಮೂದಿಸಿ
+  shortcuts: ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
+  listening: ಕೇಳುತ್ತಿದ್ದಾರೆ
+  admin_tools: ನಿರ್ವಾಹಕ ಸಾಧನಗಳು
+  sign_out: ನಿರ್ಗಮಿಸಿ
+  sync_jobs: ಸಿಂಕ್ ಕಾರ್ಯಗಳು
+  shared_settings: ಹಂಚಿದ ಸೆಟ್ಟಿಂಗ್‌ಗಳು
   admin: ನಿರ್ವಾಹಕ
   admin_sign_in: ನಿರ್ವಾಹಕ ಲಾಗಿನ್
   sign_in: ಲಾಗಿನ್
@@ -159,6 +179,8 @@ en:
   show_all_tags: All tags
   show_fewer: Show fewer
   show_more: Show more
+  more: More
+  less: Less
   live: Live
   close: Close
   cancel: Cancel
@@ -168,6 +190,24 @@ en:
   search_placeholder: Search programs…
   import_shared: Import shared
   controls: Controls
+  quick_controls: Quick Controls
+  switch_language: Switch language
+  english: English
+  kannada: Kannada
+  theme_mode: Theme Mode
+  dark: Dark
+  light: Light
+  system: System
+  theme_style: Theme Style
+  text_size: Text Size
+  listener_shortcuts: Listener & Shortcuts
+  set_listener_name: Set Listener Name
+  shortcuts: Shortcuts
+  listening: listening
+  admin_tools: Admin Tools
+  sign_out: Sign Out
+  sync_jobs: Sync Jobs
+  shared_settings: Shared Settings
   admin: Admin
   admin_sign_in: Admin Sign In
   sign_in: Sign In
