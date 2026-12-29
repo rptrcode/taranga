@@ -45,6 +45,30 @@ _TRAILING_LEADIN_RE = re.compile(
 )
 
 
+_TIME_RANGE_RE = re.compile(
+    r"^\s*(?:(?P<sh>[01]?\d|2[0-3]):(?P<sm>[0-5]\d)|(?P<sh4>[01]\d|2[0-3])(?P<sm4>[0-5]\d))"
+    r"(?:\s*[-–—:]\s*(?:(?P<eh>[01]?\d|2[0-3]):(?P<em_>[0-5]\d)|(?P<eh4>[01]\d|2[0-3])(?P<em4>[0-5]\d)))?\s*$"
+)
+
+
+def parse_time_slot_spec(raw: str) -> tuple[str, str | None] | None:
+    """Parse `'06:55'`, `'06:55-07:00'`, `'0655-0700'`, or `'0655:0700'` into `(start_hhmm, end_hhmm)`."""
+    m = _TIME_RANGE_RE.fullmatch(str(raw or ""))
+    if not m:
+        return None
+    sh = int(m.group("sh") if m.group("sh") is not None else m.group("sh4"))
+    sm = int(m.group("sm") if m.group("sm") is not None else m.group("sm4"))
+    start_hhmm = f"{sh:02d}:{sm:02d}"
+    eh_raw = m.group("eh") if m.group("eh") is not None else m.group("eh4")
+    em_raw = m.group("em_") if m.group("em_") is not None else m.group("em4")
+    if eh_raw is None or em_raw is None:
+        return start_hhmm, None
+    eh, em = int(eh_raw), int(em_raw)
+    if (eh * 60 + em) <= (sh * 60 + sm):
+        return start_hhmm, None
+    return start_hhmm, f"{eh:02d}:{em:02d}"
+
+
 def hhmm_to_minutes(hhmm: str) -> int | None:
     """Convert `'HH:MM'` to minutes since midnight."""
     parts = hhmm.split(":")

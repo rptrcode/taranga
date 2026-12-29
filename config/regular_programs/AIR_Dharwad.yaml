@@ -2,7 +2,7 @@
 # Read live by YamlRegularCatalogProvider (mtime-cached, no server restart required).
 #
 # Fields per entry:
-#   time: "HH:MM" or ["HH:MM", "HH:MM"] (24-hour clock)
+#   time: "HH:MM" or "HH:MM-HH:MM" (or list of times/ranges, 24-hour clock)
 #   days: [Monday, ...]                 (optional; omit for daily shows)
 #   title: { kn: "...", en: "...", rom: "..." }
 #   cleanup_kn_prefixes: ["..."]        (optional Kannada prefix aliases)
@@ -27,7 +27,7 @@ programs:
     title:
       kn: "ರೈತರಿಗೆ ಸಲಹೆಗಳು"
       en: "Advice for Farmers"
-  - time: "06:55"
+  - time: "06:55-07:00"
     title:
       kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
       en: "Sanskrit News"

@@ -3756,3 +3756,9 @@ a {
   gap: 0.4rem;
   flex-shrink: 0;
 }
+
+.slot-time-end {
+  opacity: 0.72;
+  font-weight: 500;
+  margin-left: 0.1rem;
+}

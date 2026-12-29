@@ -198,7 +198,10 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
               >
                 <div className="program-card-top">
                   <div className="program-card-meta">
-                    <span className="slot-time-badge">{timeStr}</span>
+                    <span className="slot-time-badge">
+                      {timeStr}
+                      {slot.end_time && <span className="slot-time-end">–{slot.end_time}</span>}
+                    </span>
                     {isLiveNow && <span className="live-badge">● LIVE</span>}
                     <ClipDots
                       count={recordings.length}

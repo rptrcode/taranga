@@ -83,12 +83,17 @@ def attach_archive_coverage(
             slot["archive_coverage"] = "missing"
             continue
 
-        # Estimate slot end from the next slot's start (clamped to 15..60 minutes).
-        next_m = slot_mins[idx + 1] if idx + 1 < len(slot_mins) else None
-        if next_m is not None and next_m > start_m:
-            end_m = start_m + min(60, max(5, next_m - start_m))
+        # Prefer explicit `end_time` (from regular_programs YAML) when present;
+        # otherwise estimate slot end from the next slot's start (clamped to 5..60 minutes).
+        explicit_end_m = hhmm_to_minutes(str(slot.get("end_time") or ""))
+        if explicit_end_m is not None and explicit_end_m > start_m:
+            end_m = explicit_end_m
         else:
-            end_m = start_m + 30
+            next_m = slot_mins[idx + 1] if idx + 1 < len(slot_mins) else None
+            if next_m is not None and next_m > start_m:
+                end_m = start_m + min(60, max(5, next_m - start_m))
+            else:
+                end_m = start_m + 30
         span = max(1, end_m - start_m)
 
         matched_files: list[str] = []

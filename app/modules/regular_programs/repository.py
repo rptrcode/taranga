@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+import re
 import threading
 from typing import Any
 
@@ -232,7 +233,14 @@ class YamlRegularCatalogProvider:
         *,
         weekday: str = "",
     ) -> dict[str, Any] | None:
-        t_min = parse_hhmm_minutes(str(time_raw or ""))
+        raw_str = str(time_raw or "").strip()
+        # Accept "HH:MM", "HH:MM-HH:MM", "HHMM-HHMM", or "HHMM:HHMM"
+        start_part = re.split(r"\s*[-–—]\s*", raw_str, maxsplit=1)[0]
+        if re.fullmatch(r"\d{4}:\d{4}", start_part):
+            start_part = f"{start_part[:2]}:{start_part[2:4]}"
+        elif re.fullmatch(r"\d{4}", start_part):
+            start_part = f"{start_part[:2]}:{start_part[2:4]}"
+        t_min = parse_hhmm_minutes(start_part)
         if t_min is None:
             return None
         title = info.get("title")

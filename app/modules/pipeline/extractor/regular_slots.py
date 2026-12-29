@@ -9,7 +9,7 @@ from typing import Any
 
 from app.core.config import load_yaml_mapping
 
-from .time_parser import hhmm_to_minutes, period_from_minutes
+from .time_parser import hhmm_to_minutes, parse_time_slot_spec, period_from_minutes
 
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _TRAILING_PUNCT_RE = re.compile(r"[\s.,:;—–\-/|]+$")
@@ -70,12 +70,14 @@ def load_station_regular_programs(regular_programs_dir: Path | None, station_id:
     return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
 
 
-def _expand_entry_times(raw_time: Any) -> list[str]:
-    if isinstance(raw_time, str):
-        return [raw_time.strip()] if hhmm_to_minutes(raw_time.strip()) is not None else []
-    if isinstance(raw_time, list):
-        return [str(t).strip() for t in raw_time if hhmm_to_minutes(str(t).strip()) is not None]
-    return []
+def _expand_entry_times(raw_time: Any) -> list[tuple[str, str | None]]:
+    items = [raw_time] if isinstance(raw_time, str) else (raw_time if isinstance(raw_time, list) else [])
+    specs: list[tuple[str, str | None]] = []
+    for item in items:
+        parsed = parse_time_slot_spec(str(item))
+        if parsed is not None:
+            specs.append(parsed)
+    return specs
 
 
 def apply_configured_regular_programs(
@@ -114,7 +116,7 @@ def apply_configured_regular_programs(
                 continue
             kn_prefixes = [str(p).strip() for p in (entry.get("cleanup_kn_prefixes") or []) if str(p).strip()]
 
-            for hhmm in _expand_entry_times(entry.get("time")):
+            for hhmm, end_hhmm in _expand_entry_times(entry.get("time")):
                 slot_min = hhmm_to_minutes(hhmm)
                 if slot_min is None:
                     continue
@@ -133,8 +135,10 @@ def apply_configured_regular_programs(
                         prog["rom"] = _merge_regular_title_and_transcript(rom, str(prog.get("rom") or ""))
                     if kn or en:
                         existing["configured_program_tag"] = kn or en
+                    if end_hhmm:
+                        existing["end_time"] = end_hhmm
                 elif inject_missing:
-                    new_slot = {
+                    new_slot: dict[str, Any] = {
                         "time": hhmm,
                         "period": period_from_minutes(slot_min),
                         "time_kn": "",
@@ -149,6 +153,8 @@ def apply_configured_regular_programs(
                         "archive_coverage": "missing",
                         "archive_files": [],
                     }
+                    if end_hhmm:
+                        new_slot["end_time"] = end_hhmm
                     slots.append(new_slot)
                     by_time[hhmm] = new_slot
 

@@ -39,7 +39,10 @@ def render_schedule(
         for slot in slots:
             prog = slot.get("program")
             title = prog.get("kn") or prog.get("en") or "" if isinstance(prog, dict) else str(prog or "")
-            click.echo(f"  {slot.get('time', '')}  {title}")
+            t_start = str(slot.get("time") or "")
+            t_end = str(slot.get("end_time") or "")
+            t_label = f"{t_start}-{t_end}" if t_end else t_start
+            click.echo(f"  {t_label}  {title}")
 
 
 def render_catalog(payload: dict[str, Any], *, as_json: bool = False) -> None:

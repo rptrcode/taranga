@@ -226,6 +226,39 @@ class ExtractStageTests(unittest.TestCase):
         self.assertIn("\n", norm)
         self.assertTrue(norm.startswith("Jeevana Jopana (Updated)\n"))
 
+    def test_regular_time_range_parsing_and_exact_archive_boundary(self) -> None:
+        from app.modules.pipeline.extractor.archive_matcher import attach_archive_coverage
+        from app.modules.pipeline.extractor.regular_slots import apply_configured_regular_programs
+        from app.modules.pipeline.extractor.time_parser import parse_time_slot_spec
+
+        self.assertEqual(parse_time_slot_spec("06:55-07:00"), ("06:55", "07:00"))
+        self.assertEqual(parse_time_slot_spec("0655:0700"), ("06:55", "07:00"))
+        self.assertEqual(parse_time_slot_spec("0655-0700"), ("06:55", "07:00"))
+        self.assertEqual(parse_time_slot_spec("06:55"), ("06:55", None))
+
+        days = {"2026-12-19": {"date": "2026-12-19", "slots": []}}
+        configured = [
+            {"time": "06:55-07:00", "title": {"kn": "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ", "en": "Sanskrit News"}},
+            {"time": "07:05", "title": {"kn": "ಪ್ರದೇಶ ಸಮಾಚಾರ", "en": "Pradesha Samachara"}},
+        ]
+        apply_configured_regular_programs(days, configured)
+        slots = days["2026-12-19"]["slots"]
+        recordings = [
+            (375, "Week51/191226_Saturday/AIR_Dharwad/0615_191226_45m.m4a"),  # 06:15-07:00
+            (420, "Week51/191226_Saturday/AIR_Dharwad/0700_191226_60m.m4a"),  # 07:00-08:00
+        ]
+        attach_archive_coverage(slots, recordings)
+        by_time = {s["time"]: s for s in slots}
+        self.assertEqual(by_time["06:55"]["end_time"], "07:00")
+        self.assertEqual(
+            by_time["06:55"]["archive_files"],
+            ["Week51/191226_Saturday/AIR_Dharwad/0615_191226_45m.m4a"],
+        )
+        self.assertEqual(
+            by_time["07:05"]["archive_files"],
+            ["Week51/191226_Saturday/AIR_Dharwad/0700_191226_60m.m4a"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
