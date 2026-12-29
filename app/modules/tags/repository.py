@@ -564,6 +564,18 @@ class FileSystemScheduleCorpusProvider:
                             program_kn=str(prog_kn or ""),
                             program_en=str(prog_en or ""),
                             program_rom=str(prog_rom or ""),
+                            heading={
+                                str(key): str(value)
+                                for key, value in (slot.get("heading") or {}).items()
+                            }
+                            if isinstance(slot.get("heading"), dict)
+                            else {},
+                            subheading={
+                                str(key): str(value)
+                                for key, value in (slot.get("subheading") or {}).items()
+                            }
+                            if isinstance(slot.get("subheading"), dict)
+                            else {},
                             archive_files=list(slot.get("archive_files") or []),
                         )
                     )

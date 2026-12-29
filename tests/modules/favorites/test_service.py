@@ -80,6 +80,8 @@ class FavoritesServiceTests(unittest.TestCase):
                                         "time": "08:00",
                                         "program_kn": "ಸುಪ್ರಭಾತ",
                                         "program_en": "Suprabhata",
+                                        "heading": {"kn": "ಸುಪ್ರಭಾತ", "en": "Morning Prayer"},
+                                        "subheading": {"kn": "ಬೆಳಗಿನ ಭಕ್ತಿಗೀತೆ", "en": "Morning devotional songs"},
                                         "archive_files": [{"rel_path": "Week1/a.mp3"}],
                                     }
                                 ],
@@ -97,6 +99,8 @@ class FavoritesServiceTests(unittest.TestCase):
             fav = res["favorites"][0]
             self.assertEqual(fav["station_name"], "Mysuru")
             self.assertEqual(fav["program_kn"], "ಸುಪ್ರಭಾತ")
+            self.assertEqual(fav["heading"]["en"], "Morning Prayer")
+            self.assertEqual(fav["subheading"]["en"], "Morning devotional songs")
             self.assertEqual(fav["archive_files"], [{"rel_path": "Week1/a.mp3"}])
 
     def test_validation_rejects_bad_date_and_time(self) -> None:

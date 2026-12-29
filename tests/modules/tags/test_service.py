@@ -38,6 +38,8 @@ def _write_sample_schedule(web_dir: Path) -> None:
                         "time": "08:00",
                         "program_kn": "ಭಕ್ತಿಗೀತೆಗಳು",
                         "program_en": "Devotional Songs",
+                        "heading": {"kn": "ಭಕ್ತಿಗೀತೆಗಳು", "en": "Devotional Songs"},
+                        "subheading": {"kn": "ಬೆಳಗಿನ ಭಕ್ತಿಗೀತೆಗಳು", "en": "Morning devotional songs"},
                         "archive_files": [{"rel_path": "Week15/devotional.mp3"}],
                     },
                     {
@@ -87,6 +89,9 @@ class TagsServiceTests(unittest.TestCase):
 
             guest_view = service.list_tags(is_admin=False)
             self.assertEqual([t["tag"] for t in guest_view["tags"]], ["Music"])
+            tagged_program = service.list_tagged_programs(tag_filter="Music", is_admin=True)["programs"][0]
+            self.assertEqual(tagged_program["heading"]["en"], "Devotional Songs")
+            self.assertEqual(tagged_program["subheading"]["en"], "Morning devotional songs")
             self.assertEqual(
                 service.list_tagged_programs(tag_filter="Internal", is_admin=False),
                 {"tag": "", "programs": []},

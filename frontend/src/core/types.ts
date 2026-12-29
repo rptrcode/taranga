@@ -121,6 +121,8 @@ export interface FavoriteItem {
   program_kn?: string;
   program_en?: string;
   program_rom?: string;
+  heading?: LocalizedText;
+  subheading?: LocalizedText;
   archive_files?: string[];
   seek_seconds?: number;
   is_live_bookmark?: boolean;
@@ -191,6 +193,8 @@ export interface TaggedProgram {
   program_kn?: string;
   program_en?: string;
   program_rom?: string;
+  heading?: LocalizedText;
+  subheading?: LocalizedText;
   tags?: string[];
   archive_files?: string[];
 }

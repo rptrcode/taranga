@@ -6,7 +6,13 @@ import { pickStrictLocalizedText, resolveStrictTagLabel } from "../../core/langF
 import { useToastStore } from "../../core/toastStore";
 import { buildTopicBuckets } from "../../core/TopicFilterBar";
 import { InlinePicker, TopicTreeBranch } from "../../core/TopicTree";
-import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
+import {
+  parseCardTextLimits,
+  resolveCarouselTopic,
+  resolveProgramCardTextParts,
+  translateUi,
+  truncateText,
+} from "../../core/uiHelpers";
 import { useAuthStore } from "../auth/authStore";
 import { useFavoritesStore } from "../favorites/favoritesStore";
 import { ClipDots } from "../player/ClipDots";
@@ -43,6 +49,7 @@ export const TagsPanel: React.FC = () => {
   const getStationLabel = useSchedulesStore((s) => s.getStationLabel);
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
+  const limits = parseCardTextLimits(settings);
   const playerMode = usePlayerStore((s) => s.mode);
   const playerPlaying = usePlayerStore((s) => s.isPlaying);
   const playerBuffering = usePlayerStore((s) => s.isBuffering);
@@ -62,13 +69,14 @@ export const TagsPanel: React.FC = () => {
   const prevStationRef = useRef(activeStationId);
   const [recordedOnly, setRecordedOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(TAGS_PAGE_SIZE);
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [ruleTag, setRuleTag] = useState("");
   const [ruleKeywords, setRuleKeywords] = useState("");
   const [ruleStation, setRuleStation] = useState("");
   const [ruleTime, setRuleTime] = useState("");
 
   useEffect(() => {
-    void loadTags();
+    void loadTags("Health");
     if (isAdmin) void loadAdminData();
   }, [loadTags, loadAdminData, isAdmin]);
 
@@ -139,23 +147,23 @@ export const TagsPanel: React.FC = () => {
   const stationCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of programs) {
-      if (recordedOnly && (!p.archive_files || p.archive_files.length === 0)) continue;
+      if ((!isAdmin || recordedOnly) && (!p.archive_files || p.archive_files.length === 0)) continue;
       counts.set(p.station_id, (counts.get(p.station_id) || 0) + 1);
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  }, [programs, recordedOnly]);
+  }, [programs, recordedOnly, isAdmin]);
 
   const filteredPrograms = useMemo(() => {
     return programs.filter((p) => {
-      if (recordedOnly && (!p.archive_files || p.archive_files.length === 0)) return false;
+      if ((!isAdmin || recordedOnly) && (!p.archive_files || p.archive_files.length === 0)) return false;
       if (stationFilter && p.station_id !== stationFilter) return false;
       return true;
     });
-  }, [programs, recordedOnly, stationFilter]);
+  }, [programs, recordedOnly, stationFilter, isAdmin]);
 
   const displayedPrograms = filteredPrograms.slice(0, visibleCount);
   const remainingCount = Math.max(0, filteredPrograms.length - displayedPrograms.length);
-  const totalMatchingStationPool = recordedOnly
+  const totalMatchingStationPool = recordedOnly || !isAdmin
     ? programs.filter((p) => (p.archive_files || []).length > 0).length
     : programs.length;
 
@@ -317,10 +325,23 @@ export const TagsPanel: React.FC = () => {
 
       <div id="tags-programs" className="program-grid">
         {displayedPrograms.map((prog, idx) => {
-          const title =
-            pickStrictLocalizedText(prog.program, lang) ||
-            (lang === "kn" ? prog.program_kn || prog.program_en : prog.program_en || prog.program_kn) ||
-            prog.slot_time;
+          const { title, subheading } = resolveProgramCardTextParts(
+            {
+              heading: prog.heading,
+              subheading: prog.subheading,
+              program: prog.program,
+              programKn: prog.program_kn,
+              programEn: prog.program_en,
+              programRom: prog.program_rom,
+              slotTime: prog.slot_time,
+            },
+            lang,
+          );
+          const titleTrunc = truncateText(title, limits.titleMaxChars);
+          const subheadingTrunc = truncateText(subheading, limits.subheadingMaxChars);
+          const cardKey = `${prog.station_id}|${prog.schedule_date}|${prog.slot_time}`;
+          const isExpanded = Boolean(expandedCards[cardKey]);
+          const needsExpand = titleTrunc.truncated || subheadingTrunc.truncated;
           const recs = prog.archive_files || [];
           const hasRec = recs.length > 0;
           const fav = isFavorite(prog.station_id, prog.schedule_date, prog.slot_time);
@@ -360,7 +381,7 @@ export const TagsPanel: React.FC = () => {
 
           return (
             <article
-              key={`${prog.station_id}-${prog.schedule_date}-${prog.slot_time}-${idx}`}
+              key={`${cardKey}-${idx}`}
               className={`program-card${isCurrent ? " is-playing" : ""}${!hasRec ? " is-unrecorded" : ""}`}
               data-topic={topic?.id || "default"}
               style={cardStyle}
@@ -447,7 +468,29 @@ export const TagsPanel: React.FC = () => {
 
                 <div className="program-card-content">
                   {topic?.displayLabel && <span className="card-topic-eyebrow">{topic.displayLabel}</span>}
-                  <h3 className="program-card-title">{title}</h3>
+                  <h3 className="program-card-title" title={titleTrunc.full}>
+                    {isExpanded ? titleTrunc.full : titleTrunc.text}
+                  </h3>
+                  {subheading && (
+                    <p className="program-card-sub" title={subheadingTrunc.full}>
+                      {isExpanded ? subheadingTrunc.full : subheadingTrunc.text}
+                    </p>
+                  )}
+                  {needsExpand && (
+                    <button
+                      type="button"
+                      className="card-text-toggle"
+                      aria-expanded={isExpanded}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setExpandedCards((current) => ({ ...current, [cardKey]: !isExpanded }));
+                      }}
+                    >
+                      {isExpanded
+                        ? translateUi(uiStrings, "less", lang, "Less")
+                        : translateUi(uiStrings, "more", lang, "More")}
+                    </button>
+                  )}
                 </div>
               </div>
 

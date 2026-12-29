@@ -211,6 +211,8 @@ class ScheduleBroadcast:
     program_kn: str = ""
     program_en: str = ""
     program_rom: str = ""
+    heading: dict[str, str] = field(default_factory=dict)
+    subheading: dict[str, str] = field(default_factory=dict)
     archive_files: list[dict[str, Any]] = field(default_factory=list)
 
     @property

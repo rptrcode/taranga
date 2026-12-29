@@ -3,7 +3,13 @@ import { formatShortDate } from "../../core/dateFormat";
 import { CloseIcon } from "../../core/Icons";
 import { buildTopicBuckets, TopicFilterBar } from "../../core/TopicFilterBar";
 import type { FavoriteItem } from "../../core/types";
-import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
+import {
+  parseCardTextLimits,
+  resolveCarouselTopic,
+  resolveProgramCardTextParts,
+  translateUi,
+  truncateText,
+} from "../../core/uiHelpers";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
 import { usePlayerStore } from "../player/playerStore";
@@ -23,6 +29,7 @@ export const FavoritesPanel: React.FC = () => {
   const getStationLabel = useSchedulesStore((s) => s.getStationLabel);
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
+  const limits = parseCardTextLimits(settings);
   const playerMode = usePlayerStore((s) => s.mode);
   const playerPlaying = usePlayerStore((s) => s.isPlaying);
   const playerBuffering = usePlayerStore((s) => s.isBuffering);
@@ -35,6 +42,7 @@ export const FavoritesPanel: React.FC = () => {
 
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [groupByTopic, setGroupByTopic] = useState(false);
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     void resolvePending();
@@ -108,10 +116,21 @@ export const FavoritesPanel: React.FC = () => {
       {(() => {
         const renderFavoriteCard = (fav: FavoriteItem) => {
           const key = makeFavoriteKey(fav.station_id, fav.schedule_date, fav.slot_time);
-          const title =
-            lang === "kn"
-              ? fav.program_kn || fav.program_en || fav.slot_time
-              : fav.program_en || fav.program_kn || fav.slot_time;
+          const { title, subheading } = resolveProgramCardTextParts(
+            {
+              heading: fav.heading,
+              subheading: fav.subheading,
+              programKn: fav.program_kn,
+              programEn: fav.program_en,
+              programRom: fav.program_rom,
+              slotTime: fav.slot_time,
+            },
+            lang,
+          );
+          const titleTrunc = truncateText(title, limits.titleMaxChars);
+          const subheadingTrunc = truncateText(subheading, limits.subheadingMaxChars);
+          const isExpanded = Boolean(expandedCards[key]);
+          const needsExpand = titleTrunc.truncated || subheadingTrunc.truncated;
           const recs = fav.archive_files || [];
           const hasRec = recs.length > 0;
           const isCurrent =
@@ -228,7 +247,29 @@ export const FavoritesPanel: React.FC = () => {
 
                 <div className="program-card-content">
                   {topic?.displayLabel && <span className="card-topic-eyebrow">{topic.displayLabel}</span>}
-                  <h3 className="program-card-title">{title}</h3>
+                  <h3 className="program-card-title" title={titleTrunc.full}>
+                    {isExpanded ? titleTrunc.full : titleTrunc.text}
+                  </h3>
+                  {subheading && (
+                    <p className="program-card-sub" title={subheadingTrunc.full}>
+                      {isExpanded ? subheadingTrunc.full : subheadingTrunc.text}
+                    </p>
+                  )}
+                  {needsExpand && (
+                    <button
+                      type="button"
+                      className="card-text-toggle"
+                      aria-expanded={isExpanded}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setExpandedCards((current) => ({ ...current, [key]: !isExpanded }));
+                      }}
+                    >
+                      {isExpanded
+                        ? translateUi(uiStrings, "less", lang, "Less")
+                        : translateUi(uiStrings, "more", lang, "More")}
+                    </button>
+                  )}
                 </div>
               </div>
 

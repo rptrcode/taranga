@@ -3,8 +3,8 @@
  */
 
 import { normalizeUiLang } from "./dateFormat";
-import type { CarouselTopic, SettingsMap } from "./types";
-import { resolveStrictTopicLabel } from "./langFilter";
+import type { CarouselTopic, LocalizedText, SettingsMap, UiLang } from "./types";
+import { pickStrictLocalizedText, resolveStrictTopicLabel } from "./langFilter";
 
 export interface CardTextLimits {
   titleMaxChars: number;
@@ -59,6 +59,31 @@ export function truncateText(text: string, maxChars: number): { text: string; fu
   }
   const clean = slice.replace(/[\s,.;:\-–—]+$/u, "").trimEnd();
   return { text: `${clean || full.slice(0, limit - 1).trimEnd()}…`, full, truncated: true };
+}
+
+export function resolveProgramCardTextParts(
+  source: {
+    heading?: LocalizedText;
+    subheading?: LocalizedText;
+    program?: LocalizedText | string;
+    programKn?: string;
+    programEn?: string;
+    programRom?: string;
+    slotTime?: string;
+  },
+  lang: UiLang,
+): { title: string; subheading: string } {
+  const programText =
+    pickStrictLocalizedText(source.program, lang) ||
+    (lang === "kn" ? source.programKn || source.programEn : source.programEn || source.programKn) ||
+    source.programRom ||
+    "";
+  const explicitHeading = pickStrictLocalizedText(source.heading, lang);
+  const explicitSubheading = pickStrictLocalizedText(source.subheading, lang);
+  const [inlineHeading = "", ...inlineSubheading] = programText.split("\n");
+  const title = explicitHeading || inlineHeading.trim() || source.slotTime || "";
+  const subheading = explicitSubheading || inlineSubheading.join("\n").trim();
+  return { title, subheading: subheading === title ? "" : subheading };
 }
 
 export function translateUi(

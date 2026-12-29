@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { formatClockSeconds, formatShortDate, normalizeUiLang } from "../core/dateFormat";
 import { buildDeepLinkUrl, parseDeepLinkParams } from "../core/deepLinks";
 import { filterStrictTagDescriptors, filterStrictText, pickStrictLocalizedText } from "../core/langFilter";
-import { truncateText } from "../core/uiHelpers";
-import { buildArchiveUrl, buildTaggedDownloadUrl, usePlayerStore } from "../modules/player/playerStore";
+import { resolveProgramCardTextParts, truncateText } from "../core/uiHelpers";
+import {
+  buildArchiveUrl,
+  buildTaggedDownloadUrl,
+  computeProgramStartSeekSeconds,
+  usePlayerStore,
+} from "../modules/player/playerStore";
 
 describe("core utilities", () => {
   it("normalizes UI language and formats short dates", () => {
@@ -26,6 +31,21 @@ describe("core utilities", () => {
       { canonical: "Bhakti", label: "ಭಕ್ತಿ" },
       { canonical: "ಸಂಗೀತ", label: "ಸಂಗೀತ" },
     ]);
+  });
+
+  it("uses concise localized headings and separate subheadings for program cards", () => {
+    expect(
+      resolveProgramCardTextParts(
+        {
+          heading: { kn: "ಕುಟುಂಬ ಆರೋಗ್ಯ", en: "Family Health" },
+          subheading: { kn: "ಆರೋಗ್ಯದ ಕುರಿತು ವಿವರ", en: "A detailed program about family health" },
+          programKn: "ದೀರ್ಘ ಪೂರ್ಣ ಕಾರ್ಯಕ್ರಮದ ವಿವರಣೆ",
+          programEn: "Long full program description",
+          slotTime: "10:00",
+        },
+        "en",
+      ),
+    ).toEqual({ title: "Family Health", subheading: "A detailed program about family health" });
   });
 
   it("parses and builds deep link URLs", () => {
@@ -56,5 +76,13 @@ describe("core utilities", () => {
     usePlayerStore.getState().setPlaybackRate(1.25);
     expect(usePlayerStore.getState().playbackRate).toBe(1.25);
     usePlayerStore.getState().setPlaybackRate(1);
+  });
+
+  it("computes program start seek offsets from recording filenames", () => {
+    expect(computeProgramStartSeekSeconds("12:05", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(300);
+    expect(computeProgramStartSeekSeconds("12:35", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(2100);
+    expect(computeProgramStartSeekSeconds("06:00", "Week51/201226_Sunday/AIR_Mysuru/0558_201226.m4a")).toBe(120);
+    expect(computeProgramStartSeekSeconds("12:00", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(0);
+    expect(computeProgramStartSeekSeconds("18:00", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(0);
   });
 });

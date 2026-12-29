@@ -185,6 +185,14 @@ class FavoritesService:
                 entry["program_en"] = str(en)
             if not entry["program_rom"] and rom:
                 entry["program_rom"] = str(rom)
+            for field_name in ("heading", "subheading"):
+                localized = slot.get(field_name)
+                if isinstance(localized, dict):
+                    entry[field_name] = {
+                        str(language): str(value)
+                        for language, value in localized.items()
+                        if value
+                    }
             if not entry["archive_files"] and isinstance(slot.get("archive_files"), list):
                 entry["archive_files"] = list(slot["archive_files"])
             return

@@ -222,6 +222,8 @@ class TagsService:
                     "program_kn": broadcast.program_kn if broadcast else sample_manual.program_kn,
                     "program_en": broadcast.program_en if broadcast else sample_manual.program_en,
                     "program_rom": broadcast.program_rom if broadcast else "",
+                    "heading": dict(broadcast.heading) if broadcast else {},
+                    "subheading": dict(broadcast.subheading) if broadcast else {},
                     "archive_files": list(broadcast.archive_files) if broadcast else list(sample_manual.archive_files),
                     "tags": merged_tags,
                     "manual_tags": manual_list,
