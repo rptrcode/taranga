@@ -8,12 +8,12 @@ import tempfile
 import unittest
 
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
 import yaml
 
 from app.cli.main import create_cli
 from app.core.config import AppConfig
 from app.main import create_app
+from tests.support.asgi_client import TestClient
 
 
 class TestTarangaCliFrontend(unittest.TestCase):
@@ -69,7 +69,11 @@ class TestTarangaCliFrontend(unittest.TestCase):
         )
         (transcript_dir / "2026-04-10_0600_clean_kannada.txt").write_text("ಶುಭೋದಯ", encoding="utf-8")
 
-        app = create_app(config=AppConfig.from_env(base_dir=self.root), admin_password="cli-secret")
+        app = create_app(
+            config=AppConfig.from_env(base_dir=self.root),
+            admin_password="cli-secret",
+            enable_scheduler=False,
+        )
         self._test_client = TestClient(app)
         self.session_file = self.root / "cli_session.json"
         self.cli = create_cli(transport=self._test_client._transport, session_file=self.session_file)

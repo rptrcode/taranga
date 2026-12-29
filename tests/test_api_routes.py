@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from fastapi.testclient import TestClient
+from tests.support.asgi_client import TestClient
 import yaml
 
 from app.core.config import AppConfig

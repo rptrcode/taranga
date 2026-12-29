@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
+from tests.support.asgi_client import TestClient
 
 from app.cli.main import create_cli
 from app.core.config import AppConfig
