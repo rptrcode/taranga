@@ -71,7 +71,7 @@ class YamlSyncConfigProvider:
         pending_wavs_dir = self._resolve_rel(raw.get("pending_wavs_dir"), self._root / "web" / "pending_wavs")
 
         supported_gpus = _as_str_tuple(colab_raw.get("supported_gpus"), ("T4", "L4", "A100"))
-        default_gpu = str(colab_raw.get("default_gpu") or "L4").strip() or "L4"
+        default_gpu = str(colab_raw.get("default_gpu") or "T4").strip() or "T4"
         usage_ttl = _as_positive_float(colab_raw.get("usage_ttl_seconds"), 30.0)
         usage_cmd = _as_str_tuple(colab_raw.get("usage_command"), ("colab", "usage"))
         runner_cmd = _as_str_tuple(runner_raw.get("command"), ("taranga", "sync"))

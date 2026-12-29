@@ -26,15 +26,18 @@ from .models import (
     PulledAudioFile,
     SUPPORTED_AUDIO_SUFFIXES,
     SyncRunResult,
+    TranscriptPullResult,
+    compute_bulletin_slice_bounds,
     day_dir_name,
     overlaps_bulletin_windows,
+    parse_chunk_duration_minutes,
     parse_chunk_time_minutes,
     parse_date_dir,
     week_dir_name,
 )
 
 _LOG = logging.getLogger(__name__)
-VALID_STAGES = ("pull", "prep", "colab", "extract")
+VALID_STAGES = ("pull", "pull_transcripts", "prep", "colab", "extract")
 
 
 class PipelineService:
@@ -85,7 +88,7 @@ class PipelineService:
         today_min_age_min: int | None = None,
         local_today: date | None = None,
     ) -> PullResult:
-        """Pull archive recordings from OCI enforcing 1-hr age floor and copy-only safety for today."""
+        """Pull archive recordings from OCI after the configured age floor, copying today's files safely."""
         cfg = self._config_provider.get_config()
         today = local_today or date.today()
         remote_today = self._transfer.get_remote_today(cfg)
@@ -215,15 +218,82 @@ class PipelineService:
             if not apply:
                 res.created_wavs.append(dst)
                 continue
+            start_sec: int | None = None
+            duration_sec: int | None = None
+            if cfg.trim_to_bulletin_window:
+                chunk_dur = parse_chunk_duration_minutes(item.local_path.name, default_min=cfg.chunk_duration_min)
+                bounds = compute_bulletin_slice_bounds(
+                    item.chunk_start_min,
+                    cfg.windows_for_station(item.station_id),
+                    chunk_duration_min=chunk_dur,
+                    pre_margin_min=cfg.trim_pre_margin_min,
+                    post_margin_min=cfg.trim_post_margin_min,
+                )
+                if bounds is not None:
+                    start_sec, duration_sec = bounds
             if self._transcoder.convert_to_wav(
                 item.local_path,
                 dst,
                 sample_rate=cfg.wav_sample_rate,
                 channels=cfg.wav_channels,
+                start_sec=start_sec,
+                duration_sec=duration_sec,
             ):
                 res.created_wavs.append(dst)
-                self._emit(f"prep [{idx}/{total_candidates}] {item.station_id}/{wav_name}")
+                slice_note = f" (slice={start_sec}s+{duration_sec}s)" if duration_sec else ""
+                self._emit(f"prep [{idx}/{total_candidates}] {item.station_id}/{wav_name}{slice_note}")
         return res
+
+    def run_pull_transcripts(
+        self,
+        *,
+        stations: list[str] | None = None,
+        apply: bool = False,
+    ) -> TranscriptPullResult:
+        """Pull finished `.txt` transcripts from OCI `remote_transcripts_dir` into local `transcripts_dir`."""
+        cfg = self._config_provider.get_config()
+        pulled = self._transfer.sync_transcripts(
+            cfg,
+            local_transcripts_dir=self._transcripts_dir,
+            stations=list(stations or []),
+            apply=apply,
+        )
+        return TranscriptPullResult(apply=apply, pulled_files=pulled)
+
+    def match_bulletin_audio_file(self, path: Path) -> PulledAudioFile | None:
+        """Return a `PulledAudioFile` if `path` is an audio chunk overlapping a configured bulletin window."""
+        if path.suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES:
+            return None
+        try:
+            rel_parts = path.resolve().relative_to(self._archive_dir.resolve()).parts
+        except ValueError:
+            rel_parts = path.parts
+        rec_date: date | None = None
+        station_id = ""
+        for idx, part in enumerate(rel_parts[:-1]):
+            parsed = parse_date_dir(part)
+            if parsed is not None:
+                rec_date = parsed
+                if idx + 1 < len(rel_parts) - 1:
+                    station_id = rel_parts[idx + 1]
+                break
+        if rec_date is None or not station_id:
+            return None
+        cfg = self._config_provider.get_config()
+        windows = cfg.windows_for_station(station_id)
+        if not windows:
+            return None
+        chunk_min = parse_chunk_time_minutes(path.name)
+        chunk_dur = parse_chunk_duration_minutes(path.name, default_min=cfg.chunk_duration_min)
+        if not overlaps_bulletin_windows(chunk_min, windows, chunk_duration_min=chunk_dur):
+            return None
+        return PulledAudioFile(
+            station_id=station_id,
+            recording_date=rec_date,
+            local_path=path,
+            chunk_start_min=chunk_min,
+            overlaps_bulletin=True,
+        )
 
     def run_extract(
         self,
@@ -336,6 +406,7 @@ class PipelineService:
         include_today: bool = False,
         today_min_age_min: int | None = None,
         colab_only_on_bulletin_overlap: bool = False,
+        colab_include_past_wavs: bool = False,
         local_today: date | None = None,
     ) -> SyncRunResult:
         """Run selected pipeline stages with smart bulletin-overlap gating for `prep` and `colab`."""
@@ -368,14 +439,21 @@ class PipelineService:
                 f"({len(pull_res.bulletin_overlapping_files)} overlapping bulletin windows)"
             )
 
-        skip_colab_for_no_overlap = (
+        if "pull_transcripts" in requested:
+            self._emit("stage: pull_transcripts")
+            tp_res = self.run_pull_transcripts(stations=stations, apply=apply)
+            run_result.pull_transcripts = tp_res
+            run_result.stages_executed.append("pull_transcripts")
+            self._emit(f"pull_transcripts complete: {len(tp_res.pulled_files)} transcript file(s)")
+
+        skip_prep_for_no_overlap = (
             colab_only_on_bulletin_overlap
             and pulled_files is not None
             and not any(f.overlaps_bulletin for f in pulled_files)
         )
 
         if "prep" in requested:
-            if skip_colab_for_no_overlap:
+            if skip_prep_for_no_overlap:
                 reason = "no newly pulled files overlap configured bulletin windows"
                 run_result.stages_skipped["prep"] = reason
                 self._emit(f"skipping prep: {reason}")
@@ -396,29 +474,29 @@ class PipelineService:
                 self._emit(f"prep complete: {len(prep_res.created_wavs)} WAV(s) prepared")
 
         if "colab" in requested:
-            if skip_colab_for_no_overlap:
-                reason = "no newly pulled files overlap configured bulletin windows"
-                run_result.stages_skipped["colab"] = reason
-                self._emit(f"skipping colab: {reason}")
-            else:
-                self._emit("stage: colab")
-                cfg = self._config_provider.get_config()
-                run_result.colab = self._colab_runner.run_colab(
-                    pending_wavs_dir=cfg.pending_wavs_dir,
-                    transcripts_dir=self._transcripts_dir,
-                    gpu=gpu,
-                    apply=apply,
-                    allow_t4_fallback=allow_t4_fallback,
-                    batch_days=batch_days,
-                    keep_wav=keep_wav,
-                    stations=stations,
-                    date_mode=date_mode,
-                    dates=dates,
-                    last_days=last_days,
-                    local_today=local_today,
-                )
-                run_result.stages_executed.append("colab")
-                self._emit(f"colab stage status: {run_result.colab.get('status')}")
+            # The runner checks the pending queue before provisioning a GPU.
+            # When `colab_include_past_wavs` is enabled, drain all pending WAVs (including past days
+            # left behind by earlier failed runs) while keeping pull/prep scoped to `date_mode`.
+            self._emit("stage: colab")
+            cfg = self._config_provider.get_config()
+            colab_date_mode = "all" if colab_include_past_wavs else date_mode
+            colab_dates = [] if colab_include_past_wavs else dates
+            run_result.colab = self._colab_runner.run_colab(
+                pending_wavs_dir=cfg.pending_wavs_dir,
+                transcripts_dir=self._transcripts_dir,
+                gpu=gpu,
+                apply=apply,
+                allow_t4_fallback=allow_t4_fallback,
+                batch_days=batch_days,
+                keep_wav=keep_wav,
+                stations=stations,
+                date_mode=colab_date_mode,
+                dates=colab_dates,
+                last_days=last_days,
+                local_today=local_today,
+            )
+            run_result.stages_executed.append("colab")
+            self._emit(f"colab stage status: {run_result.colab.get('status')}")
 
         if "extract" in requested:
             self._emit("stage: extract")

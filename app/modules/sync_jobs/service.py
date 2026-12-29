@@ -560,16 +560,17 @@ class SyncJobsService:
         force = bool(raw.get("force", False))
         recheck_archive = bool(raw.get("recheck_archive", False))
         colab_only_bulletin = bool(raw.get("colab_only_on_bulletin_overlap", False))
+        colab_include_past_raw = raw.get("colab_include_past_wavs")
         today_min_age_raw = raw.get("today_min_age_min")
 
         if date_mode == "today":
             # Today-only live sync safety guardrails:
             # 1. Resolve today's DDMMYY dynamically.
-            # 2. Enforce >= 1-hour age floor (configurable in sync_jobs.yaml, default 60m).
+            # 2. Enforce the configured age floor before copying today's recordings.
             # 3. Copy missing files only (skip_existing=True, force=False) and NEVER delete OCI source (keep_remote=True).
-            # 4. Run Colab only when newly pulled files overlap configured bulletin windows.
+            # 4. Run prep only when newly pulled files overlap configured bulletin windows; drain past pending WAVs in Colab by default.
             today_cfg = self._config_provider.get_config().today_live_sync
-            min_age_floor = max(1, int(today_cfg.get("today_min_age_min", 60)))
+            min_age_floor = max(1, int(today_cfg.get("today_min_age_min", 20)))
             requested_age = min_age_floor if today_min_age_raw is None else int(today_min_age_raw)
             dates = [local_now.strftime("%d%m%y")]
             include_today = True
@@ -581,14 +582,22 @@ class SyncJobsService:
             colab_only_bulletin = bool(
                 raw.get("colab_only_on_bulletin_overlap", today_cfg.get("colab_only_on_bulletin_overlap", True))
             )
+            colab_include_past_wavs = (
+                bool(today_cfg.get("colab_include_past_wavs", True))
+                if colab_include_past_raw is None
+                else bool(colab_include_past_raw)
+            )
         else:
-            today_min_age_min = 60 if today_min_age_raw is None else max(0, int(today_min_age_raw))
+            today_min_age_min = 20 if today_min_age_raw is None else max(0, int(today_min_age_raw))
             if date_mode == "custom":
                 if not dates:
                     raise ValidationError("Custom date mode requires at least one DDMMYY date")
                 for d in dates:
                     if not DDMMYY_RE.fullmatch(d):
                         raise ValidationError(f"Invalid date '{d}' (expected DDMMYY)")
+                colab_include_past_wavs = False if colab_include_past_raw is None else bool(colab_include_past_raw)
+            else:
+                colab_include_past_wavs = True if colab_include_past_raw is None else bool(colab_include_past_raw)
 
         stations_raw = raw.get("stations") or []
         stations = [str(s).strip() for s in stations_raw if str(s).strip()] if isinstance(stations_raw, list) else []
@@ -613,6 +622,7 @@ class SyncJobsService:
             "include_today": include_today,
             "today_min_age_min": today_min_age_min,
             "colab_only_on_bulletin_overlap": colab_only_bulletin,
+            "colab_include_past_wavs": colab_include_past_wavs,
             "keep_wav": bool(raw.get("keep_wav", False)),
             "verbose": bool(raw.get("verbose", False)),
         }
@@ -705,7 +715,7 @@ def _normalize_schedule_params(params: dict[str, Any], cfg: Any) -> dict[str, An
     if not isinstance(stages, list) or not stages:
         out["stages"] = list(cfg.default_stages)
     if not out.get("gpu"):
-        out["gpu"] = cfg.default_gpu
+        out.pop("gpu", None)
     date_mode = str(out.get("date_mode") or "last_days").strip().lower()
     if date_mode not in VALID_DATE_MODES:
         raise ValidationError(f"Invalid schedule date_mode '{date_mode}'")

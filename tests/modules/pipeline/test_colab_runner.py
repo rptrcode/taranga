@@ -25,10 +25,21 @@ class ColabRunnerTests(unittest.TestCase):
     """Verifies GPU preference parsing, batching, bundle pack/unpack, dry-run, retry/fallback, and cleanup."""
 
     def test_parse_gpu_preferences(self) -> None:
+        self.assertEqual(parse_gpu_preferences(None), ["T4"])
+        self.assertEqual(parse_gpu_preferences("invalid"), ["T4"])
         self.assertEqual(parse_gpu_preferences("L4", allow_t4_fallback=False), ["L4"])
         self.assertEqual(parse_gpu_preferences("L4", allow_t4_fallback=True), ["L4", "T4"])
         self.assertEqual(parse_gpu_preferences("auto"), ["L4", "T4"])
         self.assertEqual(parse_gpu_preferences("A100,L4"), ["A100", "L4"])
+
+    def test_checked_in_config_defaults_to_l4_with_t4_fallback(self) -> None:
+        project_root = Path(__file__).resolve().parents[3]
+        cfg = YamlOciConfigProvider(project_root / "config/oci.yaml").get_config()
+        self.assertEqual(cfg.default_gpu, "L4")
+        self.assertTrue(cfg.allow_t4_fallback)
+        self.assertEqual(parse_gpu_preferences(cfg.default_gpu, allow_t4_fallback=cfg.allow_t4_fallback), ["L4", "T4"])
+        self.assertEqual(cfg.batch_days, 30)
+        self.assertEqual(cfg.max_batch_wavs, 30)
 
     def test_discover_and_batch_wavs_by_day_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,6 +60,23 @@ class ColabRunnerTests(unittest.TestCase):
             self.assertEqual(len(capped), 2)
             self.assertEqual(len(capped[0].wav_items), 2)
             self.assertEqual(len(capped[1].wav_items), 1)
+
+            same_day = root / "AIR_Mysuru" / "211226_0615_16k.wav"
+            same_day.write_bytes(b"wav")
+            single_wav_batches = build_colab_batches(
+                discover_pending_wavs(root, stations_filter=["AIR_Mysuru"]), batch_days=5, max_batch_wavs=1
+            )
+            self.assertEqual(len(single_wav_batches), 4)
+            self.assertTrue(all(len(batch.wav_items) == 1 for batch in single_wav_batches))
+
+            # Batches must never mix multiple stations even when batch_days and max_batch_wavs allow more items.
+            st2 = root / "AIR_Dharwad"
+            st2.mkdir()
+            (st2 / "211226_0650_16k.wav").write_bytes(b"wav")
+            multi_st_batches = build_colab_batches(discover_pending_wavs(root), batch_days=5, max_batch_wavs=10)
+            self.assertEqual(len(multi_st_batches), 2)
+            self.assertTrue(all(len(batch.stations) == 1 for batch in multi_st_batches))
+            self.assertEqual([batch.stations[0] for batch in multi_st_batches], ["AIR_Dharwad", "AIR_Mysuru"])
 
     def test_pack_bundle_and_unpack_results_safely(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -210,8 +238,8 @@ class ColabRunnerTests(unittest.TestCase):
                 # Simulate L4 unavailable -> falls back to T4.
                 if cmd[1] == "new" and "L4" in cmd:
                     return subprocess.CompletedProcess(cmd, 1, "", "L4 unavailable")
-                # Simulate transient upload timeout on first batch upload attempt -> retries and succeeds.
-                if cmd[1] == "upload" and "batch_1.tar.gz" in cmd[-1]:
+                # Simulate transient upload timeout on first WAV upload attempt -> retries and succeeds.
+                if cmd[1] == "upload" and "batch_1_wav_1.tar.gz" in cmd[-1]:
                     upload_attempts["batch"] += 1
                     if upload_attempts["batch"] == 1:
                         return subprocess.CompletedProcess(cmd, 1, "", "TimeoutError: The write operation timed out")
@@ -421,3 +449,238 @@ def test_resolve_colab_binary_finds_user_local_bin_with_minimal_path(
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
 
     assert resolve_colab_binary("colab") == str(colab_exe)
+
+
+def test_colab_worker_collect_station_kannada_terms_uses_defined_regex() -> None:
+    """`collect_station_kannada_terms()` in colab/daily_merged_pipeline.py uses `KANNADA_WORD_RE`."""
+    import ast
+    import re as _re
+
+    script_path = Path(__file__).resolve().parents[3] / "colab" / "daily_merged_pipeline.py"
+    source = script_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    # Extract KANNADA_WORD_RE and collect_station_kannada_terms directly from the Colab worker source.
+    ns: dict[str, object] = {"re": _re}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "KANNADA_WORD_RE" for t in node.targets
+        ):
+            exec(compile(ast.Module(body=[node], type_ignores=[]), str(script_path), "exec"), ns)
+        elif isinstance(node, ast.FunctionDef) and node.name == "collect_station_kannada_terms":
+            exec(compile(ast.Module(body=[node], type_ignores=[]), str(script_path), "exec"), ns)
+
+    collect_fn = ns["collect_station_kannada_terms"]
+    titles, words = collect_fn(  # type: ignore[operator]
+        {
+            "stations": {
+                "AIR_Mysuru": {
+                    "regular_slots": {"0600": {"kn": "ಪ್ರಭಾತ ಗೀತೆ"}},
+                    "weekly_slots": {"Sunday": {"0800": {"kn": "ರಂಗ ಸಂಗೀತ"}}},
+                }
+            }
+        }
+    )
+    assert titles == ["ಪ್ರಭಾತ ಗೀತೆ", "ರಂಗ ಸಂಗೀತ"]
+    assert words == ["ಪ್ರಭಾತ", "ಗೀತೆ", "ರಂಗ", "ಸಂಗೀತ"]
+
+
+def test_colab_worker_whisper_prompt_respects_token_cap() -> None:
+    """`_build_whisper_prompt_ids()` caps prompt length by actual token count (<=120)."""
+    import ast
+    import logging
+    import re as _re
+
+    script_path = Path(__file__).resolve().parents[3] / "colab" / "daily_merged_pipeline.py"
+    source = script_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    class _FakeTensor(list):
+        @property
+        def shape(self) -> tuple[int]:
+            return (len(self),)
+
+        def to(self, *, device: str):
+            _ = device
+            return self
+
+    class _FakeProcessor:
+        def get_prompt_ids(self, text: str, return_tensors: str = "pt") -> _FakeTensor:
+            _ = return_tensors
+            # Simulate Kannada UTF-8 byte-level BPE (~3 tokens per char).
+            return _FakeTensor(range(len(text.encode("utf-8"))))
+
+    ns: dict[str, object] = {
+        "re": _re,
+        "logging": logging,
+        "WhisperProcessor": object,
+        "torch": type("_FakeTorch", (), {"Tensor": _FakeTensor, "tensor": lambda data, device="cpu": _FakeTensor(data)}),
+    }
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "KANNADA_WORD_RE" for t in node.targets
+        ):
+            exec(compile(ast.Module(body=[node], type_ignores=[]), str(script_path), "exec"), ns)
+        elif isinstance(node, ast.FunctionDef) and node.name in {
+            "collect_station_kannada_terms",
+            "_build_whisper_prompt_ids",
+        }:
+            exec(compile(ast.Module(body=[node], type_ignores=[]), str(script_path), "exec"), ns)
+
+    build_fn = ns["_build_whisper_prompt_ids"]
+    many_slots = {f"{i:04d}": {"kn": f"ಕಾರ್ಯಕ್ರಮ {i} ಸಂಗೀತ"} for i in range(30)}
+    prompt_ids = build_fn(  # type: ignore[operator]
+        _FakeProcessor(),
+        {"stations": {"AIR_Mysuru": {"regular_slots": many_slots}}},
+        "cuda",
+        logging.getLogger("test"),
+    )
+    assert prompt_ids is not None
+    assert len(prompt_ids) <= 120
+
+
+def test_runner_preserves_wavs_when_batch_produces_zero_transcripts(tmp_path: Path) -> None:
+    """When Colab returns an empty results tarball (e.g. ASR error), local WAVs must NOT be deleted."""
+    from app.core.exceptions import ServiceUnavailableError
+
+    pending = tmp_path / "pending_wavs" / "AIR_Mysuru"
+    pending.mkdir(parents=True)
+    wav = pending / "211226_0600_16k.wav"
+    wav.write_bytes(b"RIFF")
+
+    worker = tmp_path / "daily_merged_pipeline.py"
+    worker.write_text("print('ok')\n", encoding="utf-8")
+    stations_yaml = tmp_path / "stations.yaml"
+    stations_yaml.write_text("stations:\n  AIR_Mysuru:\n    display_name: Mysuru\n", encoding="utf-8")
+    headings_yaml = tmp_path / "program_headings.yaml"
+    headings_yaml.write_text("common_program_headings: {}\n", encoding="utf-8")
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text(
+        f"colab:\n  default_gpu: T4\n  provision_retries: 0\n  upload_retries: 0\n  pipeline_script: {worker}\n",
+        encoding="utf-8",
+    )
+
+    def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        _ = input_text
+        if cmd[1] == "download":
+            with tarfile.open(Path(cmd[-1]), "w:gz"):
+                pass  # empty results tarball
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=stations_yaml,
+        program_headings_path=headings_yaml,
+        cmd_runner=fake_cmd,
+        sleep_fn=lambda _s: None,
+    )
+    with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+        try:
+            runner.run_colab(
+                pending_wavs_dir=tmp_path / "pending_wavs",
+                transcripts_dir=tmp_path / "transcripts",
+                gpu="T4",
+                apply=True,
+            )
+            raise AssertionError("Expected ServiceUnavailableError on empty results tarball")
+        except ServiceUnavailableError as exc:
+            assert "0 transcript files" in exc.detail
+
+    assert wav.is_file(), "Local WAV must be preserved when Colab produces 0 transcripts"
+
+
+def test_colab_worker_caps_slot_continuation_lines_and_news_tail(tmp_path: Path) -> None:
+    """Stage 1.5 must keep short speaker/sponsor continuations but never glue trailing news/songs onto a slot."""
+    import importlib.util
+    import sys
+    import types
+
+    stub_names = ("librosa", "numpy", "soundfile", "torch", "transformers", "transformers.generation", "transformers.generation.streamers")
+    stubs: dict[str, object] = {}
+    for name in stub_names:
+        if name not in sys.modules:
+            mod_stub = types.ModuleType(name)
+            if name == "numpy":
+                setattr(mod_stub, "ndarray", object)
+            elif name == "torch":
+                setattr(mod_stub, "Tensor", object)
+                setattr(mod_stub, "dtype", object)
+            elif name == "transformers":
+                for attr in (
+                    "AutoModelForCausalLM",
+                    "AutoTokenizer",
+                    "BitsAndBytesConfig",
+                    "WhisperForConditionalGeneration",
+                    "WhisperProcessor",
+                ):
+                    setattr(mod_stub, attr, object)
+            elif name == "transformers.generation.streamers":
+                setattr(mod_stub, "BaseStreamer", object)
+            stubs[name] = mod_stub
+
+    project_root = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("daily_merged_pipeline", project_root / "colab/daily_merged_pipeline.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(mod)
+
+    st_dir = tmp_path / "AIR_Bijapur"
+    st_dir.mkdir()
+    raw_file = st_dir / "231226_0600_231226_16k_vaani_medium_kannada.txt"
+    long_news = "ಲೋಕಸಭೆಯಲ್ಲಿ ಮಸೂದೆ ಅಂಗೀಕಾರವಾಯಿತು. " * 40
+    raw_file.write_text(
+        "\n".join(
+            [
+                "0610 ಚಿಂತನ ಕಾರ್ಯಕ್ರಮ.",
+                "ಪ್ರಸ್ತುತಿ ಡಾ. ರಮೇಶ್.",
+                "2103 ಕ್ರೀಡಾ ಲೋಕ ಕಾರ್ಯಕ್ರಮ.",
+                "ಬ್ಯಾಡ್ಮಿಂಟನ್ ಅಭಿವೃದ್ಧಿ ಕುರಿತು ಚರ್ಚೆ.",
+                "ಆಕಾಶವಾಣಿ ವಾರ್ತೆಗಳು ಓದುತ್ತಿರುವವರು.",
+                long_news,
+                "ಮತ್ತೊಂದು ದೀರ್ಘ ಸುದ್ದಿ ಸಾಲು " * 25,
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    slots = mod.extract_dated_slots_from_raw(raw_file, tmp_path, station_config={})
+    assert len(slots) == 2
+    assert "ಡಾ. ರಮೇಶ್" in str(slots[0]["text"])
+    assert "ಬ್ಯಾಡ್ಮಿಂಟನ್" in str(slots[1]["text"])
+    assert "ಲೋಕಸಭೆಯಲ್ಲಿ" not in str(slots[1]["text"])
+    assert len(str(slots[1]["text"])) <= mod.MAX_SLOT_CHARS + 1
+
+
+def test_colab_progress_tracker_writes_live_station_stage_table(tmp_path: Path) -> None:
+    """ColabProgressTracker updates per-station stage/progress in-place into logs/colab_progress.txt."""
+    from app.modules.pipeline.colab import ColabBatch, ColabProgressTracker
+
+    batches = [
+        ColabBatch(
+            index=1,
+            day_keys=[("AIR_Bhadravati", "201226"), ("AIR_Bhadravati", "231226")],
+            wav_items=[("AIR_Bhadravati", tmp_path / "201226_0600_16k.wav"), ("AIR_Bhadravati", tmp_path / "231226_0600_16k.wav")],
+        ),
+        ColabBatch(index=2, day_keys=[("AIR_Dharwad", "241226")], wav_items=[("AIR_Dharwad", tmp_path / "241226_0645_16k.wav")]),
+    ]
+    progress_file = tmp_path / "logs" / "colab_progress.txt"
+    tracker = ColabProgressTracker(batches, session_name="taranga-test", gpu="T4", progress_path=progress_file)
+    assert progress_file.is_file()
+    assert "AIR_Bhadravati" in progress_file.read_text(encoding="utf-8")
+
+    tracker.start_batch(1)
+    tracker.feed_line("[colab] Batch 1/2: uploading WAV 2/2 (AIR_Bhadravati/b.wav, 11.8 MB)")
+    tracker.feed_line("18:01:00 [DEBG] [S1/4 ASR] 2/2 | 17.6s")
+    tracker.feed_line("18:02:00 [INFO] [stage2-en] AIR_Bhadravati/201226_combined_kannada.txt")
+    tracker.feed_line("18:03:00 [INFO] [stage3-refine-dual] AIR_Bhadravati/201226_combined_kannada.txt")
+    tracker.feed_line("18:04:00 [DEBG] [HEARTBT ] 2/5 (bs=2) | 365/1175 tok (3.0 tok/s) | vram=7.9G | 2m00s")
+    mid_text = progress_file.read_text(encoding="utf-8")
+    assert "Stage 3 CLN" in mid_text
+    assert "365/1175 tok (3.0 tok/s)" in mid_text
+
+    tracker.feed_line("18:08:02 [INFO] FINAL SUMMARY | ASR(done=2, time=47.64s) | En(done=2, time=283.24s) | Clean(done=2, time=657.29s)")
+    tracker.finish_batch(1)
+    final_text = progress_file.read_text(encoding="utf-8")
+    assert "ASR 48s · EN 4m43s · CLN 10m57s" in final_text
+    assert "Batches: 1/2" in final_text

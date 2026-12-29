@@ -4,9 +4,22 @@ import { useToastStore } from "../../core/toastStore";
 import type { SyncJob, SyncSchedule } from "../../core/types";
 import { useSyncJobsStore } from "./syncJobsStore";
 
-const ALL_STAGES = ["pull", "prep", "colab", "extract"] as const;
+const ALL_STAGES = ["pull", "pull_transcripts", "prep", "colab", "extract"] as const;
+const DEFAULT_LOCAL_STAGES = ["pull", "pull_transcripts", "extract"] as const;
+const STAGE_LABELS: Record<string, string> = {
+  pull: "Pull Audio",
+  pull_transcripts: "Pull Transcripts",
+  prep: "Prep WAVs (OCI)",
+  colab: "Colab (OCI)",
+  extract: "Extract",
+};
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const INPLACE_PROGRESS_RE = /^((?:pull|prep|extract)\s+\[[^\]]+\]\s+[^:]+):/i;
+const INPLACE_PROGRESS_RE = /^((?:pull|pull_transcripts|prep|extract)\s+\[[^\]]+\]\s+[^:]+):/i;
+const COLAB_INPLACE_PATTERNS: Array<{ re: RegExp; key: (m: RegExpExecArray) => string }> = [
+  { re: /^\[[^\]]+\]\s+\[colab hb\]\s+([^|]+)\|/i, key: (m) => `colab-hb:${m[1].trim().toLowerCase()}` },
+  { re: /\[HEARTBT\s*\]\s+([^\s|]+)/i, key: (m) => `colab-heartbt:${m[1].trim().toLowerCase()}` },
+  { re: /^\[colab\]\s+(Batch \d+\/\d+):\s+uploading WAV/i, key: (m) => `colab-upload:${m[1].toLowerCase()}` },
+];
 
 function compactLogLines(raw: string): string {
   if (!raw) return "";
@@ -18,10 +31,23 @@ function compactLogLines(raw: string): string {
     // Handle carriage-return progress updates (e.g., tqdm / HF download bars)
     const crParts = rawLine.split("\r");
     const line = crParts[crParts.length - 1];
+    const trimmed = line.trim();
 
-    const match = INPLACE_PROGRESS_RE.exec(line.trim());
+    let key: string | null = null;
+    const match = INPLACE_PROGRESS_RE.exec(trimmed);
     if (match) {
-      const key = match[1].toLowerCase();
+      key = match[1].toLowerCase();
+    } else {
+      for (const pat of COLAB_INPLACE_PATTERNS) {
+        const cm = pat.re.exec(trimmed);
+        if (cm) {
+          key = pat.key(cm);
+          break;
+        }
+      }
+    }
+
+    if (key) {
       const existingIdx = keyToIndex.get(key);
       if (existingIdx !== undefined) {
         out[existingIdx] = line;
@@ -182,7 +208,7 @@ export const SyncJobsPanel: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
 
   // Sync launcher form state
-  const [selectedStages, setSelectedStages] = useState<string[]>([...ALL_STAGES]);
+  const [selectedStages, setSelectedStages] = useState<string[]>([...DEFAULT_LOCAL_STAGES]);
   const [dateMode, setDateMode] = useState<"last_days" | "today" | "all" | "custom">("last_days");
   const [lastDays, setLastDays] = useState(2);
   const [customDates, setCustomDates] = useState("");
@@ -190,6 +216,7 @@ export const SyncJobsPanel: React.FC = () => {
   const [applyMode, setApplyMode] = useState(true);
   const [forceRun, setForceRun] = useState(false);
   const [includeToday, setIncludeToday] = useState(false);
+  const [colabIncludePastWavs, setColabIncludePastWavs] = useState(true);
   const [verboseLog, setVerboseLog] = useState(false);
 
   // New schedule inline form state
@@ -201,8 +228,9 @@ export const SyncJobsPanel: React.FC = () => {
   const [schedInterval, setSchedInterval] = useState(60);
   const [schedWinStart, setSchedWinStart] = useState("07:00");
   const [schedWinEnd, setSchedWinEnd] = useState("23:00");
-  const [schedStages, setSchedStages] = useState<string[]>(["pull", "prep", "colab", "extract"]);
+  const [schedStages, setSchedStages] = useState<string[]>([...DEFAULT_LOCAL_STAGES]);
   const [schedDateMode, setSchedDateMode] = useState<"last_days" | "today" | "all">("last_days");
+  const [schedIncludePastWavs, setSchedIncludePastWavs] = useState(true);
 
   // Log display & daily-sync clubbing state
   const [compactLogs, setCompactLogs] = useState(true);
@@ -254,7 +282,7 @@ export const SyncJobsPanel: React.FC = () => {
 
   const activeJob = jobs.find((j) => j.status === "running" || j.status === "queued") || systemStatus?.active_job || null;
   const supportedGpus = systemStatus?.colab?.supported_gpus || ["T4", "L4", "A100"];
-  const defaultGpu = systemStatus?.colab?.default_gpu || "L4";
+  const defaultGpu = systemStatus?.colab?.default_gpu || "T4";
 
   const archive = systemStatus?.archive;
   const pendingWavs = systemStatus?.pending_wavs;
@@ -270,7 +298,7 @@ export const SyncJobsPanel: React.FC = () => {
     <section id="sync-jobs-panel" className="canvas-panel">
       <div className="canvas-panel-header">
         <div>
-          <h2>⚡ Sync, Colab Quota &amp; Background Jobs</h2>
+          <h2>⚡ Sync &amp; Background Jobs</h2>
           <p className="panel-subtitle">
             Monitor OCI archive sync, Google Colab compute quota, live job logs, and automated schedules.
           </p>
@@ -362,30 +390,6 @@ export const SyncJobsPanel: React.FC = () => {
             )}
           </article>
 
-          {/* Pending WAVs Card */}
-          <article className="sync-kpi-card">
-            <div className="sync-kpi-head">
-              <span className="sync-kpi-label">Pending Colab WAVs</span>
-              <span className={`sync-badge ${(pendingWavs?.total || 0) > 0 ? "is-warn" : "is-success"}`}>
-                {(pendingWavs?.total || 0) > 0 ? "Queued" : "Clear"}
-              </span>
-            </div>
-            <div className="sync-kpi-value">
-              {pendingWavs?.total ?? 0} <span className="sync-kpi-unit">files</span>
-            </div>
-            {pendingWavs?.by_station && pendingWavs.by_station.length > 0 ? (
-              <div className="sync-chip-list">
-                {pendingWavs.by_station.map((st) => (
-                  <span key={st.station} className="sync-mini-chip">
-                    {st.station}: <strong>{st.count}</strong>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="sync-kpi-note">All prepared bulletins are transcribed.</p>
-            )}
-          </article>
-
           {/* Extract Cache & Remote Card */}
           <article className="sync-kpi-card">
             <div className="sync-kpi-head">
@@ -444,6 +448,7 @@ export const SyncJobsPanel: React.FC = () => {
                 apply: applyMode,
                 force: forceRun,
                 include_today: includeToday,
+                colab_include_past_wavs: colabIncludePastWavs,
                 verbose: verboseLog,
               };
               if (dateMode === "last_days") {
@@ -475,7 +480,7 @@ export const SyncJobsPanel: React.FC = () => {
                         onClick={() => toggleStage(stage, selectedStages, setSelectedStages)}
                       >
                         {active ? "✓ " : ""}
-                        {stage}
+                        {STAGE_LABELS[stage] || stage}
                       </button>
                     );
                   })}
@@ -487,7 +492,11 @@ export const SyncJobsPanel: React.FC = () => {
                 <select
                   className="control"
                   value={dateMode}
-                  onChange={(e) => setDateMode(e.target.value as "last_days" | "today" | "all" | "custom")}
+                  onChange={(e) => {
+                    const nextMode = e.target.value as "last_days" | "today" | "all" | "custom";
+                    setDateMode(nextMode);
+                    setColabIncludePastWavs(nextMode !== "custom");
+                  }}
                 >
                   <option value="last_days">Last N days</option>
                   <option value="today">Today only</option>
@@ -523,17 +532,19 @@ export const SyncJobsPanel: React.FC = () => {
                 </label>
               )}
 
-              <label className="admin-setting-field sync-narrow-field">
-                <span>GPU</span>
-                <select className="control" value={gpu} onChange={(e) => setGpu(e.target.value)}>
-                  <option value="">Default ({defaultGpu})</option>
-                  {supportedGpus.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {selectedStages.includes("colab") && (
+                <label className="admin-setting-field sync-narrow-field">
+                  <span>GPU</span>
+                  <select className="control" value={gpu} onChange={(e) => setGpu(e.target.value)}>
+                    <option value="">Default ({defaultGpu})</option>
+                    {supportedGpus.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
 
             <div className="sync-form-footer">
@@ -550,6 +561,16 @@ export const SyncJobsPanel: React.FC = () => {
                   <input type="checkbox" checked={includeToday} onChange={(e) => setIncludeToday(e.target.checked)} />
                   <span>Include today</span>
                 </label>
+                {selectedStages.includes("colab") && (
+                  <label className="sync-check-pill" title="Drain older pending WAVs in Colab even when Pull/Prep is scoped to Today or Last N days">
+                    <input
+                      type="checkbox"
+                      checked={colabIncludePastWavs}
+                      onChange={(e) => setColabIncludePastWavs(e.target.checked)}
+                    />
+                    <span>Include past WAVs</span>
+                  </label>
+                )}
                 <label className="sync-check-pill">
                   <input type="checkbox" checked={verboseLog} onChange={(e) => setVerboseLog(e.target.checked)} />
                   <span>Verbose</span>
@@ -841,6 +862,7 @@ export const SyncJobsPanel: React.FC = () => {
                     stages: schedStages,
                     date_mode: schedDateMode,
                     last_days: 2,
+                    colab_include_past_wavs: schedIncludePastWavs,
                     apply: true,
                   },
                 };
@@ -972,11 +994,21 @@ export const SyncJobsPanel: React.FC = () => {
                         onClick={() => toggleStage(stage, schedStages, setSchedStages)}
                       >
                         {active ? "✓ " : ""}
-                        {stage}
+                        {STAGE_LABELS[stage] || stage}
                       </button>
                     );
                   })}
                 </div>
+                {schedStages.includes("colab") && (
+                  <label className="sync-check-pill" title="Drain older pending WAVs during Colab stage">
+                    <input
+                      type="checkbox"
+                      checked={schedIncludePastWavs}
+                      onChange={(e) => setSchedIncludePastWavs(e.target.checked)}
+                    />
+                    <span>Include past WAVs</span>
+                  </label>
+                )}
                 <button type="submit" className="btn btn-primary" disabled={!schedName.trim() || !schedStages.length}>
                   Save Schedule
                 </button>
@@ -999,6 +1031,9 @@ export const SyncJobsPanel: React.FC = () => {
                           {sc.enabled ? "Enabled" : "Paused"}
                         </span>
                         <span className="sync-mini-chip">{formatCadence(sc)}</span>
+                        {sc.params?.colab_include_past_wavs !== false && String(sc.params?.date_mode || "") !== "custom" && (
+                          <span className="sync-mini-chip">+ Past WAVs</span>
+                        )}
                         {sc.next_station && <span className="sync-mini-chip">Next: {sc.next_station}</span>}
                       </div>
 

@@ -25,8 +25,8 @@ remote_pull:
 colab:
   default_gpu: L4
   supported_gpus:
-    - T4
     - L4
+    - T4
     - A100
   usage_ttl_seconds: 30
   usage_command:
@@ -34,6 +34,7 @@ colab:
     - usage
 
 # Background sync runner settings (wired to Step 11 `app.pipeline` CLI).
+# OCI runs `prep` + `colab` via `taranga-oci-watcher.service`; local host pulls audio + transcripts and extracts.
 runner:
   command:
     - python
@@ -42,19 +43,18 @@ runner:
     - sync
   default_stages:
     - pull
-    - prep
-    - colab
+    - pull_transcripts
     - extract
 
 # Recurring schedule background loop poll interval (seconds).
 scheduler:
   poll_interval_seconds: 15
 
-# Default preset for smart 1-hour same-day live sync (Today files + schedule).
+# Default preset for smart 1-hour same-day live sync (Today audio + OCI transcripts + local extract).
 # - Batches all stations together every 60m (07:00-23:00).
-# - Skips any OCI file captured/modified within the last 60 minutes.
+# - Skips any OCI file captured/modified within the last 20 minutes.
 # - Copies only files missing at destination; NEVER deletes OCI source files (next day's daily job removes them).
-# - Skips `prep` & `colab` unless newly pulled files overlap a station's bulletin time window.
+# - Pulls finished `.txt` transcripts from OCI and rebuilds `web/data/*.json` locally (~1-2s CPU).
 today_live_sync:
   name: "Today Live Sync (1h Smart Batch)"
   cadence: interval
@@ -62,15 +62,15 @@ today_live_sync:
   window_end_hhmm: "23:00"
   interval_minutes: 60
   rotate_stations: false
-  today_min_age_min: 60
+  today_min_age_min: 20  # Minimum age in minutes for Today Live Sync (>= 1).
   keep_remote: true
   skip_existing: true
   colab_only_on_bulletin_overlap: true
+  colab_include_past_wavs: false
   apply: true
   stages:
     - pull
-    - prep
-    - colab
+    - pull_transcripts
     - extract
   stations:
     - AIR_Mysuru

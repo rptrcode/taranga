@@ -110,6 +110,8 @@ COMBINED_SUFFIX = "_combined_kannada.txt"
 COMBINED_MANIFEST_FILENAME = ".combined_manifest.json"
 MERGE_ALT_SIMILARITY_THRESHOLD = 0.85  # Include ` || ALT: ` only when 2 bulletins differ below this ratio
 ALT_SEPARATOR = " || ALT: "
+MAX_SLOT_CONTINUATION_LINES = 3        # Max consecutive non-HHMM ASR lines attached to one slot
+MAX_SLOT_CHARS = 450                   # Hard char cap per slot (prevents gluing trailing news/songs)
 
 # Upload the glossary, station metadata, and capture schedule to AUDIO_DIR on Google Drive.
 GLOSSARY_FILENAME = "glossary.json"           # Required: Kannada glossary, manual_words & stopwords
@@ -807,10 +809,10 @@ def collect_station_kannada_terms(station_config: dict[str, object] | None) -> t
             kn = str(info.get("kn") or "").strip()
             if not kn:
                 continue
-            if kn not in seen_titles and _KANNADA_WORD_RE.search(kn):
+            if kn not in seen_titles and KANNADA_WORD_RE.search(kn):
                 seen_titles.add(kn)
                 titles.append(kn)
-            for w in _KANNADA_WORD_RE.findall(kn):
+            for w in KANNADA_WORD_RE.findall(kn):
                 if w not in seen_words:
                     seen_words.add(w)
                     words.append(w)
@@ -831,17 +833,39 @@ def _build_whisper_prompt_ids(
     station_config: dict[str, object] | None,
     device: str,
     logger: logging.Logger,
+    max_prompt_tokens: int = 120,
 ) -> torch.Tensor | None:
-    """Build Whisper ``prompt_ids`` from canonical Kannada show titles (gracefully returns None on error)."""
+    """Build Whisper ``prompt_ids`` from canonical Kannada show titles within a safe token budget."""
     titles, _ = collect_station_kannada_terms(station_config)
     if not titles or not hasattr(processor, "get_prompt_ids"):
         return None
-    # Keep the prompt compact (~25 titles max) so it stays well within Whisper's 224-token prompt budget.
-    prompt_text = ", ".join(titles[:25])
+    # Kannada UTF-8 script tokenizes to ~25-30 Whisper BPE tokens per title, so cap by actual
+    # token count (<=120) to stay well within Whisper's 448 max_target_positions minus max_new_tokens.
+    chosen_titles: list[str] = []
+    chosen_raw_ids = None
     try:
-        raw_ids = processor.get_prompt_ids(prompt_text, return_tensors="pt")
-        prompt_ids = raw_ids.to(device=device) if hasattr(raw_ids, "to") else torch.tensor(raw_ids, device=device)
-        logger.info("Whisper initial_prompt enabled with %d Kannada show title(s).", min(len(titles), 25))
+        for title in titles:
+            candidate_titles = [*chosen_titles, title]
+            candidate_ids = processor.get_prompt_ids(", ".join(candidate_titles), return_tensors="pt")
+            tok_len = int(candidate_ids.shape[-1]) if hasattr(candidate_ids, "shape") else len(candidate_ids)
+            if tok_len > max_prompt_tokens:
+                break
+            chosen_titles = candidate_titles
+            chosen_raw_ids = candidate_ids
+        if chosen_raw_ids is None:
+            return None
+        prompt_ids = (
+            chosen_raw_ids.to(device=device)
+            if hasattr(chosen_raw_ids, "to")
+            else torch.tensor(chosen_raw_ids, device=device)
+        )
+        tok_len = int(prompt_ids.shape[-1]) if hasattr(prompt_ids, "shape") else len(prompt_ids)
+        logger.info(
+            "Whisper initial_prompt enabled with %d Kannada show title(s) (%d tokens, cap=%d).",
+            len(chosen_titles),
+            tok_len,
+            max_prompt_tokens,
+        )
         return prompt_ids
     except Exception as exc:
         logger.warning("Skipping Whisper initial_prompt conditioning: %s", exc)
@@ -2470,10 +2494,21 @@ def extract_dated_slots_from_raw(
             start_idx = idx + 1
             break
 
+    _POST_BULLETIN_STOP_CUES = (
+        "ಕಾರ್ಯಕ್ರಮಗಳ ಪರಿಚಯ ಮುಕ್ತಾಯ",
+        "ಕಾರ್ಯಕ್ರಮಗಳ ವಿವರ ಮುಕ್ತಾಯ",
+        "ಇವಿಷ್ಟು ಇಂದಿನ ಕಾರ್ಯಕ್ರಮ",
+        "ಆಕಾಶವಾಣಿ ವಾರ್ತೆಗಳು",
+        "ವಾರ್ತೆಗಳು ಓದುತ್ತಿರುವವರು",
+        "ವಾರ್ತೆಗಳನ್ನು ಓದುತ್ತಿರುವವರು",
+        "ಪ್ರದೇಶ ಸಮಾಚಾರ ಓದುತ್ತಿರುವವರು",
+    )
     slots: list[dict[str, object]] = []
     cur_date = file_date
     switched_next_day = False
     last_slot_mins: int | None = None
+    continuation_count = 0
+    stop_continuations = False
 
     for line_idx in range(start_idx, len(lines)):
         ln = lines[line_idx]
@@ -2489,11 +2524,29 @@ def extract_dated_slots_from_raw(
 
         matches = list(_HHMM_TOKEN_RE.finditer(ln))
         if not matches:
-            # Continuation line (speaker, sponsor, interviewer) -> attach to the latest slot.
-            if slots:
+            # Continuation line (speaker, sponsor, interviewer) -> attach to the latest slot,
+            # bounded so trailing news bulletins / songs in a 15-min WAV never bloat one slot.
+            if slots and not stop_continuations:
+                if any(cue in ln for cue in _POST_BULLETIN_STOP_CUES) or (
+                    any(c in ln for c in _CLOSING_CUES) and "ಕಾರ್ಯಕ್ರಮ" in ln
+                ):
+                    stop_continuations = True
+                    continue
                 prev_txt = str(slots[-1]["text"]).rstrip(".")
-                slots[-1]["text"] = f"{prev_txt} {ln}"
+                if continuation_count >= MAX_SLOT_CONTINUATION_LINES or len(prev_txt) >= MAX_SLOT_CHARS:
+                    stop_continuations = True
+                    continue
+                combined = f"{prev_txt} {ln}"
+                if len(combined) > MAX_SLOT_CHARS:
+                    cut = combined[:MAX_SLOT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:")
+                    combined = (cut or combined[:MAX_SLOT_CHARS]).rstrip(".") + "."
+                    stop_continuations = True
+                slots[-1]["text"] = combined
+                continuation_count += 1
             continue
+
+        continuation_count = 0
+        stop_continuations = False
 
         # If text precedes the first HHMM on this line (e.g. "ಪ್ರಗತಿ ಪಥ 1300 ..."), keep it attached.
         leading = ln[: matches[0].start()].strip()
@@ -2563,11 +2616,11 @@ def extract_dated_slots_from_raw(
 
 
 def _candidate_quality_score(cand: dict[str, object], stopwords: set[str]) -> tuple[int, int, int]:
-    """Score a raw slot candidate (higher is better): same-day > fewer stopwords > richer length."""
+    """Score a raw slot candidate (higher is better): same-day > fewer stopwords > richer length (capped)."""
     same_day = 1 if cand["source_date"] == cand["target_date"] else 0
     words = KANNADA_WORD_RE.findall(str(cand["text"]))
     stop_hits = sum(1 for w in words if w in stopwords)
-    return (same_day, -stop_hits, len(str(cand["text"])))
+    return (same_day, -stop_hits, min(len(str(cand["text"])), MAX_SLOT_CHARS))
 
 
 def _merge_slot_candidates_option_b(

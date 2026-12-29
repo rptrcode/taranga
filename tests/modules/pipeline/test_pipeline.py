@@ -15,10 +15,13 @@ import subprocess
 
 from app.core.exceptions import ServiceUnavailableError, ValidationError
 from app.modules.pipeline import (
+    BulletinEventCoordinator,
     BulletinWindow,
     PipelineConfig,
     PipelineService,
     RsyncSshTransfer,
+    YamlPipelineConfigProvider,
+    compute_bulletin_slice_bounds,
     overlaps_bulletin_windows,
     parse_chunk_time_minutes,
     parse_date_dir,
@@ -29,7 +32,7 @@ from app.pipeline.cli import pipeline_cli
 class _StubPipelineConfigProvider:
     def __init__(self, pending_dir: Path, readonly_legacy: Path) -> None:
         self._cfg = PipelineConfig(
-            today_min_age_min=60,
+            today_min_age_min=20,
             bulletin_windows={
                 "default": (BulletinWindow.parse("05:50-07:15"),),  # type: ignore[arg-type]
                 "AIR_Mysuru": (BulletinWindow.parse("05:50-07:15"),),  # type: ignore[arg-type]
@@ -99,15 +102,42 @@ class _FakeTransfer:
         self.pruned.append(remote_day_dir)
         return True
 
+    def sync_transcripts(
+        self,
+        config: PipelineConfig,
+        *,
+        local_transcripts_dir: Path,
+        stations: list[str],
+        apply: bool,
+    ) -> list[Path]:
+        _ = (config, stations)
+        out = local_transcripts_dir / "AIR_Mysuru" / "211226_combined_clean_kannada.txt"
+        if apply:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("0600 ಚಿಂತನ\n", encoding="utf-8")
+        return [out]
+
 
 class _FakeTranscoder:
     def __init__(self) -> None:
         self.converted: list[tuple[Path, Path]] = []
+        self.slices: list[tuple[int | None, int | None]] = []
 
-    def convert_to_wav(self, src: Path, dst: Path, *, sample_rate: int, channels: int) -> bool:
+    def convert_to_wav(
+        self,
+        src: Path,
+        dst: Path,
+        *,
+        sample_rate: int,
+        channels: int,
+        start_sec: int | None = None,
+        duration_sec: int | None = None,
+    ) -> bool:
+        _ = (sample_rate, channels)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"RIFF-fake-wav")
         self.converted.append((src, dst))
+        self.slices.append((start_sec, duration_sec))
         return True
 
 
@@ -125,10 +155,28 @@ class _FakeColabRunner:
         **_kwargs: Any,
     ) -> dict[str, Any]:
         self.calls += 1
-        return {"status": "ok", "gpu": gpu or "L4", "apply": apply}
+        has_pending_wavs = any(pending_wavs_dir.rglob("*.wav"))
+        return {"status": "ok" if has_pending_wavs else "no_pending_wavs", "gpu": gpu or "T4", "apply": apply}
 
 
 class PipelineServiceTests(unittest.TestCase):
+    def test_checked_in_today_age_floor_is_20_minutes(self) -> None:
+        project_root = Path(__file__).resolve().parents[3]
+        from app.modules.pipeline.repository import YamlPipelineConfigProvider
+
+        cfg = YamlPipelineConfigProvider(project_root / "config/pipeline.yaml").get_config()
+        self.assertEqual(cfg.today_min_age_min, 20)
+
+    def test_remote_file_filter_includes_files_at_20_minutes(self) -> None:
+        transfer = RsyncSshTransfer()
+        result = subprocess.CompletedProcess([], 0, "AIR_Mysuru/recording.mp3\n", "")
+        with patch("app.modules.pipeline.repository.subprocess.run", return_value=result) as run:
+            files = transfer.list_eligible_remote_files(
+                PipelineConfig(), remote_day_dir="281226", min_age_minutes=20, stations=[]
+            )
+        self.assertEqual(files, ["AIR_Mysuru/recording.mp3"])
+        self.assertIn("-mmin +19", run.call_args.args[0][-1])
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -169,7 +217,7 @@ class PipelineServiceTests(unittest.TestCase):
         )
         return svc, transcoder, colab
 
-    def test_today_sync_skips_prep_and_colab_when_no_bulletin_overlap(self) -> None:
+    def test_today_sync_retries_pending_colab_when_no_new_bulletin_overlap(self) -> None:
         today = date(2026, 12, 21)
         transfer = _FakeTransfer(
             remote_today=today,
@@ -177,24 +225,28 @@ class PipelineServiceTests(unittest.TestCase):
             files_by_day={"211226": ["AIR_Mysuru/211226_1100.mp3"]},  # 11:00 does not overlap 05:50-07:15
         )
         svc, transcoder, colab = self._make_service(transfer)
+        pending = self.root / "pending_wavs" / "AIR_Mysuru" / "211226_0600_16k.wav"
+        pending.parent.mkdir(parents=True)
+        pending.write_bytes(b"RIFF-pending")
 
         res = svc.run_sync(
             stages=["pull", "prep", "colab", "extract"],
             date_mode="today",
             apply=True,
-            today_min_age_min=10,  # Should be clamped up to 60m floor!
+            today_min_age_min=10,  # Should be clamped up to the configured 20m floor.
             colab_only_on_bulletin_overlap=True,
             local_today=today,
         )
-        self.assertEqual(transfer.list_calls[0]["min_age"], 60)
+        self.assertEqual(transfer.list_calls[0]["min_age"], 20)
         self.assertTrue(transfer.sync_calls[0]["keep_remote"])
         self.assertTrue(transfer.sync_calls[0]["skip_existing"])
         self.assertEqual(transfer.pruned, [])
         self.assertIn("prep", res.stages_skipped)
-        self.assertIn("colab", res.stages_skipped)
-        self.assertEqual(colab.calls, 0)
+        self.assertNotIn("colab", res.stages_skipped)
+        self.assertEqual(res.colab["status"], "ok")
+        self.assertEqual(colab.calls, 1)
         self.assertEqual(len(transcoder.converted), 0)
-        self.assertEqual(res.stages_executed, ["pull", "extract"])
+        self.assertEqual(res.stages_executed, ["pull", "colab", "extract"])
 
         # Extract wrote valid station JSON with the newly pulled 11:00 recording
         st_json = json.loads((self.web_dir / "data" / "AIR_Mysuru.json").read_text(encoding="utf-8"))
@@ -392,6 +444,84 @@ class PipelineServiceTests(unittest.TestCase):
         )
         res = svc.run_prep(date_mode="all", apply=False, local_today=date(2026, 12, 22))
         self.assertEqual([p.name for p in res.created_wavs], ["211226_0600_211226_16k.wav"])
+
+    def test_bulletin_slice_bounds_and_trimmed_prep(self) -> None:
+        win_dharwad = BulletinWindow.parse("06:50-06:55")
+        assert win_dharwad is not None
+        # Chunk starts at 06:45 (15 min -> 06:45-07:00); window 06:50-06:55 with -1m/+2m -> 06:49-06:57 (offset 240s, dur 480s).
+        bounds = compute_bulletin_slice_bounds(
+            6 * 60 + 45, (win_dharwad,), chunk_duration_min=15, pre_margin_min=1, post_margin_min=2
+        )
+        self.assertEqual(bounds, (240, 480))
+
+        st_dir = self.archive_dir / "Week52" / "211226_Monday" / "AIR_Dharwad"
+        st_dir.mkdir(parents=True, exist_ok=True)
+        (st_dir / "0645_211226.m4a").write_bytes(b"bulletin")
+        transfer = _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        svc, transcoder, _colab = self._make_service(transfer)
+        svc._config_provider._cfg = PipelineConfig(  # type: ignore[attr-defined]
+            bulletin_windows={"AIR_Dharwad": (win_dharwad,)},
+            pending_wavs_dir=self.root / "pending_wavs",
+            readonly_legacy_prefix=self.legacy_dir,
+            trim_to_bulletin_window=True,
+            trim_pre_margin_min=1,
+            trim_post_margin_min=2,
+        )
+        res = svc.run_prep(date_mode="all", apply=True, local_today=date(2026, 12, 22))
+        self.assertEqual(len(res.created_wavs), 1)
+        self.assertEqual(transcoder.slices, [(240, 480)])
+
+    def test_pull_transcripts_stage_and_pending_wavs_env_override(self) -> None:
+        transfer = _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        svc, _transcoder, _colab = self._make_service(transfer)
+        sync_res = svc.run_sync(stages=["pull_transcripts", "extract"], apply=True)
+        self.assertEqual(sync_res.stages_executed, ["pull_transcripts", "extract"])
+        assert sync_res.pull_transcripts is not None
+        self.assertEqual(len(sync_res.pull_transcripts.pulled_files), 1)
+        self.assertTrue((self.transcripts_dir / "AIR_Mysuru" / "211226_combined_clean_kannada.txt").is_file())
+
+        custom_queue = self.root / "custom_bulletin_wavs"
+        cfg_file = self.root / "pipeline.yaml"
+        cfg_file.write_text("prep:\n  pending_wavs_dir: ./web/pending_wavs\n", encoding="utf-8")
+        with patch.dict("os.environ", {"TARANGA_PENDING_WAVS_DIR": str(custom_queue)}):
+            loaded = YamlPipelineConfigProvider(cfg_file, project_root=self.root).get_config()
+        self.assertEqual(loaded.pending_wavs_dir, custom_queue.resolve())
+
+    def test_bulletin_event_coordinator_filters_and_debounces(self) -> None:
+        import time
+
+        win_06 = BulletinWindow.parse("06:00-06:05")
+        assert win_06 is not None
+        transfer = _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        svc, transcoder, colab = self._make_service(transfer)
+        svc._config_provider._cfg = PipelineConfig(  # type: ignore[attr-defined]
+            bulletin_windows={"AIR_Mysuru": (win_06,), "FM_Rainbow": ()},
+            pending_wavs_dir=self.root / "bulletin_wavs",
+            readonly_legacy_prefix=self.legacy_dir,
+        )
+
+        # Non-bulletin chunk & bulletin-less station must be ignored immediately.
+        day_dir = self.archive_dir / "Week52" / "211226_Monday"
+        (day_dir / "AIR_Mysuru").mkdir(parents=True, exist_ok=True)
+        (day_dir / "FM_Rainbow").mkdir(parents=True, exist_ok=True)
+        non_bulletin = day_dir / "AIR_Mysuru" / "1000_211226.m4a"
+        no_window_st = day_dir / "FM_Rainbow" / "0600_211226.m4a"
+        bulletin_file = day_dir / "AIR_Mysuru" / "0600_211226.m4a"
+        for f in (non_bulletin, no_window_st, bulletin_file):
+            f.write_bytes(b"audio")
+
+        coord = BulletinEventCoordinator(svc, apply=True, debounce_sec=0.05, retry_interval_sec=60.0)
+        try:
+            self.assertFalse(coord.on_file_closed(non_bulletin))
+            self.assertFalse(coord.on_file_closed(no_window_st))
+            self.assertEqual(len(transcoder.converted), 0)
+
+            self.assertTrue(coord.on_file_closed(bulletin_file))
+            self.assertEqual(len(transcoder.converted), 1)
+            time.sleep(0.15)
+            self.assertEqual(colab.calls, 1)
+        finally:
+            coord.stop()
 
 
 if __name__ == "__main__":

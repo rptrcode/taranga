@@ -55,8 +55,8 @@ python3 -m venv .venv
 Local and OCI overnight runs use `app.pipeline sync` with different stage selections. Both use `ColabCliStageRunner` and `colab/daily_merged_pipeline.py` for transcription.
 
 ```bash
-# Local run (example: transcribe latest day on L4 and extract schedules)
-.venv/bin/python -m app.pipeline sync -v --stages colab,extract --apply --date-mode last_days --last-days 1 --gpu L4
+# Local run (example: transcribe latest day on the default T4 and extract schedules)
+.venv/bin/python -m app.pipeline sync -v --stages colab,extract --apply --date-mode last_days --last-days 1
 
 # Sync code, YAML configs, Colab worker, and scripts -> OCI (preserves OCI .venv/, web/, logs/)
 ./scripts/deploy_oci.sh
@@ -64,8 +64,9 @@ Local and OCI overnight runs use `app.pipeline sync` with different stage select
 
 - **OCI deployment:** `scripts/deploy_oci.sh` builds and syncs backend code, YAML, scripts, dependency manifests, and `frontend/dist/`, then restarts `taranga.service` and checks `http://127.0.0.1:8069/api/health`. Use `--dry-run` to preview transfers without building or restarting. Use `--no-restart` only when the host operator will restart and verify the service separately.
 - **Service restarts:** Use `serve --reload` for local development only. After deploying backend files to OCI, restart the production service on the host and verify `/api/health`.
-- **OCI Overnight Runner:** [`scripts/run_oci_overnight.sh`](scripts/run_oci_overnight.sh) runs `python -m app.pipeline sync --stages prep,colab --apply` under a `flock` lock during the 00:00–05:00 IST window by default. The wrapper sets this window and passes GPU and batch options from its environment or command line. The Colab runner reads its other settings from [config/oci.yaml](config/oci.yaml).
-- **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
+- **OCI Event-Driven Watcher:** [`scripts/taranga-oci-watcher.service`](scripts/taranga-oci-watcher.service) runs `python -m app.pipeline watch --apply` on OCI (`colorcode-vm`), listening to `inotify` `close_write` events on `fm_archive/`, slicing matching bulletin windows into `/data/hdd/code/scraper/bulletin_wavs/`, and dispatching debounced Colab transcription runs (`default_gpu: L4` with `allow_t4_fallback: true` from [config/oci.yaml](config/oci.yaml)). Local hosts pull audio + finished `.txt` transcripts (`pull`, `pull_transcripts`) and run `extract` locally.
+- **Today Live Sync:** [config/sync_jobs.yaml](config/sync_jobs.yaml) sets the 20-minute wait for same-day recordings. Files modified less than 20 minutes ago are skipped; older files remain eligible. The pipeline applies the same floor from [config/pipeline.yaml](config/pipeline.yaml). Each run also retries date-matched pending bulletin WAVs after a failed Colab stage, even when the pull adds no new bulletin files. A schedule without an explicit GPU uses the live YAML default.
+- **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` contains one station WAV by default (`max_batch_wavs` in [config/oci.yaml](config/oci.yaml)) and synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
   - `glossary.json` — combines `manual_words` from [`config/program_headings.yaml`](config/program_headings.yaml) + [`config/stations.yaml`](config/stations.yaml) with auto-learned Kannada word frequencies (`glossary`, `stopwords`, `files_scanned`) computed incrementally from local `transcripts/*/*_combined_clean_kannada.txt`.
   - `station_config.json` — station metadata and headings from `config/stations.yaml` and `config/program_headings.yaml`.
   - `schedule.yaml` — bulletin windows, `includes_next_day`, and `covers` derived from [`config/pipeline.yaml`](config/pipeline.yaml).

@@ -45,11 +45,29 @@ class RemoteTransferProtocol(Protocol):
 
     def prune_empty_remote_day(self, config: PipelineConfig, *, remote_day_dir: str) -> bool: ...
 
+    def sync_transcripts(
+        self,
+        config: PipelineConfig,
+        *,
+        local_transcripts_dir: Path,
+        stations: list[str],
+        apply: bool,
+    ) -> list[Path]: ...
+
 
 class AudioTranscoderProtocol(Protocol):
     """Audio-to-16kHz-mono-WAV transcoder abstraction for `prep`."""
 
-    def convert_to_wav(self, src: Path, dst: Path, *, sample_rate: int, channels: int) -> bool: ...
+    def convert_to_wav(
+        self,
+        src: Path,
+        dst: Path,
+        *,
+        sample_rate: int,
+        channels: int,
+        start_sec: int | None = None,
+        duration_sec: int | None = None,
+    ) -> bool: ...
 
 
 class ColabStageRunnerProtocol(Protocol):

@@ -101,7 +101,7 @@ flowchart LR
 ### Runtime & Deployment Environments
 - **Local Development / Hosted Server:** Started via `python -m app.cli serve` (default `0.0.0.0:8069` from [`config/app.yaml`](../config/app.yaml)). Single Uvicorn process owns `web/state/*.json` and coordinates SQLite WAL writes.
 - **OCI Deployment (`scripts/deploy_oci.sh`):** Copies `app/`, `config/`, `colab/`, `scripts/`, and dependency manifests to OCI while preserving host-local `.venv/`, `web/`, and `logs/`.
-- **OCI Overnight Automation:** [`scripts/run_oci_overnight.sh`](../scripts/run_oci_overnight.sh) runs `python -m app.pipeline sync --stages prep,colab --apply` under a `flock` lock (default `00:00–05:00 IST`), scheduled by [`scripts/systemd/taranga-overnight.service`](../scripts/systemd/taranga-overnight.service) and [`scripts/systemd/taranga-overnight.timer`](../scripts/systemd/taranga-overnight.timer).
+- **OCI Event-Driven Watcher:** [`scripts/taranga-oci-watcher.service`](../scripts/taranga-oci-watcher.service) runs `python -m app.pipeline watch --apply` (`inotify` `close_write` on `fm_archive/` → instant trimmed bulletin WAV slicing into `/data/hdd/code/scraper/bulletin_wavs/` → wave-debounced Colab dispatch with backoff retry while non-empty). Local hosts pull finished `.txt` transcripts (`pull_transcripts`) and run `extract` locally against their full `fm_archive/`.
 
 ---
 
@@ -134,7 +134,7 @@ The backend follows a strict **layered modular monolith** pattern inside [`app/m
 | [`tags`](../app/modules/tags/) | Program tagging, rule-based auto-tagging, regular-program tag propagation, single-date tag exclusions, and guest tag visibility filtering. | SQLite (`program_tags`, `tag_rules`, `tag_exclusions`), `web/data/*.json`, `settings`, `regular_programs` |
 | [`telegram`](../app/modules/telegram/) | Event-driven active-listener updates, sync-failure alerts, and proactive ops alerts / morning digests over Telegram Bot API. | `config/telegram.yaml`, `httpx`, `presence`, `schedules`, `sync_jobs` |
 | [`sync_jobs`](../app/modules/sync_jobs/) | Admin-triggered and scheduled sync job orchestration, subprocess log streaming (SSE), log rotation/secret redaction, Colab quota checks, and system status reporting. | `web/state/sync_state.json`, `web/logs/`, `config/sync_jobs.yaml`, `app.pipeline` subprocess |
-| [`pipeline`](../app/modules/pipeline/) | Pure batch orchestrator for `pull`, `prep` (WAV conversion + bulletin-overlap gating), `colab` (bundle packing + GPU runner), `extract` (schedule JSON + FTS5 + audio maintenance), and `learn-slots`. | `config/pipeline.yaml`, `config/oci.yaml`, `config/regular_programs/*.yaml`, `web/state/glossary_cache.json`, `colab/daily_merged_pipeline.py` |
+| [`pipeline`](../app/modules/pipeline/) | Pure batch & event-driven orchestrator for `pull`, `pull_transcripts`, `prep` (trimmed bulletin-window WAV slicing), `colab` (bundle packing + GPU runner), `watch` (`inotify` OCI daemon), `extract` (schedule JSON + FTS5 + audio maintenance), and `learn-slots`. | `config/pipeline.yaml`, `config/oci.yaml`, `config/regular_programs/*.yaml`, `web/state/glossary_cache.json`, `colab/daily_merged_pipeline.py` |
 
 ### Event-Driven Lifespan Background Loops (`app/main.py`)
 1. **`_telegram_loop`:** Sleeps indefinitely on an `asyncio.Event` when 0 listeners are connected; wakes immediately on listener presence activity and reports on the configured interval while active.
@@ -181,7 +181,7 @@ The backend follows a strict **layered modular monolith** pattern inside [`app/m
 ## 5. Client Architecture
 
 ### Web / PWA Frontend (`frontend/`, `static/icons/`)
-- **React + TypeScript + Vite PWA:** [`frontend/src/App.tsx`](../frontend/src/App.tsx) wires 12 feature modules under [`frontend/src/modules/`](../frontend/src/modules/) (`auth`, `favorites`, `history`, `on_now`, `player`, `regular_programs`, `reminders`, `schedules`, `settings`, `sync_jobs`, `tags`, `transcript_search`) backed by domain-scoped **Zustand** stores and strict TypeScript DTOs ([`frontend/src/core/types.ts`](../frontend/src/core/types.ts)).
+- **React + TypeScript + Vite PWA:** [`frontend/src/App.tsx`](../frontend/src/App.tsx) wires feature modules under [`frontend/src/modules/`](../frontend/src/modules/) (`auth`, `favorites`, `history`, `library`, `on_now`, `player`, `regular_programs`, `reminders`, `schedules`, `search`, `settings`, `sync_jobs`, `tags`) backed by domain-scoped **Zustand** stores and strict TypeScript DTOs ([`frontend/src/core/types.ts`](../frontend/src/core/types.ts)).
 - **Shared Frontend Core (`frontend/src/core/`):** Centralized `apiClient.ts`, deep links (`deepLinks.ts`), Kannada/English strict i18n (`langFilter.ts`, `dateFormat.ts`, `uiHelpers.ts`), and toast state (`toastStore.ts`).
 - **Singleton Audio Engine & Carousel-First Playback:** [`frontend/src/modules/player/playerStore.ts`](../frontend/src/modules/player/playerStore.ts) owns `<audio>` and `hls.js` outside React component lifecycles so view switches never interrupt audio and 250 ms progress ticks only re-render `InlineCardPlayer.tsx`. All 8 themes and mobile safe-area styles are preserved in `frontend/src/styles/` (`base.css`, `carousel.css`, `mobile.css`); `/static/icons/` remains mounted for YAML station/topic icons and RSS feeds.
 - **PWA Caching & Freshness (`vite-plugin-pwa`):**

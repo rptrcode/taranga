@@ -22,9 +22,11 @@ from .batcher import (
     discover_pending_wavs,
     extract_ddmmyy,
     pack_batch_bundle,
+    pack_single_wav_bundle,
     unpack_batch_results,
 )
 from .models import ColabBatch, ColabRunSummary, OciColabConfig, YamlOciConfigProvider, parse_gpu_preferences
+from .progress import ColabProgressTracker
 from .remote_script import build_remote_batch_exec_code, resolve_allowed_wav_dates
 
 _LOG = logging.getLogger(__name__)
@@ -77,6 +79,7 @@ class ColabCliStageRunner:
         emit: Callable[[str], None] | None = None,
         cmd_runner: _CommandRunner | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
+        progress_path: Path | None = None,
     ) -> None:
         self._oci_cfg_provider = oci_config_provider
         self._station_config_path = Path(station_config_path)
@@ -87,6 +90,18 @@ class ColabCliStageRunner:
         self._emit = emit or (lambda msg: _LOG.info("%s", msg))
         self._cmd_runner = cmd_runner
         self._sleep = sleep_fn
+        default_root = getattr(oci_config_provider, "_root", None)
+        self._progress_path = (
+            Path(progress_path)
+            if progress_path is not None
+            else (Path(default_root) / "logs" / "colab_progress.txt" if default_root else None)
+        )
+        self._tracker: ColabProgressTracker | None = None
+
+    def _emit_line(self, message: str) -> None:
+        self._emit(message)
+        if self._tracker is not None:
+            self._tracker.feed_line(message)
 
     def _invoke_cmd(
         self,
@@ -173,7 +188,7 @@ class ColabCliStageRunner:
                         timing["last_out"] = time.monotonic()
                     line = raw.rstrip("\r\n")
                     if line:
-                        self._emit(line)
+                        self._emit_line(line)
                         tail_lines.append(line)
                         if len(tail_lines) > 40:
                             tail_lines.pop(0)
@@ -278,31 +293,64 @@ class ColabCliStageRunner:
     ) -> tuple[int, int]:
         with tempfile.TemporaryDirectory(prefix=f"taranga_colab_b{batch.index}_") as tmp_str:
             tmp = Path(tmp_str)
-            bundle_path = tmp / f"batch_{batch.index}.tar.gz"
+            meta_bundle_path = tmp / f"batch_{batch.index}_meta.tar.gz"
             results_path = tmp / f"results_{batch.index}.tar.gz"
-            packed = pack_batch_bundle(
+            packed_meta = pack_batch_bundle(
                 batch,
-                bundle_path,
+                meta_bundle_path,
                 station_config_path=self._station_config_path,
                 program_headings_path=self._program_headings_path,
                 pipeline_config_path=self._pipeline_config_path,
                 regular_programs_dir=self._regular_programs_dir,
                 existing_transcripts_dir=transcripts_dir,
                 glossary_cache_path=self._glossary_cache_path,
+                include_wavs=False,
             )
-            size_mb = bundle_path.stat().st_size / (1024 * 1024)
+            meta_kb = meta_bundle_path.stat().st_size / 1024.0
             self._emit(
-                f"[colab] Batch {batch.index}/{total_batches}: uploading {packed} files "
-                f"({len(batch.wav_items)} WAVs, {size_mb:.1f} MB, stations={batch.stations}, dates={batch.dates})"
+                f"[colab] Batch {batch.index}/{total_batches}: uploading metadata ({packed_meta} files, "
+                f"{meta_kb:.0f} KB) + {len(batch.wav_items)} WAV(s) individually "
+                f"(stations={batch.stations}, dates={batch.dates})"
             )
             self._run_checked(
-                [colab_exe, "upload", "-s", session_name, str(bundle_path), f"/content/batch_{batch.index}.tar.gz"],
-                label=f"upload batch {batch.index}",
+                [
+                    colab_exe,
+                    "upload",
+                    "-s",
+                    session_name,
+                    str(meta_bundle_path),
+                    f"/content/batch_{batch.index}_meta.tar.gz",
+                ],
+                label=f"upload batch {batch.index} meta",
                 stream=True,
                 heartbeat_interval_sec=heartbeat_interval_sec,
                 retries=upload_retries,
                 retry_wait_sec=upload_retry_wait_sec,
             )
+            for wav_idx, (st_id, wav_path) in enumerate(batch.wav_items, start=1):
+                wav_bundle = tmp / f"batch_{batch.index}_wav_{wav_idx}.tar.gz"
+                pack_single_wav_bundle(st_id, wav_path, wav_bundle)
+                wav_mb = wav_bundle.stat().st_size / (1024 * 1024)
+                self._emit_line(
+                    f"[colab] Batch {batch.index}/{total_batches}: uploading WAV {wav_idx}/{len(batch.wav_items)} "
+                    f"({st_id}/{wav_path.name}, {wav_mb:.1f} MB)"
+                )
+                self._run_checked(
+                    [
+                        colab_exe,
+                        "upload",
+                        "-s",
+                        session_name,
+                        str(wav_bundle),
+                        f"/content/batch_{batch.index}_wav_{wav_idx}.tar.gz",
+                    ],
+                    label=f"upload batch {batch.index} wav {wav_idx}",
+                    stream=True,
+                    heartbeat_interval_sec=heartbeat_interval_sec,
+                    retries=upload_retries,
+                    retry_wait_sec=upload_retry_wait_sec,
+                )
+                wav_bundle.unlink(missing_ok=True)
             exec_cmd = [
                 colab_exe,
                 "exec",
@@ -321,7 +369,7 @@ class ColabCliStageRunner:
             ]
             if hf_token:
                 exec_cmd.extend(["--env", f"HF_TOKEN={hf_token}"])
-            exec_code = build_remote_batch_exec_code(batch.index, batch.dates)
+            exec_code = build_remote_batch_exec_code(batch.index, batch.dates, wav_bundle_count=len(batch.wav_items))
             self._run_checked(
                 exec_cmd,
                 label=f"exec batch {batch.index}",
@@ -339,9 +387,29 @@ class ColabCliStageRunner:
             )
             written = unpack_batch_results(results_path, transcripts_dir=transcripts_dir)
 
+        produced_keys: set[tuple[str, str]] = set()
+        out_root = Path(transcripts_dir).resolve()
+        for out_path in written:
+            if out_path.suffix != ".txt":
+                continue
+            try:
+                rel_parts = out_path.resolve().relative_to(out_root).parts
+            except ValueError:
+                continue
+            if len(rel_parts) >= 2:
+                produced_keys.add((rel_parts[0], extract_ddmmyy(rel_parts[-1])))
+
+        if batch.wav_items and not produced_keys:
+            raise ServiceUnavailableError(
+                f"Colab batch {batch.index} produced 0 transcript files; "
+                f"preserving {len(batch.wav_items)} local WAV(s) for retry."
+            )
+
         cleaned = 0
         if not keep_wav:
-            for _st, wav_path in batch.wav_items:
+            for st_id, wav_path in batch.wav_items:
+                if (st_id, extract_ddmmyy(wav_path.name)) not in produced_keys:
+                    continue
                 if wav_path.is_file():
                     wav_path.unlink(missing_ok=True)
                     cleaned += 1
@@ -414,51 +482,72 @@ class ColabCliStageRunner:
 
         session_name = f"{cfg.session_prefix}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
         hf_token = resolve_hf_token()
-        summary.selected_gpu = self._provision_gpu(
-            colab_exe,
-            gpu_candidates,
+        self._tracker = ColabProgressTracker(
+            batches,
             session_name=session_name,
-            retries=cfg.provision_retries,
-            retry_wait_sec=cfg.provision_retry_wait_sec,
-            heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+            gpu=",".join(gpu_candidates),
+            progress_path=self._progress_path,
         )
-
         try:
-            if cfg.install_packages:
-                self._emit(f"[colab] Installing runtime packages: {', '.join(cfg.install_packages)}")
+            summary.selected_gpu = self._provision_gpu(
+                colab_exe,
+                gpu_candidates,
+                session_name=session_name,
+                retries=cfg.provision_retries,
+                retry_wait_sec=cfg.provision_retry_wait_sec,
+                heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+            )
+            self._tracker.set_gpu(summary.selected_gpu, status="Installing packages")
+
+            try:
+                if cfg.install_packages:
+                    self._emit(f"[colab] Installing runtime packages: {', '.join(cfg.install_packages)}")
+                    self._run_checked(
+                        [colab_exe, "install", "-s", session_name, *cfg.install_packages],
+                        label="install packages",
+                        stream=True,
+                        heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                    )
+                self._tracker.set_run_status("Uploading worker")
                 self._run_checked(
-                    [colab_exe, "install", "-s", session_name, *cfg.install_packages],
-                    label="install packages",
+                    [colab_exe, "upload", "-s", session_name, str(cfg.pipeline_script), "/content/daily_merged_pipeline.py"],
+                    label="upload worker script",
                     stream=True,
                     heartbeat_interval_sec=cfg.heartbeat_interval_sec,
                 )
-            self._run_checked(
-                [colab_exe, "upload", "-s", session_name, str(cfg.pipeline_script), "/content/daily_merged_pipeline.py"],
-                label="upload worker script",
-                stream=True,
-                heartbeat_interval_sec=cfg.heartbeat_interval_sec,
-            )
-            for batch in batches:
-                written_cnt, cleaned_cnt = self._execute_batch(
-                    colab_exe,
-                    session_name,
-                    batch,
-                    total_batches=len(batches),
-                    transcripts_dir=transcripts_dir,
-                    hf_token=hf_token,
-                    keep_wav=eff_keep_wav,
-                    upload_retries=cfg.upload_retries,
-                    upload_retry_wait_sec=cfg.upload_retry_wait_sec,
-                    heartbeat_interval_sec=cfg.heartbeat_interval_sec,
-                )
-                summary.batches_completed += 1
-                summary.transcripts_written += written_cnt
-                summary.wavs_cleaned += cleaned_cnt
-            summary.status = "completed"
+                for batch in batches:
+                    self._tracker.start_batch(batch.index)
+                    try:
+                        written_cnt, cleaned_cnt = self._execute_batch(
+                            colab_exe,
+                            session_name,
+                            batch,
+                            total_batches=len(batches),
+                            transcripts_dir=transcripts_dir,
+                            hf_token=hf_token,
+                            keep_wav=eff_keep_wav,
+                            upload_retries=cfg.upload_retries,
+                            upload_retry_wait_sec=cfg.upload_retry_wait_sec,
+                            heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                        )
+                    except Exception:
+                        self._tracker.finish_batch(batch.index, failed=True)
+                        raise
+                    self._tracker.finish_batch(batch.index)
+                    summary.batches_completed += 1
+                    summary.transcripts_written += written_cnt
+                    summary.wavs_cleaned += cleaned_cnt
+                summary.status = "completed"
+                self._tracker.set_run_status("Completed")
+            finally:
+                try:
+                    self._invoke_cmd([colab_exe, "stop", "-s", session_name])
+                except Exception as exc:  # pragma: no cover - defensive cleanup
+                    _LOG.warning("Failed to stop Colab session %s: %s", session_name, exc)
+        except Exception:
+            self._tracker.set_run_status("Failed")
+            raise
         finally:
-            try:
-                self._invoke_cmd([colab_exe, "stop", "-s", session_name])
-            except Exception as exc:  # pragma: no cover - defensive cleanup
-                _LOG.warning("Failed to stop Colab session %s: %s", session_name, exc)
+            self._tracker = None
 
         return summary.to_dict()

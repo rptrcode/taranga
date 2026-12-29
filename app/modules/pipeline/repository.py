@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import date
 import fcntl
 import logging
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -41,6 +42,7 @@ class YamlPipelineConfigProvider:
         raw = load_yaml_mapping(self._path)
         pull = raw.get("remote_pull") if isinstance(raw.get("remote_pull"), dict) else {}
         prep = raw.get("prep") if isinstance(raw.get("prep"), dict) else {}
+        watcher = raw.get("watcher") if isinstance(raw.get("watcher"), dict) else {}
         extract = raw.get("extract") if isinstance(raw.get("extract"), dict) else {}
         b_defaults = raw.get("bulletin_defaults") if isinstance(raw.get("bulletin_defaults"), dict) else {}
         raw_windows = raw.get("bulletin_windows") if isinstance(raw.get("bulletin_windows"), dict) else {}
@@ -52,7 +54,8 @@ class YamlPipelineConfigProvider:
             parsed = tuple(w for s in specs if (w := BulletinWindow.from_spec(s)) is not None)
             windows_map[str(station_id)] = parsed
 
-        pending_raw = prep.get("pending_wavs_dir")
+        env_pending = os.environ.get("TARANGA_PENDING_WAVS_DIR", "").strip()
+        pending_raw = env_pending or prep.get("pending_wavs_dir")
         pending_dir = self._resolve_rel(pending_raw, self._root / "web" / "pending_wavs")
         readonly_prefix = Path(
             str(extract.get("readonly_legacy_prefix") or "/home/sptr/code/scraper/kannada_translate_schedule")
@@ -61,16 +64,27 @@ class YamlPipelineConfigProvider:
         cfg = PipelineConfig(
             ssh_host=str(pull.get("ssh_host") or "colorcode-vm").strip() or "colorcode-vm",
             remote_archive_dir=str(pull.get("remote_archive_dir") or "/data/hdd/code/scraper/fm_archive").strip(),
+            remote_transcripts_dir=str(
+                pull.get("remote_transcripts_dir") or "/data/hdd/code/scraper/transcripts"
+            ).strip(),
+            remote_pending_wavs_dir=str(
+                pull.get("remote_pending_wavs_dir") or "/data/hdd/code/scraper/bulletin_wavs"
+            ).strip(),
             ssh_connect_timeout_sec=max(5, int(pull.get("ssh_connect_timeout_sec") or 15)),
             ssh_ciphers=str(pull.get("ssh_ciphers") or "aes128-gcm@openssh.com,chacha20-poly1305@openssh.com"),
             parallel_streams=max(1, int(pull.get("parallel_streams") or 4)),
-            today_min_age_min=max(1, int(pull.get("today_min_age_min") or 60)),
+            today_min_age_min=max(1, int(pull.get("today_min_age_min") or 20)),
             bulletin_tolerance_minutes=max(0, int(b_defaults.get("tolerance_minutes") or 20)),
             chunk_duration_min=max(1, int(b_defaults.get("chunk_duration_min") or 15)),
             bulletin_windows=windows_map,
             pending_wavs_dir=pending_dir,
             wav_sample_rate=max(8000, int(prep.get("wav_sample_rate") or 16000)),
             wav_channels=max(1, int(prep.get("wav_channels") or 1)),
+            trim_to_bulletin_window=bool(prep.get("trim_to_bulletin_window", True)),
+            trim_pre_margin_min=max(0, int(prep.get("trim_pre_margin_min", 1))),
+            trim_post_margin_min=max(0, int(prep.get("trim_post_margin_min", 2))),
+            watcher_debounce_sec=max(5, int(watcher.get("debounce_sec") or 90)),
+            watcher_retry_interval_sec=max(60, int(watcher.get("retry_interval_sec") or 1800)),
             readonly_legacy_prefix=readonly_prefix,
         )
         self._cached_mtime = mtime
@@ -171,7 +185,8 @@ class RsyncSshTransfer:
         stations: list[str],
     ) -> list[str]:
         target = shlex.quote(f"{config.remote_archive_dir.rstrip('/')}/{remote_day_dir}")
-        age_clause = f"-mmin +{max(1, int(min_age_minutes))}" if min_age_minutes is not None else ""
+        # GNU find rounds -mmin down to whole minutes; +19 includes files aged at least 20 minutes.
+        age_clause = f"-mmin +{max(1, int(min_age_minutes)) - 1}" if min_age_minutes is not None else ""
         remote_cmd = f"cd {target} && find . -type f {age_clause} -printf '%P\\n' 2>/dev/null || true"
         cmd = [*self._ssh_base(config), config.ssh_host, remote_cmd]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=config.ssh_connect_timeout_sec + 20)
@@ -326,6 +341,57 @@ class RsyncSshTransfer:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=config.ssh_connect_timeout_sec + 15)
         return proc.returncode == 0
 
+    def sync_transcripts(
+        self,
+        config: PipelineConfig,
+        *,
+        local_transcripts_dir: Path,
+        stations: list[str],
+        apply: bool,
+    ) -> list[Path]:
+        """Pull `.txt` transcripts from OCI `remote_transcripts_dir` into `local_transcripts_dir`."""
+        local_transcripts_dir.mkdir(parents=True, exist_ok=True)
+        ssh_e = " ".join(shlex.quote(tok) for tok in self._ssh_base(config))
+        remote_base = config.remote_transcripts_dir.rstrip("/")
+        station_targets = sorted(set(stations)) if stations else [""]
+
+        transferred: list[Path] = []
+        with self._pull_lock(enabled=apply):
+            for st in station_targets:
+                remote_src = f"{config.ssh_host}:{remote_base}/{st}/" if st else f"{config.ssh_host}:{remote_base}/"
+                local_dst = (local_transcripts_dir / st) if st else local_transcripts_dir
+                local_dst.mkdir(parents=True, exist_ok=True)
+                cmd = [
+                    "rsync",
+                    "-rltz",
+                    "--update",
+                    "--itemize-changes",
+                    "--out-format=%n",
+                    "--include=*/",
+                    "--include=*.txt",
+                    "--exclude=*",
+                    "-e",
+                    ssh_e,
+                ]
+                if not apply:
+                    cmd.append("--dry-run")
+                cmd.extend([remote_src, f"{local_dst}/"])
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                if proc.returncode != 0:
+                    err = (proc.stderr or "").strip()
+                    raise ServiceUnavailableError(
+                        f"rsync transcripts failed from {remote_src} (exit {proc.returncode}): {err}"
+                    )
+                for line in proc.stdout.splitlines():
+                    rel = line.strip()
+                    if not rel or rel.endswith("/") or not rel.endswith(".txt"):
+                        continue
+                    transferred.append(local_dst / rel)
+        transferred.sort()
+        mode_tag = "done" if apply else "dry-run"
+        self._emit_line(f"pull_transcripts: {mode_tag} ({len(transferred)} file(s))")
+        return transferred
+
 
 def _group_rel_files_by_station(rel_files: list[str] | None) -> list[tuple[str, list[str] | None]]:
     """Partition relative file paths by top-level station directory for parallel rsync streams."""
@@ -342,21 +408,35 @@ def _group_rel_files_by_station(rel_files: list[str] | None) -> list[tuple[str, 
 class FfmpegAudioTranscoder:
     """Converts bulletin-overlapping audio files into 16kHz mono WAVs using `ffmpeg`."""
 
-    def convert_to_wav(self, src: Path, dst: Path, *, sample_rate: int, channels: int) -> bool:
+    def convert_to_wav(
+        self,
+        src: Path,
+        dst: Path,
+        *,
+        sample_rate: int,
+        channels: int,
+        start_sec: int | None = None,
+        duration_sec: int | None = None,
+    ) -> bool:
         dst.parent.mkdir(parents=True, exist_ok=True)
         cmd = [
             "ffmpeg",
             "-y",
             "-v",
             "error",
-            "-i",
-            str(src),
+        ]
+        if start_sec is not None and start_sec > 0:
+            cmd.extend(["-ss", str(start_sec)])
+        cmd.extend(["-i", str(src)])
+        if duration_sec is not None and duration_sec > 0:
+            cmd.extend(["-t", str(duration_sec)])
+        cmd.extend([
             "-ac",
             str(channels),
             "-ar",
             str(sample_rate),
             str(dst),
-        ]
+        ])
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             _LOG.warning("ffmpeg failed for %s: %s", src, proc.stderr.strip())
@@ -385,7 +465,7 @@ class NoOpColabStageRunner:
         return {
             "status": "deferred_to_step_13",
             "pending_wavs": wav_count,
-            "gpu": gpu or "L4",
+            "gpu": gpu or "T4",
             "apply": apply,
             "transcripts_dir": str(transcripts_dir),
             "note": "No-op Colab runner active (use ColabCliStageRunner for live Colab execution).",

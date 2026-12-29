@@ -15,11 +15,13 @@ from .models import (
     parse_gpu_preferences,
 )
 from .remote_script import build_remote_batch_exec_code, resolve_allowed_wav_dates
+from .progress import ColabProgressTracker
 from .runner import ColabCliStageRunner, resolve_colab_binary, resolve_hf_token
 
 __all__ = [
     "ColabBatch",
     "ColabCliStageRunner",
+    "ColabProgressTracker",
     "ColabRunSummary",
     "OciColabConfig",
     "YamlOciConfigProvider",

@@ -16,7 +16,7 @@ class OciColabConfig:
     """Resolved live YAML configuration from `config/oci.yaml` (never contains secrets)."""
 
     cli_binary: str = "colab"
-    default_gpu: str = "L4"
+    default_gpu: str = "T4"
     allow_t4_fallback: bool = False
     provision_retries: int = 5
     provision_retry_wait_sec: int = 120
@@ -95,7 +95,7 @@ class ColabRunSummary:
 
 def parse_gpu_preferences(gpu_spec: str | None, *, allow_t4_fallback: bool = False) -> list[str]:
     """Parse a comma-separated GPU preference string (e.g. `'L4'` or `'L4,T4'`)."""
-    raw = (gpu_spec or "L4").strip()
+    raw = (gpu_spec or "T4").strip()
     candidates: list[str] = []
     for part in raw.split(","):
         token = part.strip().upper()
@@ -109,7 +109,7 @@ def parse_gpu_preferences(gpu_spec: str | None, *, allow_t4_fallback: bool = Fal
         if token in _VALID_GPUS and token not in candidates:
             candidates.append(token)
     if not candidates:
-        candidates = ["L4"]
+        candidates = ["T4"]
     if allow_t4_fallback and "T4" not in candidates:
         candidates.append("T4")
     return candidates
@@ -150,7 +150,7 @@ class YamlOciConfigProvider:
 
         cfg = OciColabConfig(
             cli_binary=str(colab.get("cli_binary") or "colab").strip() or "colab",
-            default_gpu=str(colab.get("default_gpu") or "L4").strip() or "L4",
+            default_gpu=str(colab.get("default_gpu") or "T4").strip() or "T4",
             allow_t4_fallback=bool(colab.get("allow_t4_fallback", False)),
             provision_retries=max(0, int(colab.get("provision_retries") if colab.get("provision_retries") is not None else 5)),
             provision_retry_wait_sec=max(0, int(colab.get("provision_retry_wait_sec") if colab.get("provision_retry_wait_sec") is not None else 120)),

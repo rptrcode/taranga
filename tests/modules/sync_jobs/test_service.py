@@ -11,7 +11,8 @@ import unittest
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.modules.sync_jobs.models import SyncJobsConfig
 from app.modules.sync_jobs.providers import FileSystemConsoleLogProvider, parse_colab_usage_output
-from app.modules.sync_jobs.repository import SyncJobsRepository
+from app.modules.sync_jobs.repository import SyncJobsRepository, YamlSyncConfigProvider
+from app.modules.sync_jobs.schemas import StartSyncJobRequest
 from app.modules.sync_jobs.service import SyncJobsService, compute_next_run_at
 
 
@@ -21,7 +22,7 @@ class _StubConfigProvider:
             logs_dir=logs_dir,
             pending_wavs_dir=logs_dir.parent / "pending_wavs",
             colab_usage_ttl_seconds=60.0,
-            today_live_sync={"today_min_age_min": 60, "colab_only_on_bulletin_overlap": True},
+            today_live_sync={"today_min_age_min": 20, "colab_only_on_bulletin_overlap": True},
         )
 
     def get_config(self) -> SyncJobsConfig:
@@ -86,6 +87,14 @@ class _FakeStatusProvider:
 
 
 class SyncJobsServiceTests(unittest.TestCase):
+    def test_checked_in_config_defaults_to_l4_and_local_stages(self) -> None:
+        project_root = Path(__file__).resolve().parents[3]
+        cfg = YamlSyncConfigProvider(project_root / "config/sync_jobs.yaml").get_config()
+        self.assertEqual(cfg.default_gpu, "L4")
+        self.assertEqual(cfg.default_stages, ("pull", "pull_transcripts", "extract"))
+        self.assertEqual(cfg.today_live_sync["today_min_age_min"], 20)
+        self.assertEqual(cfg.today_live_sync["stages"], ["pull", "pull_transcripts", "extract"])
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -115,6 +124,12 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertFalse(third["cached"])
         self.assertEqual(self.colab.calls, 2)
 
+    def test_today_job_uses_yaml_age_when_request_omits_it(self) -> None:
+        request = StartSyncJobRequest(date_mode="today", apply=True)
+        self.assertIsNone(request.today_min_age_min)
+        job = self.service.start_sync_job(request.model_dump(), now=datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc))
+        self.assertEqual(job["params"]["today_min_age_min"], 20)
+
     def test_today_date_mode_enforces_copy_only_and_conflict(self) -> None:
         now = datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc)
         job = self.service.start_sync_job(
@@ -123,7 +138,7 @@ class SyncJobsServiceTests(unittest.TestCase):
                 "apply": True,
                 "date_mode": "today",
                 "stations": ["AIR_Mysuru"],
-                "today_min_age_min": 15,  # Must be clamped up to 60m floor
+                "today_min_age_min": 15,  # Must be clamped up to the configured 20m floor.
                 "force": True,  # Must be forced False in today mode
             },
             now=now,
@@ -135,7 +150,7 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertTrue(job["params"]["skip_existing"])
         self.assertFalse(job["params"]["force"])
         self.assertTrue(job["params"]["colab_only_on_bulletin_overlap"])
-        self.assertEqual(job["params"]["today_min_age_min"], 60)
+        self.assertEqual(job["params"]["today_min_age_min"], 20)
 
         with self.assertRaises(ConflictError):
             self.service.start_sync_job({"stages": ["extract"]}, now=now)
@@ -169,12 +184,14 @@ class SyncJobsServiceTests(unittest.TestCase):
             now=t0,
         )
         self.assertEqual(sched["next_station"], "AIR_Mysuru")
+        self.assertNotIn("gpu", sched["params"])
         self.assertEqual(sched["next_run_at"], datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc).isoformat())
 
         # Tick at 07:00 -> launches AIR_Mysuru, advances next_run to 07:30 and next_station to AIR_Mangaluru
         jobs1 = self.service.tick_due_schedules(now=datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc))
         self.assertEqual(len(jobs1), 1)
         self.assertEqual(jobs1[0]["params"]["stations"], ["AIR_Mysuru"])
+        self.assertEqual(jobs1[0]["params"]["gpu"], "T4")
         self.assertEqual(jobs1[0]["params"]["dates"], ["211226"])
 
         updated = self.service.list_schedules()[0]
@@ -220,6 +237,33 @@ class SyncJobsServiceTests(unittest.TestCase):
         launched = self.service.tick_due_schedules()
         self.assertEqual(launched, [])
         self.assertFalse(self.state_path.exists())
+
+    def test_colab_include_past_wavs_defaults_and_cli_flag(self) -> None:
+        from app.modules.sync_jobs.providers import build_sync_cli_command
+
+        today_job = self.service.start_sync_job(
+            {"stages": ["pull", "prep", "colab", "extract"], "date_mode": "today", "apply": True}
+        )
+        self.assertTrue(today_job["params"]["colab_include_past_wavs"])
+        today_cmd = build_sync_cli_command(("python", "-m", "app.pipeline", "sync"), today_job["params"])
+        self.assertIn("--colab-include-past-wavs", today_cmd)
+        self.service.cancel_job(today_job["id"])
+
+        daily_job = self.service.start_sync_job(
+            {"stages": ["pull", "prep", "colab", "extract"], "date_mode": "last_days", "last_days": 2, "apply": True}
+        )
+        self.assertTrue(daily_job["params"]["colab_include_past_wavs"])
+        daily_cmd = build_sync_cli_command(("python", "-m", "app.pipeline", "sync"), daily_job["params"])
+        self.assertIn("--colab-include-past-wavs", daily_cmd)
+        self.service.cancel_job(daily_job["id"])
+
+        custom_job = self.service.start_sync_job(
+            {"stages": ["colab"], "date_mode": "custom", "dates": ["281226"], "apply": False}
+        )
+        self.assertFalse(custom_job["params"]["colab_include_past_wavs"])
+        custom_cmd = build_sync_cli_command(("python", "-m", "app.pipeline", "sync"), custom_job["params"])
+        self.assertNotIn("--colab-include-past-wavs", custom_cmd)
+        self.service.cancel_job(custom_job["id"])
 
 
 if __name__ == "__main__":

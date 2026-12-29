@@ -77,6 +77,11 @@ def show_cmd(obj: dict[str, Any], job_id: int, include_log: bool) -> None:
 @click.option("--date", "dates", multiple=True, help="Custom DDMMYY date(s).")
 @click.option("--station", "stations", multiple=True, help="Station ID(s).")
 @click.option("--gpu", default=None, help="Colab GPU (e.g. L4, A100, L4,T4).")
+@click.option(
+    "--colab-include-past-wavs/--no-colab-include-past-wavs",
+    default=None,
+    help="Include older pending WAVs during Colab stage (defaults to enabled except custom dates).",
+)
 @click.pass_obj
 def start_cmd(
     obj: dict[str, Any],
@@ -87,9 +92,10 @@ def start_cmd(
     dates: tuple[str, ...],
     stations: tuple[str, ...],
     gpu: str | None,
+    colab_include_past_wavs: bool | None,
 ) -> None:
     """Start a detached background sync job."""
-    payload = {
+    payload: dict[str, Any] = {
         "stages": [s.strip() for s in stages.split(",") if s.strip()],
         "apply": apply_flag,
         "date_mode": date_mode,
@@ -98,6 +104,8 @@ def start_cmd(
         "stations": list(stations),
         "gpu": gpu,
     }
+    if colab_include_past_wavs is not None:
+        payload["colab_include_past_wavs"] = colab_include_past_wavs
     try:
         data = api.start_sync_job(obj["client"], payload)
     except CliApiError as exc:
@@ -175,6 +183,11 @@ def schedules_list_cmd(obj: dict[str, Any]) -> None:
 @click.option("--rotate-stations/--no-rotate-stations", default=False, help="Rotate one station per slot.")
 @click.option("--date-mode", type=click.Choice(["all", "last_days", "custom", "today"]), default="today")
 @click.option("--station", "stations", multiple=True, help="Station ID(s) in rotation order.")
+@click.option(
+    "--colab-include-past-wavs/--no-colab-include-past-wavs",
+    default=True,
+    help="Include older pending WAVs during Colab stage.",
+)
 @click.option("--apply/--dry-run", "apply_flag", default=True)
 @click.pass_obj
 def schedules_create_cmd(
@@ -189,6 +202,7 @@ def schedules_create_cmd(
     rotate_stations: bool,
     date_mode: str,
     stations: tuple[str, ...],
+    colab_include_past_wavs: bool,
     apply_flag: bool,
 ) -> None:
     """Create a recurring daily, weekly, or staggered interval sync schedule."""
@@ -207,6 +221,7 @@ def schedules_create_cmd(
             "apply": apply_flag,
             "date_mode": date_mode,
             "stations": list(stations),
+            "colab_include_past_wavs": colab_include_past_wavs,
         },
     }
     try:

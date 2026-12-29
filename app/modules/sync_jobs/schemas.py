@@ -23,7 +23,8 @@ class StartSyncJobRequest(BaseModel):
     recheck_archive: bool = False
     keep_remote: bool = False
     include_today: bool = False
-    today_min_age_min: int = 60
+    today_min_age_min: int | None = None
+    colab_include_past_wavs: bool | None = None
     keep_wav: bool = False
     verbose: bool = False
 

@@ -5,10 +5,12 @@
 remote_pull:
   ssh_host: colorcode-vm
   remote_archive_dir: /data/hdd/code/scraper/fm_archive
+  remote_transcripts_dir: /data/hdd/code/scraper/transcripts
+  remote_pending_wavs_dir: /data/hdd/code/scraper/bulletin_wavs
   ssh_connect_timeout_sec: 15
   ssh_ciphers: aes128-gcm@openssh.com,chacha20-poly1305@openssh.com
   parallel_streams: 4
-  today_min_age_min: 60
+  today_min_age_min: 20  # Minimum age in minutes before today's file is eligible (>= 1).
 
 # Bulletin broadcast time windows (HH:MM-HH:MM local time) per station,
 # matching legacy schedule.yaml. Used by:
@@ -61,6 +63,13 @@ prep:
   pending_wavs_dir: ./web/pending_wavs
   wav_sample_rate: 16000
   wav_channels: 1
+  trim_to_bulletin_window: true  # Slice only the bulletin window (±margins) instead of full 15-min chunks.
+  trim_pre_margin_min: 1
+  trim_post_margin_min: 2
+
+watcher:
+  debounce_sec: 90        # Settle window so sibling stations in one bulletin wave batch into one Colab run.
+  retry_interval_sec: 1800  # Backoff retry interval (30 min) only while pending_wavs_dir is non-empty.
 
 extract:
   # Read-only legacy directory guard (never write extracted JSON into legacy repo).

@@ -158,9 +158,9 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
 ## Colab Upload Fails with `TimeoutError('The write operation timed out')`
 
 - **Symptoms:** During `stage: colab`, `colab upload` aborts with `Error: Colab command failed (upload batch 1, exit 1): [colab] Upload failed: ('Connection aborted.', TimeoutError('The write operation timed out'))`.
-- **Root Cause:** `build_colab_batches()` previously grouped all stations for the same calendar dates into a single `.tar.gz` bundle (e.g., 13 uncompressed 15-minute WAVs ≈ 250–280 MB), exceeding `google-colab-cli`'s single-request upload write timeout with zero retry attempts.
-- **Fix ([`config/oci.yaml`](config/oci.yaml), [`app/modules/pipeline/colab/models.py`](app/modules/pipeline/colab/models.py), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py)):** Grouped batches by `(station, DDMMYY)` capped at `max_batch_wavs: 3` (~50–65 MB per upload), logged exact bundle MB before upload, and added `upload_retries: 3` with backoff for transient `upload`/`download` timeouts.
-- **Prevention / Verification:** Run `.venv/bin/python -m app.pipeline --json sync --stages colab` (dry-run) and confirm pending WAVs are split into ≤ 3-WAV station-day batches before running `--apply`.
+- **Root Cause:** `build_colab_batches()` previously grouped all stations for the same calendar dates into a single `.tar.gz` bundle (e.g., 13 uncompressed 15-minute WAVs ≈ 250–280 MB), exceeding `google-colab-cli`'s single-request upload write timeout with zero retry attempts. Its later WAV cap also failed to split multiple WAVs within one station-day group, leaving a 38.4 MB two-WAV request.
+- **Fix ([`config/oci.yaml`](config/oci.yaml), [`app/modules/pipeline/colab/models.py`](app/modules/pipeline/colab/models.py), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py)):** Grouped batches by `(station, DDMMYY)`, logged exact bundle MB, and added `upload_retries: 3` with backoff. After a 38.4 MB two-WAV station bundle still hit repeated write timeouts on Dec 28, set `max_batch_wavs: 1` so each upload contains only one station WAV plus its metadata. Host upload throughput measured about 15.7 Mbps during the failure, so a stalled single Colab request is more likely than a near-zero local uplink.
+- **Prevention / Verification:** Run `.venv/bin/python -m app.pipeline --json sync --stages colab` (dry-run) and confirm pending WAVs are split into one-WAV station-day batches before running `--apply`.
 
 ## `colab exec` Fails with Exit `2`: `Got unexpected extra argument(s)`
 
@@ -191,6 +191,36 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
   3. `_synthesize_regular_programs_yaml()` emitted nested `{stations: {<id>: {programs: [...]}}}` instead of the flat `{<station_id>: [entries...]}` mapping expected by `daily_merged_pipeline.py`.
 - **Fix ([`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py)):** Synthesized `schedule.yaml` from `config/pipeline.yaml` (`bulletin_windows` + `bulletin_defaults`) inside `pack_batch_bundle()`, emitted flat `{station_id: programs}` in `_synthesize_regular_programs_yaml()`, and removed the early `return` in `load_station_config()` so `regular_programs.yaml` always loads.
 - **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/pipeline/test_colab_runner.py -q` and confirm `load_station_config()` loads both `bulletin_schedules` (`includes_next_day`) and `regular_slots`/`weekly_slots` from the packed tarball.
+
+## Colab Worker Fails With `NameError: name '_KANNADA_WORD_RE' is not defined`
+
+- **Symptoms:** After loading Whisper ASR and merging `regular_programs.yaml` (`Merged N recurring slot(s)`), both Stage 1 (`_build_whisper_prompt_ids`) and Stages 2–4 (`run_stages_2_3_4_llm`) crash inside `collect_station_kannada_terms()` with `NameError: name '_KANNADA_WORD_RE' is not defined`.
+- **Root Cause:** Lines 810 and 813 of [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py) referenced `_KANNADA_WORD_RE`, whereas the compiled regex at line 209 is named `KANNADA_WORD_RE` (without a leading underscore).
+- **Fix ([`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py), [`tests/modules/pipeline/test_colab_runner.py`](tests/modules/pipeline/test_colab_runner.py)):** Replaced `_KANNADA_WORD_RE` with `KANNADA_WORD_RE` in `collect_station_kannada_terms()` and added a regression test covering Kannada `regular_slots` and `weekly_slots`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_colab_runner.py` and verify `collect_station_kannada_terms()` returns Kannada titles and words without raising `NameError`.
+
+## Colab LLM Stages 2 & 3 Take ~2.5 Hours per Batch on T4 (Repeated `1280/1280` Token Stalls)
+
+- **Symptoms:** On Colab T4, Stage 1 Whisper ASR finishes in ~9–12 minutes, but Stage 2 (English) and Stage 3 (Clean Kannada) each take ~1h 15m for 8 files, with multiple batches running for ~9.5 minutes at `2.2 tok/s` until hitting `max_new=1280` and Stage 3 prompts reaching `3000–3643` tokens (`13.7 GB` VRAM).
+- **Root Cause:**
+  1. `extract_dated_slots_from_raw()` in [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py) unconditionally appended every non-timestamped ASR line onto `slots[-1]["text"]`. Because each 15-minute bulletin WAV contains ~10 minutes of post-bulletin news, talks, or songs without `HHMM` timestamps, Stage 1.5 glued 3–10 KB of non-schedule audio onto a single slot line.
+  2. `chunk_lines()` cannot split a single oversized line, so Gemma-2-9B on T4 (`transformers` 4-bit static batching, since vLLM skips bitsandbytes on T4) stalled entire batches for ~9.5 minutes trying to translate and refine irrelevant news/songs.
+- **Fix ([`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py), [`config/oci.yaml`](config/oci.yaml), [`tests/modules/pipeline/test_colab_runner.py`](tests/modules/pipeline/test_colab_runner.py)):**
+  - Bounded Stage 1.5 slot continuation attachment to `MAX_SLOT_CONTINUATION_LINES = 3` and `MAX_SLOT_CHARS = 450`, added `_POST_BULLETIN_STOP_CUES` to stop attaching when closing or news-bulletin cues appear, and capped `_candidate_quality_score()` length scoring at `MAX_SLOT_CHARS`.
+  - Updated `config/oci.yaml` to `default_gpu: L4` with `allow_t4_fallback: true` so Colab automatically uses L4 vLLM FP8 continuous batching when available and falls back to T4 otherwise.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_colab_runner.py` and confirm `test_colab_worker_caps_slot_continuation_lines_and_news_tail` and `test_checked_in_config_defaults_to_l4_with_t4_fallback` pass.
+
+## Whisper Stage 1 Fails With `decoder_input_ids ... exceeds max_target_positions: 448` and Deletes Local Pending WAVs
+
+- **Symptoms:** On Colab, Stage 1 logs `Whisper initial_prompt enabled with 25 Kannada show title(s)` followed by `ValueError: The length of decoder_input_ids ... is 692 ... exceeds the max_target_positions of the Whisper model: 448`. `daily_merged_pipeline.py` then logs `FINAL SUMMARY | All files skipped` and exits `0`, causing `runner.py` to delete the local pending WAV despite writing `0` transcripts.
+- **Root Cause:**
+  1. `_build_whisper_prompt_ids()` in [`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py) sliced `titles[:25]` assuming 25 titles fit within 224 tokens, whereas Kannada UTF-8 script tokenizes to ~25–30 Whisper BPE tokens per title (688 tokens).
+  2. `ColabCliStageRunner._execute_batch()` in [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py) unlinked every WAV in `batch.wav_items` whenever `keep_wav=False`, without checking whether `unpack_batch_results()` actually produced `.txt` transcripts.
+- **Fix ([`colab/daily_merged_pipeline.py`](colab/daily_merged_pipeline.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py), [`app/modules/pipeline/colab/batcher.py`](app/modules/pipeline/colab/batcher.py), [`app/modules/pipeline/colab/remote_script.py`](app/modules/pipeline/colab/remote_script.py), [`config/oci.yaml`](config/oci.yaml)):**
+  - Updated `_build_whisper_prompt_ids()` to add Kannada titles incrementally while `len(prompt_ids) <= 120` tokens.
+  - Guarded WAV cleanup in `_execute_batch()` to raise `ServiceUnavailableError` if `0` `.txt` transcripts are produced and only delete WAVs whose `(station_id, DDMMYY)` produced a transcript.
+  - Decoupled 1-WAV uploads (`batch_<idx>_meta.tar.gz` + per-WAV `batch_<idx>_wav_<k>.tar.gz`) from per-station execution batches (`batch_days: 30`, `max_batch_wavs: 30`) so Whisper and Gemma load once per station instead of once per WAV.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_colab_runner.py` and confirm `test_colab_worker_whisper_prompt_respects_token_cap` and `test_runner_preserves_wavs_when_batch_produces_zero_transcripts` pass.
 
 ## Regular Programs Tab Shows `0` Programs or Blank/Duplicate Cards
 
@@ -280,6 +310,13 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
   - Added an atomic verified-file fingerprint cache (`web/state/audio_maintenance_state.json`, keyed by `rel_path -> [size, mtime_ns]`) so unchanged healthy files are never re-probed (overridable via `force_cleanup=true`).
   - Scoped post-extract maintenance in `PipelineService.run_extract()` by `date_mode`/`dates` (skipping historical sweeps on `date_mode="today"`, running once across the station set, and emitting progress lines to the job log).
 - **Prevention / Verification:** Run `.venv/bin/pytest tests/modules/schedules/test_audio_maintenance.py tests/modules/pipeline/ -q`, restart `taranga.service`, and verify hourly `date_mode=today` sync jobs complete `stage: extract` in seconds with `maintenance: skipped for date_mode=today` and zero `ffmpeg volumedetect` spikes.
+
+## Today Bulletin Audio Is Prepared but Its Transcript Is Missing
+
+- **Symptoms:** A Today Live Sync pulls and prepares bulletin audio, but Colab provisioning fails. Later hourly runs report no new bulletin overlap and never transcribe the pending WAVs. The schedule shows configured slots without confirmed transcript sources.
+- **Root Cause:** `PipelineService.run_sync()` gated Colab solely on newly pulled bulletin overlap, ignoring WAVs left in `web/pending_wavs/` by an earlier failed run. A saved schedule GPU value can also override a changed YAML default; the Dec 28 Mysuru job still requested L4 after the default changed to T4.
+- **Fix ([`app/modules/pipeline/service.py`](app/modules/pipeline/service.py), [`app/modules/sync_jobs/service.py`](app/modules/sync_jobs/service.py)):** Keep the new-overlap gate for prep, but always let the Colab runner check its date-scoped pending WAV queue. It returns `no_pending_wavs` without provisioning when the queue is empty. New schedules persist a GPU only when explicitly selected; otherwise each run resolves the live default in `config/sync_jobs.yaml`. Remove an existing schedule's saved GPU override to make it follow YAML.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_pipeline.py tests/modules/sync_jobs/test_service.py`, verify the next job targets T4 and logs a Colab retry for pending WAVs, then confirm a combined transcript and sourced bulletin slots appear for the date.
 
 ## Zoom 150% and Above Has No Visible Effect on Mobile
 

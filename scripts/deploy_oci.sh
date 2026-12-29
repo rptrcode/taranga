@@ -54,7 +54,7 @@ RSYNC_OPTS=(-a --info=stats1)
 if [[ "$DRY_RUN" -eq 1 ]]; then
     RSYNC_OPTS+=(--dry-run -v)
 else
-    ssh -o BatchMode=yes "$OCI_HOST" "mkdir -p '$OCI_DEST/app' '$OCI_DEST/config' '$OCI_DEST/colab' '$OCI_DEST/scripts' '$OCI_DEST/logs'"
+    ssh -o BatchMode=yes "$OCI_HOST" "mkdir -p '$OCI_DEST/app' '$OCI_DEST/config' '$OCI_DEST/colab' '$OCI_DEST/scripts' '$OCI_DEST/logs' '$OCI_DEST/frontend/dist'"
 fi
 
 if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -95,8 +95,17 @@ rsync "${RSYNC_OPTS[@]}" \
     "${OCI_HOST}:${OCI_DEST}/frontend/dist/"
 
 if [[ "$DRY_RUN" -eq 0 && "$NO_RESTART" -eq 0 ]]; then
-    ssh -o BatchMode=yes "$OCI_HOST" \
-        "systemctl --user restart taranga.service && curl --fail --silent --show-error --max-time 15 http://127.0.0.1:8069/api/health"
+    ssh -o BatchMode=yes "$OCI_HOST" '
+        if systemctl is-enabled taranga-oci-watcher.service >/dev/null 2>&1; then
+            sudo systemctl restart taranga-oci-watcher.service
+            systemctl is-active taranga-oci-watcher.service
+        elif systemctl --user is-enabled taranga.service >/dev/null 2>&1; then
+            systemctl --user restart taranga.service
+            curl --fail --silent --show-error --max-time 15 http://127.0.0.1:8069/api/health
+        else
+            echo "No active taranga service to restart on OCI."
+        fi
+    '
 fi
 
 echo "=== Deploy complete (dry_run=${DRY_RUN}, restarted=$((1 - NO_RESTART))) ==="

@@ -39,9 +39,16 @@ def resolve_allowed_wav_dates(
     return None
 
 
-def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str]) -> str:
+def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bundle_count: int = 0) -> str:
     """Build remote Python code passed via `stdin` to `colab exec` for one batch."""
     dates_arg = f'            "--only-dates",\n            "{",".join(only_dates)}",\n' if only_dates else ""
+    if wav_bundle_count > 0:
+        bundle_list = [f'"/content/batch_{batch_idx}_meta.tar.gz"'] + [
+            f'"/content/batch_{batch_idx}_wav_{k}.tar.gz"' for k in range(1, wav_bundle_count + 1)
+        ]
+    else:
+        bundle_list = [f'"/content/batch_{batch_idx}.tar.gz"']
+    bundles_literal = ", ".join(bundle_list)
     return textwrap.dedent(
         f"""\
         import os
@@ -52,18 +59,20 @@ def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str]) -> str:
         import tarfile
 
         work_dir = Path("/content/work")
-        bundle_tar = Path("/content/batch_{batch_idx}.tar.gz")
+        bundle_tars = [Path(p) for p in [{bundles_literal}]]
         results_tar = Path("/content/results_{batch_idx}.tar.gz")
 
         if work_dir.exists():
             shutil.rmtree(work_dir)
         work_dir.mkdir(parents=True, exist_ok=True)
 
-        with tarfile.open(bundle_tar, "r:gz") as tar:
-            try:
-                tar.extractall(work_dir, filter="data")
-            except TypeError:
-                tar.extractall(work_dir)
+        for bundle_tar in bundle_tars:
+            with tarfile.open(bundle_tar, "r:gz") as tar:
+                try:
+                    tar.extractall(work_dir, filter="data")
+                except TypeError:
+                    tar.extractall(work_dir)
+            bundle_tar.unlink(missing_ok=True)
 
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"

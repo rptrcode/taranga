@@ -7,11 +7,11 @@
 colab:
   cli_binary: colab
   default_gpu: L4
-  allow_t4_fallback: false
+  allow_t4_fallback: true
   provision_retries: 5
   provision_retry_wait_sec: 120
-  batch_days: 5
-  max_batch_wavs: 3
+  batch_days: 30
+  max_batch_wavs: 30  # Up to 30 WAVs per single-station exec batch (each WAV is uploaded individually).
   upload_retries: 3
   upload_retry_wait_sec: 10
   heartbeat_interval_sec: 60  # Local [colab hb] silence interval in seconds (0 disables)

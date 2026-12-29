@@ -28,6 +28,24 @@ class BulletinWindow:
         chunk_end = chunk_start_min + max(1, duration_min)
         return chunk_start_min < self.end_min and chunk_end > self.start_min
 
+    def slice_bounds(
+        self,
+        chunk_start_min: int,
+        duration_min: int = 15,
+        *,
+        pre_margin_min: int = 1,
+        post_margin_min: int = 2,
+    ) -> tuple[int, int] | None:
+        """Return `(start_sec, duration_sec)` within the chunk for this bulletin window, or None if no overlap."""
+        if not self.overlaps(chunk_start_min, duration_min):
+            return None
+        chunk_dur_sec = max(1, duration_min) * 60
+        rel_start_sec = max(0, (self.start_min - max(0, pre_margin_min) - chunk_start_min) * 60)
+        rel_end_sec = min(chunk_dur_sec, (self.end_min + max(0, post_margin_min) - chunk_start_min) * 60)
+        if rel_end_sec <= rel_start_sec:
+            return None
+        return (rel_start_sec, rel_end_sec - rel_start_sec)
+
     def matches_bulletin_time(self, bulletin_min: int, tolerance_min: int = 20) -> bool:
         """Return True if a transcript's broadcast time falls within `±tolerance_min` of this window."""
         tol = max(0, tolerance_min)
@@ -59,16 +77,23 @@ class PipelineConfig:
 
     ssh_host: str = "colorcode-vm"
     remote_archive_dir: str = "/data/hdd/code/scraper/fm_archive"
+    remote_transcripts_dir: str = "/data/hdd/code/scraper/transcripts"
+    remote_pending_wavs_dir: str = "/data/hdd/code/scraper/bulletin_wavs"
     ssh_connect_timeout_sec: int = 15
     ssh_ciphers: str = "aes128-gcm@openssh.com,chacha20-poly1305@openssh.com"
     parallel_streams: int = 4
-    today_min_age_min: int = 60
+    today_min_age_min: int = 20
     bulletin_tolerance_minutes: int = 20
     chunk_duration_min: int = 15
     bulletin_windows: dict[str, tuple[BulletinWindow, ...]] = field(default_factory=dict)
     pending_wavs_dir: Path = Path("web/pending_wavs")
     wav_sample_rate: int = 16000
     wav_channels: int = 1
+    trim_to_bulletin_window: bool = True
+    trim_pre_margin_min: int = 1
+    trim_post_margin_min: int = 2
+    watcher_debounce_sec: int = 90
+    watcher_retry_interval_sec: int = 1800
     readonly_legacy_prefix: Path = Path("/home/sptr/code/scraper/kannada_translate_schedule")
 
     def windows_for_station(self, station_id: str) -> tuple[BulletinWindow, ...]:
@@ -156,6 +181,21 @@ class ExtractResult:
 
 
 @dataclass
+class TranscriptPullResult:
+    """Result summary for the `pull_transcripts` stage."""
+
+    apply: bool
+    pulled_files: list[Path] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "apply": self.apply,
+            "pulled_count": len(self.pulled_files),
+            "pulled_files": [str(p) for p in self.pulled_files],
+        }
+
+
+@dataclass
 class SyncRunResult:
     """End-to-end summary returned by `PipelineService.run_sync`."""
 
@@ -163,6 +203,7 @@ class SyncRunResult:
     stages_executed: list[str]
     stages_skipped: dict[str, str] = field(default_factory=dict)
     pull: PullResult | None = None
+    pull_transcripts: TranscriptPullResult | None = None
     prep: PrepResult | None = None
     colab: dict[str, Any] | None = None
     extract: ExtractResult | None = None
@@ -173,6 +214,7 @@ class SyncRunResult:
             "stages_executed": list(self.stages_executed),
             "stages_skipped": dict(self.stages_skipped),
             "pull": self.pull.to_dict() if self.pull else None,
+            "pull_transcripts": self.pull_transcripts.to_dict() if self.pull_transcripts else None,
             "prep": self.prep.to_dict() if self.prep else None,
             "colab": self.colab,
             "extract": self.extract.to_dict() if self.extract else None,
@@ -233,3 +275,33 @@ def overlaps_bulletin_windows(
     if chunk_start_min is None or not windows:
         return False
     return any(w.overlaps(chunk_start_min, chunk_duration_min) for w in windows)
+
+
+def compute_bulletin_slice_bounds(
+    chunk_start_min: int | None,
+    windows: tuple[BulletinWindow, ...],
+    *,
+    chunk_duration_min: int = 15,
+    pre_margin_min: int = 1,
+    post_margin_min: int = 2,
+) -> tuple[int, int] | None:
+    """Compute merged `(start_sec, duration_sec)` covering all overlapping bulletin windows within a chunk."""
+    if chunk_start_min is None or not windows:
+        return None
+    starts: list[int] = []
+    ends: list[int] = []
+    for w in windows:
+        bounds = w.slice_bounds(
+            chunk_start_min,
+            chunk_duration_min,
+            pre_margin_min=pre_margin_min,
+            post_margin_min=post_margin_min,
+        )
+        if bounds is not None:
+            starts.append(bounds[0])
+            ends.append(bounds[0] + bounds[1])
+    if not starts:
+        return None
+    s_min = min(starts)
+    e_max = max(ends)
+    return (s_min, e_max - s_min) if e_max > s_min else None

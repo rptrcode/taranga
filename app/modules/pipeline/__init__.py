@@ -18,6 +18,8 @@ from .models import (
     PullResult,
     PulledAudioFile,
     SyncRunResult,
+    TranscriptPullResult,
+    compute_bulletin_slice_bounds,
     day_dir_name,
     overlaps_bulletin_windows,
     parse_chunk_time_minutes,
@@ -31,8 +33,10 @@ from .repository import (
     YamlPipelineConfigProvider,
 )
 from .service import PipelineService
+from .watcher import BulletinEventCoordinator, run_inotify_watcher
 
 __all__ = [
+    "BulletinEventCoordinator",
     "BulletinWindow",
     "ColabBatch",
     "ColabCliStageRunner",
@@ -48,12 +52,15 @@ __all__ = [
     "PulledAudioFile",
     "RsyncSshTransfer",
     "SyncRunResult",
+    "TranscriptPullResult",
     "YamlOciConfigProvider",
     "YamlPipelineConfigProvider",
+    "compute_bulletin_slice_bounds",
     "day_dir_name",
     "overlaps_bulletin_windows",
     "parse_chunk_time_minutes",
     "parse_date_dir",
     "parse_gpu_preferences",
+    "run_inotify_watcher",
     "week_dir_name",
 ]

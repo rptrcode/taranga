@@ -74,6 +74,8 @@ def build_sync_cli_command(base_cmd: tuple[str, ...], params: dict[str, Any]) ->
             cmd.extend(["--today-min-age", str(max(0, int(min_age)))])
     if params.get("colab_only_on_bulletin_overlap"):
         cmd.append("--colab-only-on-bulletin-overlap")
+    if params.get("colab_include_past_wavs"):
+        cmd.append("--colab-include-past-wavs")
     if params.get("keep_wav"):
         cmd.append("--keep-wav")
     if params.get("verbose"):

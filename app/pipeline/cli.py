@@ -63,7 +63,7 @@ def pipeline_cli(ctx: click.Context, as_json: bool, verbose: bool) -> None:
 
 
 @pipeline_cli.command("sync")
-@click.option("--stages", default="pull,prep,colab,extract", help="Comma-separated stages.")
+@click.option("--stages", default="pull,pull_transcripts,extract", help="Comma-separated stages.")
 @click.option("--apply", "apply_flag", is_flag=True, default=False, help="Execute changes (default: dry-run).")
 @click.option("--date-mode", type=click.Choice(["all", "last_days", "custom", "today"]), default="all")
 @click.option("--last-days", default=2, type=int)
@@ -79,6 +79,12 @@ def pipeline_cli(ctx: click.Context, as_json: bool, verbose: bool) -> None:
 @click.option("--include-today", is_flag=True, default=False)
 @click.option("--today-min-age", "today_min_age_min", default=None, type=int)
 @click.option("--colab-only-on-bulletin-overlap", is_flag=True, default=False)
+@click.option(
+    "--colab-include-past-wavs",
+    is_flag=True,
+    default=False,
+    help="Include all older pending WAVs during Colab stage even when date-mode is today/last_days.",
+)
 @click.option("--keep-wav", is_flag=True, default=False)
 @click.option("-v", "--verbose", "cmd_verbose", is_flag=True, default=False)
 @click.pass_obj
@@ -100,6 +106,7 @@ def sync_cmd(
     include_today: bool,
     today_min_age_min: int | None,
     colab_only_on_bulletin_overlap: bool,
+    colab_include_past_wavs: bool,
     keep_wav: bool,
     cmd_verbose: bool,
 ) -> None:
@@ -124,6 +131,7 @@ def sync_cmd(
             include_today=include_today,
             today_min_age_min=today_min_age_min,
             colab_only_on_bulletin_overlap=colab_only_on_bulletin_overlap,
+            colab_include_past_wavs=colab_include_past_wavs,
         )
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
@@ -173,6 +181,50 @@ def pull_cmd(
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
     click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("pull-transcripts")
+@click.option("--apply", "apply_flag", is_flag=True, default=False)
+@click.option("--station", "stations", multiple=True)
+@click.pass_obj
+def pull_transcripts_cmd(obj: dict[str, Any], apply_flag: bool, stations: tuple[str, ...]) -> None:
+    """Pull finished `.txt` transcripts from OCI `remote_transcripts_dir` into local `transcripts_dir`."""
+    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    try:
+        res = svc.run_pull_transcripts(stations=list(stations), apply=apply_flag)
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
+    click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("watch")
+@click.option("--apply", "apply_flag", is_flag=True, default=False, help="Actually slice WAVs and run Colab.")
+@click.option("--gpu", default=None, help="Colab GPU preference override (e.g. L4, T4).")
+@click.option("--allow-t4-fallback/--no-t4-fallback", default=None, help="Allow falling back to T4 if L4 fails.")
+@click.pass_obj
+def watch_cmd(
+    obj: dict[str, Any],
+    apply_flag: bool,
+    gpu: str | None,
+    allow_t4_fallback: bool | None,
+) -> None:
+    """Run the event-driven `inotify` watcher on `archive_dir` for bulletin WAV slicing + debounced Colab dispatch."""
+    from app.core.config import AppConfig
+    from app.modules.pipeline import run_inotify_watcher
+
+    cfg = AppConfig.from_env()
+    svc = _build_service(verbose=obj["verbose"], emit_to_stderr=False)
+    try:
+        run_inotify_watcher(
+            svc,
+            archive_dir=cfg.archive_dir,
+            apply=apply_flag,
+            gpu=gpu,
+            allow_t4_fallback=allow_t4_fallback,
+            emit=lambda msg: click.echo(msg, err=False),
+        )
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
 
 
 @pipeline_cli.command("prep")

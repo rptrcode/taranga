@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-VALID_STAGES: tuple[str, ...] = ("pull", "prep", "colab", "extract")
+VALID_STAGES: tuple[str, ...] = ("pull", "pull_transcripts", "prep", "colab", "extract")
 ACTIVE_JOB_STATUSES: frozenset[str] = frozenset({"queued", "running"})
 TERMINAL_JOB_STATUSES: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 VALID_DATE_MODES: frozenset[str] = frozenset({"all", "last_days", "custom", "today"})
@@ -24,7 +24,7 @@ class SyncJobsConfig:
     logs_dir: Path
     pending_wavs_dir: Path
     ssh_host: str = "colorcode-vm"
-    default_gpu: str = "L4"
+    default_gpu: str = "T4"
     supported_gpus: tuple[str, ...] = ("T4", "L4", "A100")
     colab_usage_ttl_seconds: float = 30.0
     colab_usage_command: tuple[str, ...] = ("colab", "usage")

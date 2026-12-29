@@ -85,20 +85,28 @@ def build_colab_batches(
 
     for key in ordered_keys:
         key_items = sorted(by_key[key], key=lambda pair: pair[1].name)
-        exceeds_days = len(cur_keys) >= max_days
-        exceeds_wavs = wav_cap is not None and (len(cur_items) + len(key_items)) > wav_cap
-        if cur_keys and (exceeds_days or exceeds_wavs):
-            batches.append(
-                ColabBatch(
-                    index=len(batches) + 1,
-                    day_keys=tuple(cur_keys),
-                    wav_items=tuple(cur_items),
+        # A single station-day may contain several bulletin WAVs and must honor the cap too.
+        item_groups = (
+            [key_items[i : i + wav_cap] for i in range(0, len(key_items), wav_cap)]
+            if wav_cap is not None
+            else [key_items]
+        )
+        for group_items in item_groups:
+            station_changed = bool(cur_keys and cur_keys[-1][0] != key[0])
+            exceeds_days = len(cur_keys) >= max_days
+            exceeds_wavs = wav_cap is not None and (len(cur_items) + len(group_items)) > wav_cap
+            if cur_keys and (station_changed or exceeds_days or exceeds_wavs):
+                batches.append(
+                    ColabBatch(
+                        index=len(batches) + 1,
+                        day_keys=tuple(cur_keys),
+                        wav_items=tuple(cur_items),
+                    )
                 )
-            )
-            cur_keys = []
-            cur_items = []
-        cur_keys.append(key)
-        cur_items.extend(key_items)
+                cur_keys = []
+                cur_items = []
+            cur_keys.append(key)
+            cur_items.extend(group_items)
 
     if cur_keys:
         batches.append(
@@ -197,6 +205,17 @@ def _synthesize_schedule_yaml(pipeline_config_path: Path | None) -> bytes | None
     return yaml.safe_dump(payload, allow_unicode=True, sort_keys=False).encode("utf-8")
 
 
+def pack_single_wav_bundle(station_id: str, wav_path: Path, bundle_path: Path) -> int:
+    """Pack a single WAV file into a compact `.tar.gz` upload chunk."""
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    added = 0
+    with tarfile.open(bundle_path, "w:gz", compresslevel=4) as tar:
+        if wav_path.is_file():
+            tar.add(wav_path, arcname=f"{station_id}/{wav_path.name}")
+            added = 1
+    return added
+
+
 def pack_batch_bundle(
     batch: ColabBatch,
     bundle_path: Path,
@@ -207,6 +226,7 @@ def pack_batch_bundle(
     regular_programs_dir: Path | None = None,
     existing_transcripts_dir: Path | None = None,
     glossary_cache_path: Path | None = None,
+    include_wavs: bool = True,
 ) -> int:
     """Pack batch WAVs + YAML-derived glossary & metadata into a `.tar.gz` bundle."""
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
@@ -289,12 +309,13 @@ def pack_batch_bundle(
             seen.add("regular_programs.yaml")
             added += 1
 
-        for station_id, wav_path in batch.wav_items:
-            arcname = f"{station_id}/{wav_path.name}"
-            if arcname not in seen and wav_path.is_file():
-                tar.add(wav_path, arcname=arcname)
-                seen.add(arcname)
-                added += 1
+        if include_wavs:
+            for station_id, wav_path in batch.wav_items:
+                arcname = f"{station_id}/{wav_path.name}"
+                if arcname not in seen and wav_path.is_file():
+                    tar.add(wav_path, arcname=arcname)
+                    seen.add(arcname)
+                    added += 1
 
         # Include any existing raw transcripts / manifests for the batch's (station, DDMMYY) dates.
         if existing_transcripts_dir is not None and Path(existing_transcripts_dir).is_dir():

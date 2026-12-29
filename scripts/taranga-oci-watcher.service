@@ -1,0 +1,28 @@
+[Unit]
+Description=Taranga OCI Event-Driven Bulletin WAV Queue & Colab Watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/data/hdd/code/scraper/taranga
+# File-backed keyring backend required for headless google-colab-cli on Oracle Linux 9.
+Environment=PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/data/hdd/code/scraper/taranga/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TARANGA_ARCHIVE_DIR=/data/hdd/code/scraper/fm_archive
+Environment=TARANGA_TRANSCRIPTS_DIR=/data/hdd/code/scraper/transcripts
+Environment=TARANGA_PENDING_WAVS_DIR=/data/hdd/code/scraper/bulletin_wavs
+# Supply HF_TOKEN via an external host-level EnvironmentFile outside the repo:
+EnvironmentFile=-/etc/taranga/oci.env
+# Invoke via /usr/bin/bash (valid SELinux bin/shell context) because /data/hdd is labeled
+# unlabeled_t on Oracle Linux 9 (Enforcing), which blocks direct systemd execve (203/EXEC).
+ExecStart=/usr/bin/bash -lc 'exec /data/hdd/code/scraper/taranga/.venv/bin/python -m app.pipeline watch --apply'
+Restart=on-failure
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
