@@ -141,17 +141,15 @@ export const RegularProgramsPanel: React.FC = () => {
   const [showAllMap, setShowAllMap] = useState<Record<string, boolean>>({});
   const [freqFilter, setFreqFilter] = useState<FrequencyFilter>("all");
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [groupByTopic, setGroupByTopic] = useState(false);
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [timeFiltersOpen, setTimeFiltersOpen] = useState(false);
 
   useEffect(() => {
     setOpenKey(null);
     setFreqFilter("all");
     setPeriodFilter("all");
-    setSearchQuery("");
     setSelectedTopicId("");
     setExpandedTopics({});
     if (activeStationId) {
@@ -176,41 +174,15 @@ export const RegularProgramsPanel: React.FC = () => {
   }, [stationGroups]);
 
   const baseFilteredGroups = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return stationGroups.filter((grp) => {
       const daily = isDailyGroup(grp);
       if (freqFilter === "daily" && !daily) return false;
       if (freqFilter === "weekly" && daily) return false;
       const slotTime = grp.time || grp.slot_time || "";
       if (periodFilter !== "all" && getSlotPeriod(slotTime) !== periodFilter) return false;
-      if (q) {
-        const progObj = typeof grp.program === "object" && grp.program ? grp.program : null;
-        const titleObj = typeof grp.title === "object" && grp.title ? grp.title : null;
-        const topic = resolveCarouselTopic(
-          { heading: progObj?.kn || progObj?.en || "", program: grp.program, tags: grp.tags },
-          carouselTopics,
-          lang,
-        );
-        const haystack = [
-          slotTime,
-          progObj?.kn,
-          progObj?.en,
-          progObj?.rom,
-          titleObj?.kn,
-          titleObj?.en,
-          grp.title_kn,
-          grp.title_en,
-          topic?.displayLabel,
-          ...(grp.tags || []),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
       return true;
     });
-  }, [stationGroups, freqFilter, periodFilter, searchQuery, carouselTopics, lang]);
+  }, [stationGroups, freqFilter, periodFilter]);
 
   const resolveGroupTopic = (grp: RegularProgramGroup) => {
     const slotTime = grp.time || grp.slot_time || "";
@@ -242,8 +214,7 @@ export const RegularProgramsPanel: React.FC = () => {
     return topicBuckets.filter((b) => b.id === selectedTopicId);
   }, [topicBuckets, selectedTopicId]);
 
-  const hasActiveFilters =
-    freqFilter !== "all" || periodFilter !== "all" || searchQuery.trim().length > 0 || selectedTopicId !== "";
+  const hasActiveFilters = freqFilter !== "all" || periodFilter !== "all" || selectedTopicId !== "";
 
   return (
     <section id="regular-programs-panel" className="canvas-panel">
@@ -256,7 +227,11 @@ export const RegularProgramsPanel: React.FC = () => {
       </div>
 
       {!loading && stationGroups.length > 0 && (
-        <div className={`regulars-toolbar${mobileFiltersOpen || periodFilter !== "all" || searchQuery ? " is-expanded" : ""}`} role="region" aria-label="Filter regular programs">
+        <div
+          className={`regulars-toolbar${timeFiltersOpen || periodFilter !== "all" ? " is-expanded" : ""}`}
+          role="region"
+          aria-label="Filter regular programs"
+        >
           <div className="regulars-primary-row">
             <div className="regulars-chip-group" role="group" aria-label="Frequency">
               <button
@@ -285,68 +260,26 @@ export const RegularProgramsPanel: React.FC = () => {
               </button>
             </div>
 
-            <button
-              type="button"
-              className={`regulars-chip regulars-mobile-filter-toggle${mobileFiltersOpen || periodFilter !== "all" || searchQuery ? " is-active" : ""}`}
-              aria-expanded={mobileFiltersOpen || periodFilter !== "all" || Boolean(searchQuery)}
-              onClick={() => setMobileFiltersOpen((v) => !v)}
-            >
-              <span>{translateUi(uiStrings, "filters_label", lang, lang === "kn" ? "ಫಿಲ್ಟರ್" : "Filters")}</span>
-              <ChevronDownIcon className={`ui-icon chevron-icon${mobileFiltersOpen ? " is-rotated" : ""}`} />
-            </button>
-          </div>
-
-          <div className="regulars-secondary-row">
-            <div className="regulars-chip-group" role="group" aria-label="Time of day">
-              {(
-                [
-                  { id: "all", key: "all_times", fallback: "All times" },
-                  { id: "morning", key: "time_morning", fallback: "Morning" },
-                  { id: "afternoon", key: "time_afternoon", fallback: "Afternoon" },
-                  { id: "evening", key: "time_evening", fallback: "Evening" },
-                  { id: "night", key: "time_night", fallback: "Night" },
-                ] as const
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`regulars-chip regulars-chip-subtle${periodFilter === p.id ? " is-active" : ""}`}
-                  aria-pressed={periodFilter === p.id}
-                  onClick={() => setPeriodFilter(p.id)}
-                >
-                  {translateUi(uiStrings, p.key, lang, p.fallback)}
-                </button>
-              ))}
-            </div>
-
-            <div className="regulars-search-wrap">
-              <input
-                type="search"
-                className="control regulars-search-input"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={translateUi(
-                  uiStrings,
-                  "filter_regulars_placeholder",
-                  lang,
-                  lang === "kn" ? "ನಿಯಮಿತ ಕಾರ್ಯಕ್ರಮ ಹುಡುಕಿ…" : "Filter regular programs…",
-                )}
-                aria-label={translateUi(
-                  uiStrings,
-                  "filter_regulars_placeholder",
-                  lang,
-                  "Filter regular programs",
-                )}
-              />
+            <div className="regulars-toolbar-actions">
+              <button
+                type="button"
+                className={`regulars-chip${timeFiltersOpen || periodFilter !== "all" ? " is-active" : ""}`}
+                aria-expanded={timeFiltersOpen || periodFilter !== "all"}
+                onClick={() => setTimeFiltersOpen((v) => !v)}
+              >
+                <span>{translateUi(uiStrings, "time_filter", lang, lang === "kn" ? "ಸಮಯ" : "Time")}</span>
+                <ChevronDownIcon className={`ui-icon chevron-icon${timeFiltersOpen || periodFilter !== "all" ? " is-rotated" : ""}`} />
+              </button>
               {hasActiveFilters && (
                 <button
                   type="button"
                   className="btn btn-sm regulars-reset-btn"
+                  aria-label="Reset filters"
                   onClick={() => {
                     setFreqFilter("all");
                     setPeriodFilter("all");
-                    setSearchQuery("");
                     setSelectedTopicId("");
+                    setTimeFiltersOpen(false);
                   }}
                 >
                   ✕
@@ -354,6 +287,32 @@ export const RegularProgramsPanel: React.FC = () => {
               )}
             </div>
           </div>
+
+          {(timeFiltersOpen || periodFilter !== "all") && (
+            <div className="regulars-secondary-row is-visible">
+              <div className="regulars-chip-group" role="group" aria-label="Time of day">
+                {(
+                  [
+                    { id: "all", key: "all_times", fallback: "All times" },
+                    { id: "morning", key: "time_morning", fallback: "Morning" },
+                    { id: "afternoon", key: "time_afternoon", fallback: "Afternoon" },
+                    { id: "evening", key: "time_evening", fallback: "Evening" },
+                    { id: "night", key: "time_night", fallback: "Night" },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`regulars-chip regulars-chip-subtle${periodFilter === p.id ? " is-active" : ""}`}
+                    aria-pressed={periodFilter === p.id}
+                    onClick={() => setPeriodFilter(p.id)}
+                  >
+                    {translateUi(uiStrings, p.key, lang, p.fallback)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -707,7 +666,7 @@ export const RegularProgramsPanel: React.FC = () => {
         };
 
         if (groupByTopic && displayBuckets.length > 0) {
-          const autoExpandAll = Boolean(selectedTopicId || searchQuery.trim());
+          const autoExpandAll = Boolean(selectedTopicId);
           return (
             <div id="regular-programs-groups" className="topic-tree-list" role="tree" aria-label="Regular programs by topic">
               {displayBuckets.map((bucket, bIdx) => {

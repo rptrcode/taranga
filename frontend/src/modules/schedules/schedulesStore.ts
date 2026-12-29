@@ -67,13 +67,6 @@ export function extractAvailableDates(data: StationScheduleData | undefined, rec
   return allDates.filter((d) => extractSlotsForDate(data, d).some((s) => extractArchiveFiles(s).length > 0));
 }
 
-export interface TimeFilter {
-  label: string;
-  start: string;
-  end: string;
-  allStations: boolean;
-}
-
 interface SchedulesState {
   stations: StationMeta[];
   activeStationId: string;
@@ -83,9 +76,6 @@ interface SchedulesState {
   carouselTopics: CarouselTopic[];
   tagTranslations: Record<string, { kn?: string; en?: string }>;
   uiStrings: Record<string, Record<string, string | undefined>>;
-  searchQuery: string;
-  searchResults: Array<Record<string, unknown>> | null;
-  timeFilter: TimeFilter | null;
   loading: boolean;
   error: string;
 
@@ -93,9 +83,6 @@ interface SchedulesState {
   selectStation: (stationId: string, preferredDate?: string) => Promise<void>;
   selectDate: (dateIso: string) => void;
   setLiveMode: (enabled: boolean) => void;
-  setSearchQuery: (q: string) => void;
-  runCrossStationSearch: (q: string) => Promise<void>;
-  setTimeFilter: (filter: TimeFilter | null) => void;
   getStationById: (stationId: string) => StationMeta | undefined;
   getStationLabel: (stationId: string, lang: UiLang) => string;
   getCurrentSlots: () => ScheduleSlot[];
@@ -111,9 +98,6 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
   carouselTopics: [],
   tagTranslations: {},
   uiStrings: {},
-  searchQuery: "",
-  searchResults: null,
-  timeFilter: null,
   loading: true,
   error: "",
 
@@ -194,28 +178,6 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
     set({ liveMode: enabled });
   },
 
-  setSearchQuery: (q) => {
-    set({ searchQuery: q });
-    if (!q.trim()) set({ searchResults: null });
-  },
-
-  runCrossStationSearch: async (q) => {
-    const clean = q.trim();
-    if (clean.length < 2) {
-      set({ searchResults: null });
-      return;
-    }
-    try {
-      const resp = await schedulesApi.searchSchedules(clean, { recordedOnly: false, limit: 60 });
-      const rows = (resp.results || resp.items || []) as Array<Record<string, unknown>>;
-      set({ searchResults: rows });
-    } catch {
-      set({ searchResults: [] });
-    }
-  },
-
-  setTimeFilter: (filter) => set({ timeFilter: filter }),
-
   getStationById: (stationId) => get().stations.find((s) => s.id === stationId),
 
   getStationLabel: (stationId, lang) => {
@@ -224,20 +186,8 @@ export const useSchedulesStore = create<SchedulesState>((set, get) => ({
   },
 
   getCurrentSlots: () => {
-    const { scheduleCache, activeStationId, activeDate, timeFilter, searchQuery } = get();
-    const slots = extractSlotsForDate(scheduleCache[activeStationId], activeDate);
-    return slots.filter((slot) => {
-      if (timeFilter && timeFilter.start && timeFilter.end) {
-        const t = String(slot.time || "");
-        if (t < timeFilter.start || t > timeFilter.end) return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const hay = JSON.stringify(slot).toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    const { scheduleCache, activeStationId, activeDate } = get();
+    return extractSlotsForDate(scheduleCache[activeStationId], activeDate);
   },
 
   getAvailableDates: (recordedOnly = false) => {

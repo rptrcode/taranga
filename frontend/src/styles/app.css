@@ -358,22 +358,6 @@ a {
   color: var(--accent-contrast);
 }
 
-.quick-search-bar {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 1rem 0.6rem;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.quick-search-input {
-  flex: 1;
-  min-width: 0;
-  border-radius: var(--radius-pill);
-  padding-left: 0.95rem;
-}
-
 /* ---------- Main Canvas ---------- */
 .app-main {
   max-width: 1280px;
@@ -1342,7 +1326,6 @@ a {
 }
 
 .reminder-sync-controls,
-.transcript-search-form,
 .tag-rule-form,
 .dialog-actions {
   display: flex;
@@ -1351,9 +1334,114 @@ a {
   gap: 0.5rem;
 }
 
-.reminder-feed-input,
-.transcript-search-input {
+.reminder-feed-input {
   flex: 1 1 16rem;
+}
+
+/* ---------- Unified Search Page ---------- */
+.unified-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.unified-search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.unified-search-input {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius-pill);
+  padding-left: 0.95rem;
+}
+
+.search-scope-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.1rem;
+}
+
+.search-scope-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.unified-search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search-result-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.search-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* ---------- Library Grouped View ---------- */
+.library-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.library-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.library-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.library-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.library-tab-btn:hover {
+  color: var(--text-strong);
+}
+
+.library-tab-btn.is-active {
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
 .admin-settings-grid {
@@ -2429,20 +2517,12 @@ a {
   background: transparent;
 }
 
-.regulars-search-wrap {
-  display: flex;
+.regulars-toolbar-actions {
+  display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  flex: 1 1 13rem;
-  max-width: 19rem;
   margin-left: auto;
-}
-
-.regulars-search-input {
-  width: 100%;
-  min-width: 0;
-  padding: 0.34rem 0.68rem;
-  font-size: 0.82rem;
+  flex-shrink: 0;
 }
 
 .regulars-reset-btn {
@@ -2742,11 +2822,6 @@ a {
     padding: 0.26rem 0.52rem;
     font-size: 0.74rem;
   }
-
-  .regulars-search-wrap {
-    max-width: none;
-    margin-left: 0;
-  }
 }
 
 /* ---------- Tags View: Mobile-First Single-Row Strip & Filters ---------- */
@@ -2756,19 +2831,6 @@ a {
   gap: 0.45rem;
   min-width: 0;
   max-width: 100%;
-}
-
-.tags-search-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.tags-search-input {
-  width: 100%;
-  max-width: 22rem;
-  padding: 0.38rem 0.72rem;
-  font-size: 0.84rem;
 }
 
 .tags-pills-strip {

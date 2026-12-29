@@ -127,6 +127,32 @@ function mockFetchForApp() {
         ],
       });
     }
+    if (url.startsWith("/api/schedules/search")) {
+      return jsonResp({
+        results: [
+          {
+            station_id: "AIR_Mysuru",
+            schedule_date: "2026-12-20",
+            slot_time: "06:30",
+            program: { kn: "ಭಕ್ತಿಗೀತೆ", en: "Devotional Songs" },
+            archive_files: ["AIR_Mysuru/2026-12-20/06-30.m4a"],
+          },
+        ],
+      });
+    }
+    if (url.startsWith("/api/schedules/transcript-search")) {
+      return jsonResp({
+        hits: [
+          {
+            station_id: "AIR_Mysuru",
+            schedule_date: "2026-12-20",
+            slot_time: "06:30",
+            snippet: "Morning devotional hymn transcript",
+            archive_files: ["AIR_Mysuru/2026-12-20/06-30.m4a"],
+          },
+        ],
+      });
+    }
     if (url.startsWith("/api/presence")) return jsonResp({ active_listeners: 1 });
     return jsonResp({});
   });
@@ -140,7 +166,7 @@ describe("App shell", () => {
     useSchedulesStore.setState({ activeStationId: "", activeDate: "", scheduleCache: {} });
   });
 
-  it("hydrates stations, renders schedule carousel card, and switches panels", async () => {
+  it("hydrates stations, renders schedule carousel card, and switches Library tabs", async () => {
     mockFetchForApp();
     render(<App />);
 
@@ -148,8 +174,37 @@ describe("App shell", () => {
       expect(screen.getByText("Devotional Songs")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Recent/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Library/i }));
+    expect(screen.getByText(/Personal Favorites/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Recent/i }));
     expect(screen.getByText("Recently Played")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Reminders/i }));
+    expect(screen.getByText("Program Reminders")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Calendar feed URL")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Calendar Sync/i }));
+    expect(screen.getByLabelText("Calendar feed URL")).toBeInTheDocument();
+  });
+
+  it("searches across programs, spoken transcripts, regulars, and tags on the unified Search page", async () => {
+    mockFetchForApp();
+    render(<App />);
+
+    await screen.findByText("Devotional Songs");
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    const input = screen.getByRole("searchbox", { name: "Search" });
+    fireEvent.change(input, { target: { value: "devotional" } });
+    fireEvent.submit(input.closest("form")!);
+
+    expect(await screen.findByText("Morning devotional hymn transcript")).toBeInTheDocument();
+    expect(screen.getByText("Devotional Songs")).toBeInTheDocument();
+
+    // Instant client-side match for Regulars & Tags
+    fireEvent.change(input, { target: { value: "vanitha" } });
+    expect(await screen.findByText("Vanitha Vihara")).toBeInTheDocument();
   });
 
   it("renders current and upcoming program titles and details from the On Now API", async () => {
@@ -181,12 +236,8 @@ describe("App shell", () => {
     expect(screen.getByText("Jeevana Jopana")).toBeInTheDocument();
     expect(screen.getByText("Vanitha Vihara")).toBeInTheDocument();
 
-    // Filter by search input
-    fireEvent.change(screen.getByRole("searchbox", { name: /Filter regular programs/i }), {
-      target: { value: "vanitha" },
-    });
-    expect(screen.queryByText("Jeevana Jopana")).not.toBeInTheDocument();
-    expect(screen.getByText("Vanitha Vihara")).toBeInTheDocument();
+    // No inline search bar in Regulars (moved to unified Search page)
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("filters tagged programs by recorded-only and opens topic tree in Tags view", async () => {

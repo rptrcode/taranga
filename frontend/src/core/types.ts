@@ -7,14 +7,14 @@ export type UiLang = "kn" | "en";
 export type CanvasMode =
   | "schedule"
   | "on-now"
-  | "favorites"
+  | "search"
   | "regulars"
   | "tags"
-  | "history"
-  | "reminders"
-  | "transcript-search"
+  | "library"
   | "sync"
   | "admin-settings";
+
+export type LibraryTab = "favorites" | "history" | "reminders";
 
 export interface LocalizedText {
   kn?: string;

@@ -58,7 +58,6 @@ export const TagsPanel: React.FC = () => {
 
   const [treeOpen, setTreeOpen] = useState(false);
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
-  const [tagSearch, setTagSearch] = useState("");
   const [stationFilter, setStationFilter] = useState("");
   const prevStationRef = useRef(activeStationId);
   const [recordedOnly, setRecordedOnly] = useState(false);
@@ -126,26 +125,15 @@ export const TagsPanel: React.FC = () => {
     [visibleTagItems, activeTag],
   );
 
-  const filteredTagItems = useMemo(() => {
-    const q = tagSearch.trim().toLowerCase();
-    if (!q) return visibleTagItems;
-    return visibleTagItems.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.tag.toLowerCase().includes(q) ||
-        item.topicLabel.toLowerCase().includes(q),
-    );
-  }, [visibleTagItems, tagSearch]);
-
   const treeBuckets = useMemo(
     () =>
       buildTopicBuckets(
-        filteredTagItems,
+        visibleTagItems,
         (item) => resolveCarouselTopic({ heading: item.label, tags: [item.tag, item.label] }, carouselTopics, lang),
         carouselTopics,
         lang,
       ),
-    [filteredTagItems, carouselTopics, lang],
+    [visibleTagItems, carouselTopics, lang],
   );
 
   const stationCounts = useMemo(() => {
@@ -179,18 +167,12 @@ export const TagsPanel: React.FC = () => {
     if (next && activeTagMeta) {
       setExpandedTopics((prev) => ({ ...prev, [activeTagMeta.topicId]: true }));
     }
-    if (!next) {
-      setTagSearch("");
-    }
   };
 
   const handleSelectTag = (tag: string) => {
     setTreeOpen(false);
-    setTagSearch("");
     void selectTag(tag);
   };
-
-  const isSearching = tagSearch.trim().length > 0;
 
   return (
     <section id="tags-panel" className="canvas-panel">
@@ -232,27 +214,6 @@ export const TagsPanel: React.FC = () => {
 
           {isTreeVisible && (
             <div id="tags-pills" className="topic-tree-panel" role="tree" aria-label="Topic tags tree">
-              <div className="tags-search-row">
-                <input
-                  type="search"
-                  className="control tags-search-input"
-                  value={tagSearch}
-                  onChange={(e) => setTagSearch(e.target.value)}
-                  placeholder={translateUi(uiStrings, "filter_tags_placeholder", lang, "Search tags…")}
-                  aria-label={translateUi(uiStrings, "filter_tags_placeholder", lang, "Search tags")}
-                />
-                {tagSearch && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => setTagSearch("")}
-                    aria-label="Clear tag search"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-
               {!treeBuckets.length ? (
                 <p className="status-inline">
                   {translateUi(uiStrings, "no_programs_found", lang, "No matching tags.")}
@@ -261,7 +222,6 @@ export const TagsPanel: React.FC = () => {
                 <div className="topic-tree-list">
                   {treeBuckets.map((bucket) => {
                     const expanded =
-                      isSearching ||
                       Boolean(expandedTopics[bucket.id]) ||
                       (Object.keys(expandedTopics).length === 0 && activeTagMeta?.topicId === bucket.id);
                     return (

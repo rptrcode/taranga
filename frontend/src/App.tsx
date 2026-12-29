@@ -1,46 +1,43 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { formatShortDate } from "./core/dateFormat";
 import { parseDeepLinkParams, syncBrowserDeepLink } from "./core/deepLinks";
 import { pickStrictStationLabel } from "./core/langFilter";
 import { useToastStore } from "./core/toastStore";
 import { translateUi } from "./core/uiHelpers";
-import type { CanvasMode } from "./core/types";
+import type { CanvasMode, LibraryTab } from "./core/types";
 import { AuthDialog, NowPlayingDialog, ShortcutsDialog, UsernameDialog } from "./modules/auth/AuthModals";
 import { useAuthStore } from "./modules/auth/authStore";
-import { FavoritesPanel } from "./modules/favorites/FavoritesPanel";
 import { useFavoritesStore } from "./modules/favorites/favoritesStore";
-import { HistoryPanel } from "./modules/history/HistoryPanel";
+import { LibraryPanel } from "./modules/library/LibraryPanel";
 import { OnNowPanel } from "./modules/on_now/OnNowPanel";
 import { parseCsvNumbers, setOnArchiveQueueEnded, usePlayerStore } from "./modules/player/playerStore";
 import { RegularProgramsPanel } from "./modules/regular_programs/RegularProgramsPanel";
 import { useRegularProgramsStore } from "./modules/regular_programs/regularProgramsStore";
-import { ReminderDialog, RemindersPanel } from "./modules/reminders/RemindersPanel";
+import { ReminderDialog } from "./modules/reminders/RemindersPanel";
 import { useRemindersStore } from "./modules/reminders/remindersStore";
 import {
   CityPickerDialog,
   DatePickerDialog,
-  TimePickerDialog,
   TranscriptsDialog,
 } from "./modules/schedules/ScheduleModals";
 import { SchedulesPanel } from "./modules/schedules/SchedulesPanel";
 import { extractArchiveFiles, useSchedulesStore } from "./modules/schedules/schedulesStore";
+import { SearchPanel } from "./modules/search/SearchPanel";
 import { AdminSettingsPanel } from "./modules/settings/AdminSettingsPanel";
 import { AppearanceDrawer } from "./modules/settings/AppearanceDrawer";
 import { useSettingsStore } from "./modules/settings/settingsStore";
 import { SyncJobsPanel } from "./modules/sync_jobs/SyncJobsPanel";
 import { RowTagDialog, TagsPanel } from "./modules/tags/TagsPanel";
 import { useTagsStore } from "./modules/tags/tagsStore";
-import { TranscriptSearchPanel } from "./modules/transcript_search/TranscriptSearchPanel";
 
 export const App: React.FC = () => {
   const [canvasMode, setCanvasMode] = useState<CanvasMode>("schedule");
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("favorites");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [transcriptsOpen, setTranscriptsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [tagSlotTarget, setTagSlotTarget] = useState<{
     stationId: string;
     date: string;
@@ -48,7 +45,6 @@ export const App: React.FC = () => {
     title: string;
   } | null>(null);
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" ? !navigator.onLine : false);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAdmin = useAuthStore((s) => s.authenticated);
   const initSession = useAuthStore((s) => s.initSession);
@@ -62,9 +58,6 @@ export const App: React.FC = () => {
   const activeStationId = useSchedulesStore((s) => s.activeStationId);
   const activeDate = useSchedulesStore((s) => s.activeDate);
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
-  const searchQuery = useSchedulesStore((s) => s.searchQuery);
-  const setSearchQuery = useSchedulesStore((s) => s.setSearchQuery);
-  const runCrossStationSearch = useSchedulesStore((s) => s.runCrossStationSearch);
   const initStationsAndCatalog = useSchedulesStore((s) => s.initStationsAndCatalog);
   const selectStation = useSchedulesStore((s) => s.selectStation);
   const setLiveMode = useSchedulesStore((s) => s.setLiveMode);
@@ -90,8 +83,10 @@ export const App: React.FC = () => {
   const regularsCount = useRegularProgramsStore((s) => s.groups.length);
   const loadRegularPrograms = useRegularProgramsStore((s) => s.load);
   const tagsCount = useTagsStore((s) => s.tags.length);
+  const selectTag = useTagsStore((s) => s.selectTag);
   const remindersCount = useRemindersStore((s) => s.items.length);
   const loadReminders = useRemindersStore((s) => s.load);
+  const libraryCount = favoritesCount + historyCount + remindersCount;
 
   const toastMessage = useToastStore((s) => s.message);
   const toastVisible = useToastStore((s) => s.visible);
@@ -221,9 +216,8 @@ export const App: React.FC = () => {
           break;
         case "/":
           e.preventDefault();
-          setCanvasMode("schedule");
-          setSearchOpen(true);
-          setTimeout(() => searchInputRef.current?.focus(), 0);
+          setCanvasMode("search");
+          setTimeout(() => document.getElementById("unified-search-input")?.focus(), 0);
           break;
         case "c":
         case "C":
@@ -232,10 +226,6 @@ export const App: React.FC = () => {
         case "d":
         case "D":
           setDatePickerOpen((v) => !v);
-          break;
-        case "t":
-        case "T":
-          setTimePickerOpen((v) => !v);
           break;
         case "r":
         case "R": {
@@ -257,13 +247,15 @@ export const App: React.FC = () => {
           break;
         case "h":
         case "H":
-          setCanvasMode("history");
+          setLibraryTab("history");
+          setCanvasMode("library");
           break;
         case "1":
           setCanvasMode("schedule");
           break;
         case "2":
-          setCanvasMode("favorites");
+          setLibraryTab("favorites");
+          setCanvasMode("library");
           break;
         case "3":
           setCanvasMode("regulars");
@@ -318,10 +310,11 @@ export const App: React.FC = () => {
             <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13" />
           </svg>
         );
-      case "favorites":
+      case "search":
         return (
           <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="12 3 15 9.2 21.8 10.1 16.8 14.9 18 21.6 12 18.4 6 21.6 7.2 14.9 2.2 10.1 9 9.2 12 3" />
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-4.2-4.2" />
           </svg>
         );
       case "regulars":
@@ -340,25 +333,10 @@ export const App: React.FC = () => {
             <circle cx="7" cy="7" r="1.4" fill="currentColor" stroke="none" />
           </svg>
         );
-      case "history":
+      case "library":
         return (
           <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3.5 2" />
-          </svg>
-        );
-      case "reminders":
-        return (
-          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-            <path d="M13.7 21a2 2 0 0 1-3.4 0" />
-          </svg>
-        );
-      case "transcript-search":
-        return (
-          <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-4.2-4.2" />
+            <polygon points="12 3 15 9.2 21.8 10.1 16.8 14.9 18 21.6 12 18.4 6 21.6 7.2 14.9 2.2 10.1 9 9.2 12 3" />
           </svg>
         );
       case "sync":
@@ -377,17 +355,12 @@ export const App: React.FC = () => {
     }
   };
 
-  const navItems: Array<{ mode: CanvasMode; label: string; badge?: number; adminOnly?: boolean }> = [
-    { mode: "schedule", label: translateUi(uiStrings, "schedule", lang, "Schedule") },
+  const navItems: Array<{ mode: CanvasMode; label: string; badge?: number }> = [
     { mode: "on-now", label: translateUi(uiStrings, "on_now", lang, "On Now") },
-    { mode: "favorites", label: translateUi(uiStrings, "favorites", lang, "Favorites"), badge: favoritesCount || undefined },
+    { mode: "search", label: translateUi(uiStrings, "search_btn", lang, "Search") },
     { mode: "regulars", label: translateUi(uiStrings, "regulars", lang, "Regulars"), badge: regularsCount || undefined },
     { mode: "tags", label: translateUi(uiStrings, "tags", lang, "Tags"), badge: tagsCount || undefined },
-    { mode: "history", label: translateUi(uiStrings, "recent", lang, "Recent"), badge: historyCount || undefined },
-    { mode: "reminders", label: translateUi(uiStrings, "reminders", lang, "Reminders"), badge: remindersCount || undefined },
-    { mode: "transcript-search", label: translateUi(uiStrings, "transcript_search", lang, "Spoken Search") },
-    { mode: "sync", label: "Sync", adminOnly: true },
-    { mode: "admin-settings", label: "Settings", adminOnly: true },
+    { mode: "library", label: translateUi(uiStrings, "library", lang, "Library"), badge: libraryCount || undefined },
   ];
 
   return (
@@ -537,81 +510,24 @@ export const App: React.FC = () => {
             </span>
           </button>
 
-          <button
-            id="quick-search-toggle"
-            type="button"
-            className={`nav-pill${searchOpen || searchQuery ? " is-active" : ""}`}
-            aria-expanded={searchOpen || Boolean(searchQuery)}
-            aria-label={translateUi(uiStrings, "search_btn", lang, "Search")}
-            title={translateUi(uiStrings, "search_placeholder", lang, "Search programs…")}
-            onClick={() => {
-              const nextOpen = !searchOpen;
-              setSearchOpen(nextOpen);
-              if (nextOpen) {
-                setCanvasMode("schedule");
-                setTimeout(() => searchInputRef.current?.focus(), 0);
-              } else if (searchQuery) {
-                setSearchQuery("");
-              }
-            }}
-          >
-            <span className="nav-icon" aria-hidden="true">
-              {renderNavIcon("transcript-search")}
-            </span>
-            <span className="nav-label">{translateUi(uiStrings, "search_btn", lang, "Search")}</span>
-          </button>
-
-          {navItems
-            .filter((item) => item.mode !== "schedule" && (!item.adminOnly || isAdmin))
-            .map((item) => (
-              <button
-                key={item.mode}
-                type="button"
-                className={`nav-pill${canvasMode === item.mode ? " is-active" : ""}`}
-                aria-pressed={canvasMode === item.mode}
-                aria-label={item.label}
-                title={item.label}
-                onClick={() => setCanvasMode(item.mode)}
-              >
-                <span className="nav-icon" aria-hidden="true">
-                  {renderNavIcon(item.mode)}
-                </span>
-                <span className="nav-label">{item.label}</span>
-                {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
-              </button>
-            ))}
-        </nav>
-
-        {(searchOpen || searchQuery) && (
-          <div className="quick-search-bar">
-            <input
-              ref={searchInputRef}
-              id="search-input"
-              type="search"
-              className="control quick-search-input"
-              placeholder={translateUi(uiStrings, "search_placeholder", lang, "Search programs…")}
-              value={searchQuery}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCanvasMode("schedule");
-                setSearchQuery(v);
-                if (v.trim().length >= 2) void runCrossStationSearch(v);
-              }}
-            />
+          {navItems.map((item) => (
             <button
+              key={item.mode}
               type="button"
-              className="btn btn-sm btn-icon"
-              aria-label="Close search"
-              title="Close search"
-              onClick={() => {
-                setSearchQuery("");
-                setSearchOpen(false);
-              }}
+              className={`nav-pill${canvasMode === item.mode ? " is-active" : ""}`}
+              aria-pressed={canvasMode === item.mode}
+              aria-label={item.label}
+              title={item.label}
+              onClick={() => setCanvasMode(item.mode)}
             >
-              ✕
+              <span className="nav-icon" aria-hidden="true">
+                {renderNavIcon(item.mode)}
+              </span>
+              <span className="nav-label">{item.label}</span>
+              {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
             </button>
-          </div>
-        )}
+          ))}
+        </nav>
       </header>
 
       {isOffline && (
@@ -625,12 +541,27 @@ export const App: React.FC = () => {
           <SchedulesPanel onOpenTagModal={(slot) => setTagSlotTarget(slot)} />
         )}
         {canvasMode === "on-now" && <OnNowPanel />}
-        {canvasMode === "favorites" && <FavoritesPanel />}
+        {canvasMode === "search" && (
+          <SearchPanel
+            onOpenScheduleSlot={(stationId, date) => {
+              setCanvasMode("schedule");
+              void selectStation(stationId, date);
+            }}
+            onOpenTag={(tag) => {
+              setCanvasMode("tags");
+              void selectTag(tag);
+            }}
+            onOpenRegulars={(stationId) => {
+              setCanvasMode("regulars");
+              if (stationId && stationId !== activeStationId) {
+                void selectStation(stationId);
+              }
+            }}
+          />
+        )}
         {canvasMode === "regulars" && <RegularProgramsPanel />}
         {canvasMode === "tags" && <TagsPanel />}
-        {canvasMode === "history" && <HistoryPanel />}
-        {canvasMode === "reminders" && <RemindersPanel />}
-        {canvasMode === "transcript-search" && <TranscriptSearchPanel />}
+        {canvasMode === "library" && <LibraryPanel activeTab={libraryTab} onSelectTab={setLibraryTab} />}
         {canvasMode === "sync" && isAdmin && <SyncJobsPanel />}
         {canvasMode === "admin-settings" && isAdmin && <AdminSettingsPanel />}
       </main>
@@ -650,7 +581,6 @@ export const App: React.FC = () => {
         }}
       />
       <DatePickerDialog open={datePickerOpen} onClose={() => setDatePickerOpen(false)} />
-      <TimePickerDialog open={timePickerOpen} onClose={() => setTimePickerOpen(false)} />
       <TranscriptsDialog open={transcriptsOpen} onClose={() => setTranscriptsOpen(false)} />
       <AuthDialog />
       <UsernameDialog />

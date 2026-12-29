@@ -22,6 +22,7 @@ export const RemindersPanel: React.FC = () => {
   const stations = useSchedulesStore((s) => s.stations);
   const lang = useSettingsStore((s) => s.lang);
   const showToast = useToastStore((s) => s.showToast);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   useEffect(() => {
     void load();
@@ -36,6 +37,14 @@ export const RemindersPanel: React.FC = () => {
       <div className="canvas-panel-header">
         <h2>{translateUi(uiStrings, "reminders_title", lang, "Program Reminders")}</h2>
         <div className="dialog-actions">
+          <button
+            type="button"
+            className={`btn btn-sm${syncOpen ? " is-active" : ""}`}
+            aria-expanded={syncOpen}
+            onClick={() => setSyncOpen((v) => !v)}
+          >
+            {translateUi(uiStrings, "calendar_sync", lang, "Calendar Sync")} {syncOpen ? "▴" : "▾"}
+          </button>
           <button
             type="button"
             className="btn btn-primary"
@@ -59,33 +68,35 @@ export const RemindersPanel: React.FC = () => {
         </div>
       </div>
 
-      <div className="reminder-sync-card">
-        <div className="reminder-sync-head">
-          <strong>{translateUi(uiStrings, "android_calendar_sync", lang, "Sync to Native Android Calendar")}</strong>
-          <p className="reminder-sync-desc">
-            Subscribe once via ICSx⁵ or Google Calendar, or tap Add to Calendar (.ics) on any reminder below.
-          </p>
+      {syncOpen && (
+        <div className="reminder-sync-card">
+          <div className="reminder-sync-head">
+            <strong>{translateUi(uiStrings, "android_calendar_sync", lang, "Sync to Native Android Calendar")}</strong>
+            <p className="reminder-sync-desc">
+              Subscribe once via ICSx⁵ or Google Calendar, or tap Add to Calendar (.ics) on any reminder below.
+            </p>
+          </div>
+          <div className="reminder-sync-controls">
+            <input type="text" className="control reminder-feed-input" readOnly value={feedHttpUrl} aria-label="Calendar feed URL" />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void navigator.clipboard?.writeText(feedHttpUrl);
+                showToast("Feed URL copied");
+              }}
+            >
+              Copy URL
+            </button>
+            <a className="btn btn-primary" href={webcalUrl}>
+              Subscribe (webcal://)
+            </a>
+            <a className="btn" href="/feeds/reminders.ics" download="taranga-reminders.ics">
+              Download All (.ics)
+            </a>
+          </div>
         </div>
-        <div className="reminder-sync-controls">
-          <input type="text" className="control reminder-feed-input" readOnly value={feedHttpUrl} aria-label="Calendar feed URL" />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              void navigator.clipboard?.writeText(feedHttpUrl);
-              showToast("Feed URL copied");
-            }}
-          >
-            Copy URL
-          </button>
-          <a className="btn btn-primary" href={webcalUrl}>
-            Subscribe (webcal://)
-          </a>
-          <a className="btn" href="/feeds/reminders.ics" download="taranga-reminders.ics">
-            Download All (.ics)
-          </a>
-        </div>
-      </div>
+      )}
 
       {loading && <p className="status-inline">Loading reminders…</p>}
       <div id="reminders-list" className="reminders-list">

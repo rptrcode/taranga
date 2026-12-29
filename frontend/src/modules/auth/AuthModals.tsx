@@ -136,11 +136,11 @@ export const ShortcutsDialog: React.FC<{ open: boolean; onClose: () => void }> =
         <div className="shortcut-row"><dt><kbd>0</kbd></dt><dd>Reset speed to 1×</dd></div>
         <div className="shortcut-row"><dt><kbd>A</kbd></dt><dd>Toggle catch-up auto-play</dd></div>
         <div className="shortcut-row"><dt><kbd>S</kbd></dt><dd>Cycle sleep timer</dd></div>
-        <div className="shortcut-row"><dt><kbd>/</kbd></dt><dd>Focus program search</dd></div>
-        <div className="shortcut-row"><dt><kbd>C</kbd> / <kbd>D</kbd> / <kbd>T</kbd></dt><dd>Station / Date / Time picker</dd></div>
+        <div className="shortcut-row"><dt><kbd>/</kbd></dt><dd>Open unified search</dd></div>
+        <div className="shortcut-row"><dt><kbd>C</kbd> / <kbd>D</kbd></dt><dd>Station / Date picker</dd></div>
         <div className="shortcut-row"><dt><kbd>R</kbd></dt><dd>Toggle Live Radio</dd></div>
         <div className="shortcut-row"><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>What&apos;s On Now / Recently Played</dd></div>
-        <div className="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Favorites / Regulars / Tags</dd></div>
+        <div className="shortcut-row"><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Schedule / Library / Regulars / Tags</dd></div>
         <div className="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show / Hide shortcuts</dd></div>
       </dl>
     </AppDialog>

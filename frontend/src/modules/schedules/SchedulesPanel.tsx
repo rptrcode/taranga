@@ -28,13 +28,8 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
   const carouselTopics = useSchedulesStore((s) => s.carouselTopics);
   const tagTranslations = useSchedulesStore((s) => s.tagTranslations);
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
-  const searchQuery = useSchedulesStore((s) => s.searchQuery);
-  const searchResults = useSchedulesStore((s) => s.searchResults);
   const getStationLabel = useSchedulesStore((s) => s.getStationLabel);
   const getCurrentSlots = useSchedulesStore((s) => s.getCurrentSlots);
-  const selectStation = useSchedulesStore((s) => s.selectStation);
-  const selectDate = useSchedulesStore((s) => s.selectDate);
-  const setSearchQuery = useSchedulesStore((s) => s.setSearchQuery);
 
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
@@ -115,87 +110,6 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
         <div className="status-banner is-error" role="alert">
           {error}
         </div>
-      )}
-
-      {searchQuery.trim().length >= 2 && searchResults && searchResults.length > 0 && (
-        <section className="search-results-section">
-          <div className="section-mini-header">
-            <span>Matching across stations ({searchResults.length})</span>
-            <button type="button" className="btn btn-sm" onClick={() => setSearchQuery("")}>
-              Clear
-            </button>
-          </div>
-          <div className="program-grid">
-            {searchResults.slice(0, 24).map((hit, idx) => {
-              const hitStationId = String(hit.station_id || hit.stationId || "");
-              const hitDate = String(hit.schedule_date || hit.date || "");
-              const hitTime = String(hit.slot_time || hit.time || "");
-              const hitSlot = (hit.slot as ScheduleSlot | undefined) || (hit as unknown as ScheduleSlot);
-              const { titleKn, titleEn, displayTitle } = resolveSlotTitles(hitSlot);
-              const recs = extractArchiveFiles(hitSlot);
-              const isCurrentHit =
-                playerMode === "archive" &&
-                playerStationId === hitStationId &&
-                playerDate === hitDate &&
-                playerTime === hitTime;
-              const handleHitClick = () => {
-                if (!recs.length) return;
-                if (isCurrentHit) {
-                  void togglePlayPause();
-                } else {
-                  void playArchive(
-                    {
-                      stationId: hitStationId,
-                      stationLabel: getStationLabel(hitStationId, lang),
-                      date: hitDate,
-                      time: hitTime,
-                      titleKn,
-                      titleEn,
-                      recordings: recs,
-                    },
-                    settings,
-                  );
-                }
-              };
-
-              return (
-                <article
-                  key={`${hitStationId}-${hitDate}-${hitTime}-${idx}`}
-                  className={`program-card${isCurrentHit ? " is-playing" : ""}${!recs.length ? " is-unrecorded" : ""}`}
-                  data-topic="default"
-                  role={recs.length ? "button" : undefined}
-                  tabIndex={recs.length ? 0 : undefined}
-                  onClick={handleHitClick}
-                >
-                  <div className="program-card-top">
-                    <div className="program-card-meta">
-                      <span className="slot-time-badge">{hitTime}</span>
-                      <span className="topic-badge">
-                        {getStationLabel(hitStationId, lang)} · {formatShortDate(hitDate, lang)}
-                      </span>
-                    </div>
-                    <div className="card-icon-actions" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="card-action-btn"
-                        aria-label="Open station schedule"
-                        title="Open station schedule"
-                        onClick={() => {
-                          setSearchQuery("");
-                          void selectStation(hitStationId).then(() => selectDate(hitDate));
-                        }}
-                      >
-                        <ShareIcon />
-                      </button>
-                    </div>
-                  </div>
-                  <h3 className="program-card-title">{displayTitle}</h3>
-                  {isCurrentHit && <InlineTilePlayer />}
-                </article>
-              );
-            })}
-          </div>
-        </section>
       )}
 
       {loading && !slots.length ? (

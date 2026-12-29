@@ -20,7 +20,6 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   onOpenTranscripts,
 }) => {
   const settings = useSettingsStore((s) => s.settings);
-  const lang = useSettingsStore((s) => s.lang);
   const setLocalOrSharedSetting = useSettingsStore((s) => s.setLocalOrSharedSetting);
   const stepZoom = useSettingsStore((s) => s.stepZoom);
 
@@ -77,22 +76,8 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">Language &amp; Text Size</span>
+        <span className="appearance-label">Text Size</span>
         <div className="pill-row">
-          <button
-            type="button"
-            className={`btn btn-sm${lang === "kn" ? " is-active" : ""}`}
-            onClick={() => void setLocalOrSharedSetting("station_name_language", "kannada", isAdmin)}
-          >
-            ಕನ್ನಡ
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm${lang === "en" ? " is-active" : ""}`}
-            onClick={() => void setLocalOrSharedSetting("station_name_language", "english", isAdmin)}
-          >
-            English
-          </button>
           <button type="button" className="btn btn-sm" onClick={() => void stepZoom(-1, isAdmin)}>
             A−
           </button>
