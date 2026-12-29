@@ -32,12 +32,12 @@ class ColabRunnerTests(unittest.TestCase):
         self.assertEqual(parse_gpu_preferences("auto"), ["L4", "T4"])
         self.assertEqual(parse_gpu_preferences("A100,L4"), ["A100", "L4"])
 
-    def test_checked_in_config_defaults_to_l4_with_t4_fallback(self) -> None:
+    def test_checked_in_config_defaults_to_t4(self) -> None:
         project_root = Path(__file__).resolve().parents[3]
         cfg = YamlOciConfigProvider(project_root / "config/oci.yaml").get_config()
-        self.assertEqual(cfg.default_gpu, "L4")
+        self.assertEqual(cfg.default_gpu, "T4")
         self.assertTrue(cfg.allow_t4_fallback)
-        self.assertEqual(parse_gpu_preferences(cfg.default_gpu, allow_t4_fallback=cfg.allow_t4_fallback), ["L4", "T4"])
+        self.assertEqual(parse_gpu_preferences(cfg.default_gpu, allow_t4_fallback=cfg.allow_t4_fallback), ["T4"])
         self.assertEqual(cfg.batch_days, 30)
         self.assertEqual(cfg.max_batch_wavs, 30)
 

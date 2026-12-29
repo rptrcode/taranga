@@ -430,6 +430,7 @@ class ColabCliStageRunner:
         dates: list[str] | None = None,
         last_days: int = 2,
         local_today: date | None = None,
+        recombine_day_keys: list[tuple[str, str]] | None = None,
     ) -> dict[str, Any]:
         """Run (or dry-run preview) batched Colab GPU transcription for pending 16kHz WAVs."""
         cfg: OciColabConfig = self._oci_cfg_provider.get_config()
@@ -451,7 +452,12 @@ class ColabCliStageRunner:
             if allowed_dates is not None
             else all_wavs
         )
-        batches = build_colab_batches(wav_items, batch_days=eff_batch_days, max_batch_wavs=cfg.max_batch_wavs)
+        batches = build_colab_batches(
+            wav_items,
+            batch_days=eff_batch_days,
+            max_batch_wavs=cfg.max_batch_wavs,
+            recombine_day_keys=recombine_day_keys,
+        )
 
         summary = ColabRunSummary(
             status="no_pending_wavs" if not batches else ("dry_run" if not apply else "running"),

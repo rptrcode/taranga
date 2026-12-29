@@ -23,10 +23,10 @@ remote_pull:
 
 # Colab GPU defaults & quota probe settings.
 colab:
-  default_gpu: L4
+  default_gpu: T4
   supported_gpus:
-    - L4
     - T4
+    - L4
     - A100
   usage_ttl_seconds: 30
   usage_command:

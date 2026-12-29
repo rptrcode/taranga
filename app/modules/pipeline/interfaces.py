@@ -88,4 +88,5 @@ class ColabStageRunnerProtocol(Protocol):
         dates: list[str] | None = None,
         last_days: int = 2,
         local_today: date | None = None,
+        recombine_day_keys: list[tuple[str, str]] | None = None,
     ) -> dict[str, Any]: ...

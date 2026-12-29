@@ -42,12 +42,9 @@ def resolve_allowed_wav_dates(
 def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bundle_count: int = 0) -> str:
     """Build remote Python code passed via `stdin` to `colab exec` for one batch."""
     dates_arg = f'            "--only-dates",\n            "{",".join(only_dates)}",\n' if only_dates else ""
-    if wav_bundle_count > 0:
-        bundle_list = [f'"/content/batch_{batch_idx}_meta.tar.gz"'] + [
-            f'"/content/batch_{batch_idx}_wav_{k}.tar.gz"' for k in range(1, wav_bundle_count + 1)
-        ]
-    else:
-        bundle_list = [f'"/content/batch_{batch_idx}.tar.gz"']
+    bundle_list = [f'"/content/batch_{batch_idx}_meta.tar.gz"'] + [
+        f'"/content/batch_{batch_idx}_wav_{k}.tar.gz"' for k in range(1, max(0, wav_bundle_count) + 1)
+    ]
     bundles_literal = ", ".join(bundle_list)
     return textwrap.dedent(
         f"""\

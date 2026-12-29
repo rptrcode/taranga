@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from .bulletin_audit import (
+    BulletinAuditReport,
+    MissingRawBulletin,
+    StaleCombinedDay,
+    StationDayAudit,
+    audit_bulletins,
+)
 from .colab import (
     ColabBatch,
     ColabCliStageRunner,
@@ -43,6 +50,7 @@ from .spelling import (
 from .watcher import BulletinEventCoordinator, run_inotify_watcher
 
 __all__ = [
+    "BulletinAuditReport",
     "BulletinEventCoordinator",
     "BulletinWindow",
     "ColabBatch",
@@ -51,6 +59,7 @@ __all__ = [
     "ExtractResult",
     "FfmpegAudioTranscoder",
     "KannadaSpellingRules",
+    "MissingRawBulletin",
     "NoOpColabStageRunner",
     "OciColabConfig",
     "PipelineConfig",
@@ -59,11 +68,14 @@ __all__ = [
     "PullResult",
     "PulledAudioFile",
     "RsyncSshTransfer",
+    "StaleCombinedDay",
+    "StationDayAudit",
     "SyncRunResult",
     "TranscriptPullResult",
     "YamlOciConfigProvider",
     "YamlPipelineConfigProvider",
     "apply_kannada_spelling_fixes",
+    "audit_bulletins",
     "audit_kannada_spelling",
     "clean_transcripts_spelling",
     "compute_bulletin_slice_bounds",

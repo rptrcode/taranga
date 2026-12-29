@@ -6,7 +6,7 @@
 
 colab:
   cli_binary: colab
-  default_gpu: L4
+  default_gpu: T4
   allow_t4_fallback: true
   provision_retries: 5
   provision_retry_wait_sec: 120

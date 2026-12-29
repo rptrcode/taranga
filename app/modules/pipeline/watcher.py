@@ -13,6 +13,7 @@ Watches `archive_dir` for `close_write` / `moved_to` kernel events:
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 from pathlib import Path
 import shutil
@@ -39,6 +40,8 @@ class BulletinEventCoordinator:
         allow_t4_fallback: bool | None = None,
         debounce_sec: float | None = None,
         retry_interval_sec: float | None = None,
+        reconcile_interval_sec: float | None = None,
+        reconcile_max_retries: int | None = None,
         emit: Callable[[str], None] | None = None,
     ) -> None:
         self._service = service
@@ -50,12 +53,22 @@ class BulletinEventCoordinator:
         self._retry_interval_sec = float(
             retry_interval_sec if retry_interval_sec is not None else cfg.watcher_retry_interval_sec
         )
+        self._reconcile_interval_sec = float(
+            reconcile_interval_sec if reconcile_interval_sec is not None else cfg.watcher_reconcile_interval_sec
+        )
+        self._reconcile_max_retries = max(
+            1,
+            int(reconcile_max_retries if reconcile_max_retries is not None else cfg.watcher_reconcile_max_retries),
+        )
         self._emit = emit or (lambda msg: _LOG.info("%s", msg))
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._reconcile_timer: threading.Timer | None = None
         self._colab_running = False
         self._colab_rerun_needed = False
         self._stopped = False
+        self._reconcile_attempts: dict[str, int] = {}
+        self._pending_recombine_keys: set[tuple[str, str]] = set()
 
     def pending_wav_count(self) -> int:
         """Return the number of queued `.wav` files waiting in `pending_wavs_dir`."""
@@ -83,12 +96,88 @@ class BulletinEventCoordinator:
             self.schedule_colab(delay_sec=self._debounce_sec)
         return False
 
-    def trigger_startup_check(self) -> None:
-        """If WAVs are already queued on startup (e.g. after reboot/outage), schedule an immediate drain."""
-        count = self.pending_wav_count()
-        if count > 0:
-            self._emit(f"[watch] startup queue has {count} pending WAV(s); scheduling Colab drain")
+    def reconcile_recent_bulletins(self, *, now_local: datetime | None = None) -> int:
+        """Audit yesterday + today for missed raw bulletins or stale combined manifests and enqueue repairs."""
+        report = self._service.audit_recent_bulletins(now_local=now_local)
+        if not report.has_gaps:
+            return 0
+
+        queued_wavs = 0
+        queued_recombines: list[tuple[str, str]] = []
+
+        for miss in report.missing_raw:
+            if miss.audio_path is None:
+                continue
+            attempts = self._reconcile_attempts.get(miss.retry_key, 0)
+            if attempts >= self._reconcile_max_retries:
+                continue
+            matched = self._service.match_bulletin_audio_file(miss.audio_path)
+            if matched is None:
+                continue
+            self._reconcile_attempts[miss.retry_key] = attempts + 1
+            prep_res = self._service.run_prep(pulled_files=[matched], apply=self._apply)
+            if prep_res.created_wavs:
+                queued_wavs += len(prep_res.created_wavs)
+                self._emit(
+                    f"[watch] reconcile sliced missing bulletin {miss.station_id}/{miss.audio_path.name} "
+                    f"(attempt {attempts + 1}/{self._reconcile_max_retries})"
+                )
+
+        for stale in report.stale_combined:
+            attempts = self._reconcile_attempts.get(stale.retry_key, 0)
+            if attempts >= self._reconcile_max_retries:
+                continue
+            self._reconcile_attempts[stale.retry_key] = attempts + 1
+            key = (stale.station_id, stale.ddmmyy)
+            with self._lock:
+                self._pending_recombine_keys.add(key)
+            queued_recombines.append(key)
+            self._emit(
+                f"[watch] reconcile queued 0-WAV recombine for {stale.station_id}/{stale.ddmmyy} "
+                f"(missing={list(stale.missing_sources)}, attempt {attempts + 1}/{self._reconcile_max_retries})"
+            )
+
+        total_queued = queued_wavs + len(queued_recombines)
+        if total_queued > 0:
             self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
+        return total_queued
+
+    def _schedule_reconcile(self) -> None:
+        with self._lock:
+            if self._stopped or self._reconcile_interval_sec <= 0:
+                return
+            if self._reconcile_timer is not None:
+                self._reconcile_timer.cancel()
+            timer = threading.Timer(self._reconcile_interval_sec, self._run_periodic_reconcile)
+            timer.daemon = True
+            self._reconcile_timer = timer
+            timer.start()
+
+    def _run_periodic_reconcile(self) -> None:
+        try:
+            self.reconcile_recent_bulletins()
+        except Exception as exc:  # pragma: no cover - defensive timer guard
+            self._emit(f"[watch] periodic reconcile failed ({exc})")
+        finally:
+            self._schedule_reconcile()
+
+    def trigger_startup_check(self) -> None:
+        """Reconcile recent missed/stale bulletins, drain any queued WAVs, and arm periodic reconciliation."""
+        try:
+            self.reconcile_recent_bulletins()
+        except Exception as exc:  # pragma: no cover - defensive startup guard
+            self._emit(f"[watch] startup reconcile failed ({exc})")
+
+        count = self.pending_wav_count()
+        with self._lock:
+            recombine_count = len(self._pending_recombine_keys)
+        if count > 0 or recombine_count > 0:
+            self._emit(
+                f"[watch] startup queue has {count} pending WAV(s) and {recombine_count} recombine target(s); "
+                "scheduling Colab drain"
+            )
+            self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
+        self._schedule_reconcile()
 
     def schedule_colab(self, *, delay_sec: float) -> None:
         """Arm or reset the debounce/retry timer for draining `pending_wavs_dir`."""
@@ -112,14 +201,19 @@ class BulletinEventCoordinator:
             self._timer = None
             self._colab_running = True
             self._colab_rerun_needed = False
+            recombine_keys = sorted(self._pending_recombine_keys)
+            self._pending_recombine_keys.clear()
 
         failed = False
         try:
             count = self.pending_wav_count()
-            if count == 0:
+            if count == 0 and not recombine_keys:
                 self._emit("[watch] pending WAV queue is empty; staying idle")
                 return
-            self._emit(f"[watch] starting Colab drain for {count} pending WAV(s)")
+            self._emit(
+                f"[watch] starting Colab drain for {count} pending WAV(s)"
+                + (f" + {len(recombine_keys)} recombine target(s)" if recombine_keys else "")
+            )
             self._service.run_sync(
                 stages=["colab"],
                 date_mode="all",
@@ -127,9 +221,13 @@ class BulletinEventCoordinator:
                 allow_t4_fallback=self._allow_t4_fallback,
                 apply=self._apply,
                 colab_include_past_wavs=True,
+                recombine_day_keys=recombine_keys or None,
             )
         except Exception as exc:
             failed = True
+            if recombine_keys:
+                with self._lock:
+                    self._pending_recombine_keys.update(recombine_keys)
             self._emit(f"[watch] Colab drain failed ({exc}); will retry in {int(self._retry_interval_sec)}s")
         finally:
             rerun_now = False
@@ -137,23 +235,28 @@ class BulletinEventCoordinator:
                 self._colab_running = False
                 rerun_now = self._colab_rerun_needed and not self._stopped
                 self._colab_rerun_needed = False
+                pending_recombines = len(self._pending_recombine_keys)
 
             remaining = self.pending_wav_count()
-            if rerun_now and remaining > 0:
+            if rerun_now and (remaining > 0 or pending_recombines > 0):
                 self.schedule_colab(delay_sec=self._debounce_sec)
-            elif (failed or remaining > 0) and not self._stopped:
+            elif (failed or remaining > 0 or pending_recombines > 0) and not self._stopped:
                 self._emit(
-                    f"[watch] {remaining} WAV(s) still pending; scheduling retry in {int(self._retry_interval_sec)}s"
+                    f"[watch] {remaining} WAV(s) / {pending_recombines} recombine(s) still pending; "
+                    f"scheduling retry in {int(self._retry_interval_sec)}s"
                 )
                 self.schedule_colab(delay_sec=self._retry_interval_sec)
 
     def stop(self) -> None:
-        """Cancel any pending debounce/retry timer cleanly."""
+        """Cancel any pending debounce/retry/reconcile timers cleanly."""
         with self._lock:
             self._stopped = True
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
+            if self._reconcile_timer is not None:
+                self._reconcile_timer.cancel()
+                self._reconcile_timer = None
 
 
 def run_inotify_watcher(

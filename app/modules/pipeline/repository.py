@@ -85,6 +85,9 @@ class YamlPipelineConfigProvider:
             trim_post_margin_min=max(0, int(prep.get("trim_post_margin_min", 2))),
             watcher_debounce_sec=max(5, int(watcher.get("debounce_sec") or 90)),
             watcher_retry_interval_sec=max(60, int(watcher.get("retry_interval_sec") or 1800)),
+            watcher_reconcile_interval_sec=max(60, int(watcher.get("reconcile_interval_sec") or 3600)),
+            watcher_reconcile_grace_min=max(0, int(watcher.get("reconcile_grace_min", 60))),
+            watcher_reconcile_max_retries=max(1, int(watcher.get("reconcile_max_retries") or 2)),
             readonly_legacy_prefix=readonly_prefix,
         )
         self._cached_mtime = mtime

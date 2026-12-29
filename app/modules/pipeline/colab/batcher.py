@@ -62,9 +62,11 @@ def build_colab_batches(
     *,
     batch_days: int = 5,
     max_batch_wavs: int | None = None,
+    recombine_day_keys: list[tuple[str, str]] | None = None,
 ) -> list[ColabBatch]:
-    """Partition `(station_id, wav_path)` items into station-day batches capped by `batch_days` and `max_batch_wavs`."""
-    if not wav_items:
+    """Partition `(station_id, wav_path)` items (plus optional 0-WAV recombine keys) into station-day batches."""
+    extra_keys = [(str(st), str(dd)) for st, dd in (recombine_day_keys or []) if st and dd]
+    if not wav_items and not extra_keys:
         return []
     max_days = max(1, batch_days)
     wav_cap = max(1, max_batch_wavs) if max_batch_wavs is not None and max_batch_wavs > 0 else None
@@ -72,6 +74,8 @@ def build_colab_batches(
     by_key: dict[tuple[str, str], list[tuple[str, Path]]] = defaultdict(list)
     for station_id, wav_path in wav_items:
         by_key[(station_id, extract_ddmmyy(wav_path.name))].append((station_id, wav_path))
+    for key in extra_keys:
+        by_key.setdefault(key, [])
 
     # Order station-first, then chronologically (YY, MM, DD) so consecutive days stay together.
     def _key_sort(item: tuple[str, str]) -> tuple[str, int, str]:
@@ -88,11 +92,12 @@ def build_colab_batches(
     for key in ordered_keys:
         key_items = sorted(by_key[key], key=lambda pair: pair[1].name)
         # A single station-day may contain several bulletin WAVs and must honor the cap too.
-        item_groups = (
-            [key_items[i : i + wav_cap] for i in range(0, len(key_items), wav_cap)]
-            if wav_cap is not None
-            else [key_items]
-        )
+        if not key_items:
+            item_groups: list[list[tuple[str, Path]]] = [[]]
+        elif wav_cap is not None:
+            item_groups = [key_items[i : i + wav_cap] for i in range(0, len(key_items), wav_cap)]
+        else:
+            item_groups = [key_items]
         for group_items in item_groups:
             station_changed = bool(cur_keys and cur_keys[-1][0] != key[0])
             exceeds_days = len(cur_keys) >= max_days

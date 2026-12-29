@@ -94,6 +94,9 @@ class PipelineConfig:
     trim_post_margin_min: int = 2
     watcher_debounce_sec: int = 90
     watcher_retry_interval_sec: int = 1800
+    watcher_reconcile_interval_sec: int = 3600
+    watcher_reconcile_grace_min: int = 60
+    watcher_reconcile_max_retries: int = 2
     readonly_legacy_prefix: Path = Path("/home/sptr/code/scraper/kannada_translate_schedule")
 
     def windows_for_station(self, station_id: str) -> tuple[BulletinWindow, ...]:

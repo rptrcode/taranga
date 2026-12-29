@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import logging
 from pathlib import Path
@@ -12,6 +12,7 @@ from typing import Any, Callable
 from app.core.config import load_yaml_mapping
 from app.core.exceptions import ValidationError
 
+from .bulletin_audit import BulletinAuditReport, audit_bulletins
 from .extract_stage import extract_schedules
 from .glossary_stage import build_glossary, learn_recurring_slots
 from .spelling import clean_transcripts_spelling, load_kannada_spelling_rules
@@ -152,15 +153,61 @@ class PipelineService:
             )
 
             local_day_dir = self._archive_dir / week_dir_name(rec_date) / day_dir_name(rec_date)
-            transferred_paths = self._transfer.sync_day(
-                cfg,
-                remote_day_dir=remote_name,
-                local_day_dir=local_day_dir,
-                rel_files=rel_files,
-                apply=apply,
-                keep_remote=day_keep_remote,
-                skip_existing=day_skip_existing,
-            )
+            protected_rel: list[str] = []
+            removable_rel: list[str] = []
+            if not day_keep_remote and not is_today_dir:
+                # Never delete a remote bulletin chunk from OCI until its raw transcript is confirmed.
+                for rel in rel_files:
+                    parts = Path(rel).parts
+                    st_id = parts[0] if len(parts) >= 2 else ""
+                    windows = cfg.windows_for_station(st_id) if st_id else ()
+                    cmin = parse_chunk_time_minutes(Path(rel).name)
+                    cdur = parse_chunk_duration_minutes(Path(rel).name, default_min=cfg.chunk_duration_min)
+                    if (
+                        windows
+                        and overlaps_bulletin_windows(cmin, windows, chunk_duration_min=cdur)
+                        and not self._has_bulletin_transcript(
+                            st_id,
+                            rec_date,
+                            cmin,
+                            window_count=len(windows),
+                            tolerance_min=cfg.bulletin_tolerance_minutes,
+                        )
+                    ):
+                        protected_rel.append(rel)
+                    else:
+                        removable_rel.append(rel)
+            else:
+                removable_rel = list(rel_files)
+
+            transferred_paths: list[Path] = []
+            if protected_rel:
+                self._emit(
+                    f"pull {remote_name}: preserving {len(protected_rel)} untranscribed bulletin file(s) on OCI"
+                )
+                transferred_paths.extend(
+                    self._transfer.sync_day(
+                        cfg,
+                        remote_day_dir=remote_name,
+                        local_day_dir=local_day_dir,
+                        rel_files=protected_rel,
+                        apply=apply,
+                        keep_remote=True,
+                        skip_existing=day_skip_existing,
+                    )
+                )
+            if removable_rel:
+                transferred_paths.extend(
+                    self._transfer.sync_day(
+                        cfg,
+                        remote_day_dir=remote_name,
+                        local_day_dir=local_day_dir,
+                        rel_files=removable_rel,
+                        apply=apply,
+                        keep_remote=day_keep_remote,
+                        skip_existing=day_skip_existing,
+                    )
+                )
 
             for local_path in transferred_paths:
                 station_id = _infer_station_from_path(local_path, local_day_dir)
@@ -180,7 +227,7 @@ class PipelineService:
                     )
                 )
 
-            if apply and not day_keep_remote and not is_today_dir:
+            if apply and not day_keep_remote and not is_today_dir and not protected_rel:
                 self._emit(f"substage: pull.prune | Cleaning empty remote folder {remote_name}")
                 if self._transfer.prune_empty_remote_day(cfg, remote_day_dir=remote_name):
                     result.deleted_remote_dirs.append(remote_name)
@@ -439,6 +486,7 @@ class PipelineService:
         colab_only_on_bulletin_overlap: bool = False,
         colab_include_past_wavs: bool = False,
         local_today: date | None = None,
+        recombine_day_keys: list[tuple[str, str]] | None = None,
     ) -> SyncRunResult:
         """Run selected pipeline stages with smart bulletin-overlap gating for `prep` and `colab`."""
         requested = [s for s in (stages or list(VALID_STAGES)) if s in VALID_STAGES]
@@ -512,20 +560,23 @@ class PipelineService:
             cfg = self._config_provider.get_config()
             colab_date_mode = "all" if colab_include_past_wavs else date_mode
             colab_dates = [] if colab_include_past_wavs else dates
-            run_result.colab = self._colab_runner.run_colab(
-                pending_wavs_dir=cfg.pending_wavs_dir,
-                transcripts_dir=self._transcripts_dir,
-                gpu=gpu,
-                apply=apply,
-                allow_t4_fallback=allow_t4_fallback,
-                batch_days=batch_days,
-                keep_wav=keep_wav,
-                stations=stations,
-                date_mode=colab_date_mode,
-                dates=colab_dates,
-                last_days=last_days,
-                local_today=local_today,
-            )
+            colab_kwargs: dict[str, Any] = {
+                "pending_wavs_dir": cfg.pending_wavs_dir,
+                "transcripts_dir": self._transcripts_dir,
+                "gpu": gpu,
+                "apply": apply,
+                "allow_t4_fallback": allow_t4_fallback,
+                "batch_days": batch_days,
+                "keep_wav": keep_wav,
+                "stations": stations,
+                "date_mode": colab_date_mode,
+                "dates": colab_dates,
+                "last_days": last_days,
+                "local_today": local_today,
+            }
+            if recombine_day_keys:
+                colab_kwargs["recombine_day_keys"] = list(recombine_day_keys)
+            run_result.colab = self._colab_runner.run_colab(**colab_kwargs)
             run_result.stages_executed.append("colab")
             self._emit(f"colab stage status: {run_result.colab.get('status')}")
 
@@ -546,7 +597,38 @@ class PipelineService:
                 f"{ext_res.total_days} days, {ext_res.total_slots} slots"
             )
 
+        if "pull_transcripts" in requested or "extract" in requested:
+            today = local_today or date.today()
+            audit_report = self.audit_recent_bulletins(
+                target_dates=[today - timedelta(days=1), today],
+                stations=stations,
+            )
+            for line in audit_report.format_summary_lines():
+                self._emit(line)
+
         return run_result
+
+    def audit_recent_bulletins(
+        self,
+        *,
+        target_dates: list[date] | None = None,
+        stations: list[str] | None = None,
+        now_local: datetime | None = None,
+        grace_minutes: int | None = None,
+    ) -> BulletinAuditReport:
+        """Audit `D-1 (includes_next_day)` + `D` raw and combined bulletin completeness."""
+        cfg = self._config_provider.get_config()
+        now = now_local or datetime.now()
+        dates_to_check = target_dates or [now.date() - timedelta(days=1), now.date()]
+        return audit_bulletins(
+            cfg,
+            transcripts_dir=self._transcripts_dir,
+            archive_dir=self._archive_dir,
+            target_dates=dates_to_check,
+            stations=stations,
+            now_local=now,
+            grace_minutes=grace_minutes,
+        )
 
     def run_build_glossary(self) -> dict[str, Any]:
         return build_glossary(

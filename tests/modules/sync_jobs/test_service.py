@@ -87,10 +87,10 @@ class _FakeStatusProvider:
 
 
 class SyncJobsServiceTests(unittest.TestCase):
-    def test_checked_in_config_defaults_to_l4_and_local_stages(self) -> None:
+    def test_checked_in_config_defaults_to_t4_and_local_stages(self) -> None:
         project_root = Path(__file__).resolve().parents[3]
         cfg = YamlSyncConfigProvider(project_root / "config/sync_jobs.yaml").get_config()
-        self.assertEqual(cfg.default_gpu, "L4")
+        self.assertEqual(cfg.default_gpu, "T4")
         self.assertEqual(cfg.default_stages, ("pull", "pull_transcripts", "extract"))
         self.assertEqual(cfg.today_live_sync["today_min_age_min"], 20)
         self.assertEqual(cfg.today_live_sync["stages"], ["pull", "pull_transcripts", "extract"])
