@@ -523,6 +523,55 @@ class PipelineServiceTests(unittest.TestCase):
         finally:
             coord.stop()
 
+    def test_sync_transcripts_uses_single_rsync_with_station_filters(self) -> None:
+        transfer = RsyncSshTransfer()
+        cfg = PipelineConfig(
+            ssh_host="colorcode-vm",
+            remote_transcripts_dir="/data/hdd/code/scraper/transcripts",
+            pending_wavs_dir=self.root / "pending_wavs",
+            readonly_legacy_prefix=self.legacy_dir,
+        )
+        captured_cmds: list[list[str]] = []
+
+        class _Proc:
+            def __init__(self, rc: int = 0, stdout: str = "", stderr: str = "") -> None:
+                self.returncode = rc
+                self.stdout = stdout
+                self.stderr = stderr
+
+        def _fake_run(cmd: list[str], **_kwargs: Any) -> _Proc:
+            captured_cmds.append(cmd)
+            return _Proc(0, stdout="AIR_Mysuru/\nAIR_Mysuru/281226_combined_clean_kannada.txt\n")
+
+        with patch("app.modules.pipeline.repository.subprocess.run", side_effect=_fake_run):
+            pulled = transfer.sync_transcripts(
+                cfg,
+                local_transcripts_dir=self.transcripts_dir,
+                stations=["AIR_Mysuru", "AIR_Bijapur", "AIR_Hospet"],
+                apply=True,
+            )
+
+        self.assertEqual(len(captured_cmds), 1)
+        cmd = captured_cmds[0]
+        self.assertIn("colorcode-vm:/data/hdd/code/scraper/transcripts/", cmd)
+        self.assertIn("--include=AIR_Bijapur/", cmd)
+        self.assertIn("--include=AIR_Bijapur/*.txt", cmd)
+        self.assertIn("--include=AIR_Mysuru/*.txt", cmd)
+        self.assertIn("--exclude=*", cmd)
+        self.assertEqual(pulled, [self.transcripts_dir / "AIR_Mysuru" / "281226_combined_clean_kannada.txt"])
+
+        with patch(
+            "app.modules.pipeline.repository.subprocess.run",
+            return_value=_Proc(23, stderr="No such file or directory"),
+        ):
+            with self.assertRaises(ServiceUnavailableError):
+                transfer.sync_transcripts(
+                    cfg,
+                    local_transcripts_dir=self.transcripts_dir,
+                    stations=["AIR_Mysuru"],
+                    apply=True,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

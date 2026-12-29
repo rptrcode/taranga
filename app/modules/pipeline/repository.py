@@ -349,44 +349,47 @@ class RsyncSshTransfer:
         stations: list[str],
         apply: bool,
     ) -> list[Path]:
-        """Pull `.txt` transcripts from OCI `remote_transcripts_dir` into `local_transcripts_dir`."""
+        """Pull `.txt` transcripts from OCI `remote_transcripts_dir` into `local_transcripts_dir` in one rsync pass."""
         local_transcripts_dir.mkdir(parents=True, exist_ok=True)
         ssh_e = " ".join(shlex.quote(tok) for tok in self._ssh_base(config))
         remote_base = config.remote_transcripts_dir.rstrip("/")
-        station_targets = sorted(set(stations)) if stations else [""]
+        remote_src = f"{config.ssh_host}:{remote_base}/"
+        station_targets = sorted({st.strip() for st in stations if st and st.strip()})
+
+        cmd = [
+            "rsync",
+            "-rltz",
+            "--update",
+            "--prune-empty-dirs",
+            "--itemize-changes",
+            "--out-format=%n",
+        ]
+        if station_targets:
+            for st in station_targets:
+                cmd.append(f"--include={st}/")
+                cmd.append(f"--include={st}/*.txt")
+        else:
+            cmd.append("--include=*/")
+            cmd.append("--include=*.txt")
+        cmd.extend(["--exclude=*", "-e", ssh_e])
+        if not apply:
+            cmd.append("--dry-run")
+        cmd.extend([remote_src, f"{local_transcripts_dir}/"])
 
         transferred: list[Path] = []
         with self._pull_lock(enabled=apply):
-            for st in station_targets:
-                remote_src = f"{config.ssh_host}:{remote_base}/{st}/" if st else f"{config.ssh_host}:{remote_base}/"
-                local_dst = (local_transcripts_dir / st) if st else local_transcripts_dir
-                local_dst.mkdir(parents=True, exist_ok=True)
-                cmd = [
-                    "rsync",
-                    "-rltz",
-                    "--update",
-                    "--itemize-changes",
-                    "--out-format=%n",
-                    "--include=*/",
-                    "--include=*.txt",
-                    "--exclude=*",
-                    "-e",
-                    ssh_e,
-                ]
-                if not apply:
-                    cmd.append("--dry-run")
-                cmd.extend([remote_src, f"{local_dst}/"])
-                proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-                if proc.returncode != 0:
-                    err = (proc.stderr or "").strip()
-                    raise ServiceUnavailableError(
-                        f"rsync transcripts failed from {remote_src} (exit {proc.returncode}): {err}"
-                    )
-                for line in proc.stdout.splitlines():
-                    rel = line.strip()
-                    if not rel or rel.endswith("/") or not rel.endswith(".txt"):
-                        continue
-                    transferred.append(local_dst / rel)
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if proc.returncode != 0:
+                err = (proc.stderr or "").strip()
+                raise ServiceUnavailableError(
+                    f"rsync transcripts failed from {remote_src} (exit {proc.returncode}): {err}"
+                )
+            for line in proc.stdout.splitlines():
+                rel = line.strip()
+                if not rel or rel.endswith("/") or not rel.endswith(".txt"):
+                    continue
+                transferred.append(local_transcripts_dir / rel)
+
         transferred.sort()
         mode_tag = "done" if apply else "dry-run"
         self._emit_line(f"pull_transcripts: {mode_tag} ({len(transferred)} file(s))")

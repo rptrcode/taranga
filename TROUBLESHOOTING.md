@@ -113,6 +113,13 @@ Known issues, root causes, and verified fixes for `taranga-rewrite`.
 - **Fix (`templates/base.html`, `static/js/modules/schedules/schedulesView.js`, `static/js/modules/schedules/schedulesController.js`, `static/js/app.js`, [`config/ui_strings.yaml`](config/ui_strings.yaml)):** Replaced `<select id="time-select">` with an animated `#time-picker-dialog` triggered by `#time-picker-btn` (matching `#date-picker-dialog`), featuring an **All times** reset pill, quick period presets (Morning/Afternoon/Evening/Night), a tappable time-slot grid, and inline custom range controls. Every action explicitly invokes `onNavigateToSchedule?.()`, clears/updates trigger state, and validates custom ranges with localized feedback.
 - **Prevention / Verification:** Open `#time-picker-dialog` from any tab (including Favorites/Regulars/Tags), tap `06:00`, a period preset, a custom range, and **All times**, and confirm `#schedule-body` updates immediately and `#time-picker-label` reflects the active filter in both Kannada and English.
 
+## Sync `pull_transcripts` Fails With `rsync: change_dir ".../transcripts/<station>" failed (exit 23)`
+
+- **Symptoms:** Running `app.pipeline sync --stages pull,pull_transcripts,extract` fails during `pull_transcripts` with `exit 23: No such file or directory` for a station (e.g., `AIR_Bijapur`, `AIR_Hospet`, or `FM_Amrutvarshini`), aborting `extract`.
+- **Root Cause:** `RsyncSshTransfer.sync_transcripts()` previously ran one `rsync` command per station directly against `<remote_transcripts_dir>/<station>/`, so any station without a transcript directory on OCI yet (including bulletin-less stations) caused rsync to abort with exit code 23.
+- **Fix ([`app/modules/pipeline/repository.py`](app/modules/pipeline/repository.py)):** Replaced the per-station rsync loop with a single `rsync` rooted at `<remote_transcripts_dir>/` using `--prune-empty-dirs` and `--include=<station>/` + `--include=<station>/*.txt` + `--exclude=*` filter rules. Missing station subdirectories are skipped cleanly in one SSH pass, while missing `<remote_transcripts_dir>` or SSH errors still raise `ServiceUnavailableError`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_pipeline.py` and test `python -m app.pipeline sync --stages pull_transcripts --date-mode today` against OCI.
+
 ## Sync `pull` Silently Reports `0 files` (and `prep` Prepares `0 WAV(s)`)
 
 - **Symptoms:** Running `app.pipeline sync --stages pull,prep,colab,extract --apply` (from Web UI or CLI) exits `0` with `pull complete: 0 files (0 overlapping bulletin windows)` and `prep complete: 0 WAV(s) prepared` even when completed day folders exist on `colorcode-vm`.
