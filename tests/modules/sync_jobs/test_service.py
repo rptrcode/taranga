@@ -452,6 +452,104 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertIn("extract.parse", progress["completed_substages"])
         self.assertIn("1-hour", progress["substage_detail"])
 
+    def test_progress_parser_extracts_dynamic_stage_metrics_and_multibatch_uploads(self) -> None:
+        from app.modules.sync_jobs.progress_parser import parse_job_log_progress
+
+        log_path = self.root / "job_colab_dynamic.log"
+        log_path.write_text(
+            "\n".join([
+                "stage: pull",
+                "pull 291226: 48 file(s) across 2 station(s) (streams=2)",
+                "pull [291226] AIR_Hospet: starting (24 file(s))",
+                "pull [291226] AIR_Hospet: done (12 file(s))",
+                "pull [291226] AIR_Mysuru: starting (24 file(s))",
+                "pull [291226] AIR_Mysuru: done (10 file(s))",
+                "pull complete: 22 files (2 overlapping bulletin windows)",
+                "stage: prep",
+                "substage: prep.transcode | Converting 9 file(s) to 16kHz WAV",
+                "prep [9/9] AIR_Hospet/291226_1800_291226_16k.wav (slice=540s+360s)",
+                "prep complete: 9 WAV(s) prepared",
+                "stage: colab",
+                "[colab] Provisioning T4 runtime (session=taranga-20261229-161301)...",
+                "[colab] Session READY.",
+                "[colab] Batch 1/2: uploading metadata (7 files, 19 KB) + 9 WAV(s) individually (stations=['AIR_Hospet'], dates=['281226', '291226'])",
+                "[colab] Batch 1/2: uploading WAV 5/9 (AIR_Hospet/241226_1800_241226_16k.wav, 12.0 MB)",
+                "21:48:32 [INFO] --- Stage 1: WAV -> Raw Kannada ASR ---",
+                "21:48:32 [INFO] Stage 1 discovered 9 .wav file(s).",
+                "21:50:41 [DEBG] [HEARTBT ] ASR segs=1-16/195 (bs=16) | 313 tok (10.4 tok/s) | vram=4.6G | 30.1s",
+                "21:51:00 [DEBG] [S1/4 ASR] 9/9 | 12.2s | tot=2m | done=9/9 pend=0 fail=0",
+                "BATCH_DONE /content/results_1.tar.gz",
+                "[colab] Downloaded '/content/results_1.tar.gz' to '/tmp/results_1.tar.gz'",
+                "[colab] Batch 2/2: uploading metadata (5 files, 11 KB) + 4 WAV(s) individually (stations=['AIR_Mysuru'], dates=['291226'])",
+                "[colab] Batch 2/2: uploading WAV 2/4 (AIR_Mysuru/291226_0600_291226_16k.wav, 10.4 MB)",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        parsed = parse_job_log_progress(log_path, ["extract", "colab", "prep", "pull"])
+        metrics = parsed["stage_metrics"]
+
+        self.assertEqual(metrics["pull"]["files_done"], 22)
+        self.assertEqual(metrics["pull"]["stations"], ["AIR_Hospet", "AIR_Mysuru"])
+        self.assertEqual(metrics["prep"]["files_done"], 9)
+        self.assertIn("Hospet", metrics["prep"]["summary"])
+
+        colab = metrics["colab"]
+        self.assertEqual(colab["gpu"], "T4")
+        self.assertEqual(colab["batch"], 2)
+        self.assertEqual(colab["batch_total"], 2)
+        self.assertEqual(colab["files_done"], 2)
+        self.assertEqual(colab["files_total"], 4)
+        self.assertEqual(colab["active_stations"], ["AIR_Mysuru"])
+        self.assertIn("AIR_Hospet", colab["stations"])
+        self.assertIn("AIR_Mysuru", colab["stations"])
+        self.assertEqual(colab["substages"]["colab.provision"]["done"], 2)
+        self.assertEqual(colab["substages"]["colab.provision"]["total"], 4)
+        self.assertEqual(colab["substages"]["colab.provision"]["meta_files"], 5)
+        self.assertEqual(parsed["current_substage"], "colab.provision")
+        # Downstream batch substages should reset when Batch 2 starts uploading
+        self.assertNotIn("colab.asr", parsed["completed_substages"])
+        self.assertNotIn("colab.download", parsed["completed_substages"])
+
+    def test_repository_persists_substage_and_stage_metrics_and_hydrates_legacy_logs(self) -> None:
+        job = self.service.start_sync_job({"stages": ["extract", "pull", "prep"], "apply": True})
+        # Canonical execution order enforced
+        self.assertEqual(job["params"]["stages"], ["pull", "prep", "extract"])
+
+        updated = self.repo.update_job(
+            job["id"],
+            current_stage="prep",
+            completed_stages=["pull"],
+            skipped_stages=[],
+            current_substage="prep.transcode",
+            completed_substages=["prep.scan"],
+            substage_detail="Converting 3 file(s) to 16kHz WAV",
+            stage_metrics={"prep": {"summary": "2/3 WAVs", "stations": ["AIR_Hospet"]}},
+        )
+        self.assertIsNotNone(updated)
+        fetched = self.service.get_job(job["id"])
+        self.assertEqual(fetched["current_substage"], "prep.transcode")
+        self.assertEqual(fetched["completed_substages"], ["prep.scan"])
+        self.assertEqual(fetched["stage_metrics"]["prep"]["summary"], "2/3 WAVs")
+
+        # Legacy job with empty stage_metrics hydrates dynamically from log_path
+        log_path = self.root / "logs" / "job_legacy.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "stage: extract\nextract complete: 11 stations, 30 days, 1200 slots\n",
+            encoding="utf-8",
+        )
+        legacy = self.repo.create_job(
+            title="Legacy Job",
+            triggered_by="manual",
+            schedule_id=None,
+            params={"stages": ["extract"]},
+            log_path=str(log_path),
+            created_at="2026-12-29T00:00:00+00:00",
+        )
+        self.repo.update_job(legacy.id, status="succeeded")
+        hydrated = self.service.get_job(legacy.id)
+        self.assertEqual(hydrated["stage_metrics"]["extract"]["summary"], "11 stns · 1.2k slots")
+
     def test_service_restart_detection_conflict_and_armed_auto_restart(self) -> None:
         import os
         from app.modules.sync_jobs.health import detect_service_restart_pending
@@ -524,6 +622,108 @@ class SyncJobsServiceTests(unittest.TestCase):
         svc.restart_service(when_idle=True)
         captured_callbacks[0](job["id"], {"status": "succeeded", "exit_code": 0})
         self.assertEqual(restarter.calls, 1)
+
+    def test_oci_probe_parses_shravana_capture_and_public_summary_redacts_details(self) -> None:
+        from app.modules.sync_jobs.health import _parse_oci_probe_output
+
+        stdout = (
+            "__NOW__\n1798530620\n"
+            "__WATCHER__\nactive\n"
+            "__SHRAVANA__\nshravana=active\nchromium=active\n"
+            "__FFMPEG__\n"
+            "2334727 392 ffmpeg -i https://x/1.m3u8 ../fm_archive/291226/AIR_Mysuru/%H%M_%d%m%y.m4a\n"
+            "2335761 349 ffmpeg -i https://x/2.m3u8 ../fm_archive/291226/Amrutvarshini/%H%M_%d%m%y.m4a\n"
+            "2336000 500 ffmpeg -i https://x/3.m3u8 ../fm_archive/291226/AIR_Dharwad/%H%M_%d%m%y.m4a\n"
+            "__CAPTURE_FILES__\n"
+            "AIR_Mysuru|1798530610.0|2359340|1315_291226.m4a\n"
+            "Amrutvarshini|1798530605.0|2100000|1315_291226.m4a\n"
+            "AIR_Dharwad|1798530300.0|1024000|1300_291226.m4a\n"
+            "AIR_Hospet|1798530100.0|512000|1300_291226.m4a\n"
+            "__DISK__\n200G 120G 40%\n"
+            "__WAVS__\nAIR_Mysuru=2\n"
+            "__PROGRESS__\n"
+        )
+        parsed = _parse_oci_probe_output("colorcode-vm", stdout)
+        cap = parsed["capture"]
+        self.assertTrue(cap["shravana_active"])
+        self.assertTrue(cap["chromium_active"])
+        self.assertEqual(cap["capturing_count"], 2)
+        self.assertEqual(cap["stalled_count"], 1)
+        self.assertEqual(cap["offline_count"], 1)
+        self.assertEqual(cap["total_stations"], 4)
+
+        # Offline -> stalled -> capturing ordering + Amrutvarshini alias normalization
+        self.assertEqual([s["station_id"] for s in cap["stations"]], ["AIR_Hospet", "AIR_Dharwad", "AIR_Mysuru", "FM_Amrutvarshini"])
+        self.assertEqual([s["status"] for s in cap["stations"]], ["offline", "stalled", "capturing", "capturing"])
+
+        class _StubOciProvider:
+            def fetch_oci_status(self, _cfg):
+                return parsed
+
+        svc = SyncJobsService(
+            repository=self.repo,
+            runner=_FakeRunner(),
+            colab_usage_provider=_FakeColabProvider(),
+            system_status_provider=_FakeStatusProvider(),
+            console_log_provider=FileSystemConsoleLogProvider(),
+            config_provider=_StubConfigProvider(self.logs_dir),
+            oci_status_provider=_StubOciProvider(),
+        )
+        summary = svc.get_public_capture_summary()
+        self.assertEqual(summary["capturing_count"], 2)
+        self.assertEqual(summary["total_stations"], 4)
+        self.assertTrue(summary["shravana_active"])
+        self.assertNotIn("ssh_host", summary)
+        self.assertNotIn("stations", summary)
+
+    def test_oci_probe_merges_freshest_file_and_flags_missing_file_after_grace(self) -> None:
+        from unittest.mock import patch
+
+        from app.modules.sync_jobs.health import SshOciStatusProvider, _parse_oci_probe_output
+
+        stdout = (
+            "__NOW__\n1798558667\n"
+            "__WATCHER__\nactive\n"
+            "__SHRAVANA__\nshravana=active\nchromium=active\n"
+            "__FFMPEG__\n"
+            "2335761 500 ffmpeg -i https://x/1.m3u8 ../fm_archive/291226/Amrutvarshini/%H%M_%d%m%y.m4a\n"
+            "2336000 500 ffmpeg -i https://x/2.m3u8 ../fm_archive/291226/AIR_Mysuru/%H%M_%d%m%y.m4a\n"
+            "2336001 45 ffmpeg -i https://x/3.m3u8 ../fm_archive/291226/AIR_Dharwad/%H%M_%d%m%y.m4a\n"
+            "__CAPTURE_FILES__\n"
+            "FM_Amrutvarshini|1798558660.0|3670060|2100_291226.m4a\n"
+            "Amrutvarshini|1798558000.0|1000000|2045_291226.m4a\n"
+            "AIR_Mysuru|||\n"
+            "AIR_Dharwad|||\n"
+            "__DISK__\n200G 120G 40%\n"
+            "__WAVS__\n"
+            "__PROGRESS__\n"
+        )
+        parsed = _parse_oci_probe_output("colorcode-vm", stdout)
+        by_station = {s["station_id"]: s for s in parsed["capture"]["stations"]}
+        # Keeps fresher 2100_291226.m4a instead of older aliased entry
+        self.assertEqual(by_station["FM_Amrutvarshini"]["status"], "capturing")
+        self.assertEqual(by_station["FM_Amrutvarshini"]["latest_file"], "2100_291226.m4a")
+        # Long-running ffmpeg with no segment file is stalled; fresh worker within grace stays capturing
+        self.assertEqual(by_station["AIR_Mysuru"]["status"], "stalled")
+        self.assertEqual(by_station["AIR_Dharwad"]["status"], "capturing")
+
+        # Verify remote probe sorts DDMMYY folders by parsed YYMMDD calendar date, not directory mtime
+        captured_cmd: list[str] = []
+
+        class _Proc:
+            returncode = 0
+            stdout = "__NOW__\n1798558667\n"
+            stderr = ""
+
+        def _fake_run(cmd, **_kwargs):
+            captured_cmd.extend(cmd)
+            return _Proc()
+
+        with patch("app.modules.sync_jobs.health.subprocess.run", side_effect=_fake_run):
+            SshOciStatusProvider().fetch_oci_status(_StubConfigProvider(self.logs_dir).get_config())
+        remote_script = captured_cmd[-1]
+        self.assertNotIn("ls -1dt", remote_script)
+        self.assertIn("substr(b,5,2), substr(b,3,2), substr(b,1,2)", remote_script)
 
 
 if __name__ == "__main__":

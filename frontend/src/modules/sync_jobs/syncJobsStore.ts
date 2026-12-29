@@ -3,6 +3,7 @@ import { apiClient } from "../../core/apiClient";
 import type {
   ColabUsageResponse,
   OciStatusResponse,
+  PublicCaptureSummary,
   SyncJob,
   SyncSchedule,
   SystemStatusResponse,
@@ -28,6 +29,7 @@ export const syncJobsApi = {
     apiClient.get<ColabUsageResponse>(refresh ? "/api/colab/usage?refresh=true" : "/api/colab/usage"),
   getOciStatus: (refresh = false) =>
     apiClient.get<OciStatusResponse>(refresh ? "/api/sync/oci-status?refresh=true" : "/api/sync/oci-status"),
+  getPublicCaptureStatus: () => apiClient.get<PublicCaptureSummary>("/api/capture/status"),
   restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => {
     const qs = new URLSearchParams();
     if (opts?.force) qs.set("force", "true");
@@ -70,6 +72,7 @@ interface SyncJobsState {
   systemStatus: SystemStatusResponse | null;
   colabUsage: ColabUsageResponse | null;
   ociStatus: OciStatusResponse | null;
+  publicCapture: PublicCaptureSummary | null;
   jobs: SyncJob[];
   schedules: SyncSchedule[];
   selectedJobId: number | null;
@@ -84,6 +87,7 @@ interface SyncJobsState {
   errorText: string;
   loadAll: (opts?: { silent?: boolean }) => Promise<void>;
   checkSystemStatus: () => Promise<void>;
+  fetchPublicCaptureStatus: () => Promise<void>;
   refreshColab: () => Promise<void>;
   refreshOciStatus: (forceRefresh?: boolean) => Promise<void>;
   restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => Promise<"restarted" | "armed" | "failed">;
@@ -105,6 +109,7 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
   systemStatus: null,
   colabUsage: null,
   ociStatus: null,
+  publicCapture: null,
   jobs: [],
   schedules: [],
   selectedJobId: null,
@@ -164,6 +169,15 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
     }
   },
 
+  fetchPublicCaptureStatus: async () => {
+    try {
+      const summary = await syncJobsApi.getPublicCaptureStatus();
+      set({ publicCapture: summary });
+    } catch {
+      // Non-critical background status probe
+    }
+  },
+
   refreshColab: async () => {
     set({ refreshingColab: true, errorText: "" });
     try {
@@ -181,10 +195,20 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
     set({ refreshingOci: true, errorText: "" });
     try {
       const oci = await syncJobsApi.getOciStatus(forceRefresh);
+      const nextPublic = oci.available
+        ? {
+            available: true,
+            shravana_active: Boolean(oci.capture?.shravana_active),
+            capturing_count: oci.capture?.capturing_count ?? 0,
+            total_stations: oci.capture?.total_stations ?? 0,
+            checked_at: oci.checked_at,
+          }
+        : get().publicCapture;
       set({
         ociStatus: oci,
+        publicCapture: nextPublic,
         refreshingOci: false,
-        statusText: oci.available ? "OCI watcher & Colab status refreshed." : oci.error || "OCI status unavailable.",
+        statusText: oci.available ? "OCI watcher & Shravana capture status refreshed." : oci.error || "OCI status unavailable.",
       });
     } catch (err) {
       set({

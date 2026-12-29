@@ -29,32 +29,10 @@ from .health import (
 from .interfaces import SyncConfigProviderProtocol
 from .log_hygiene import redact_log_text
 from .models import CONSOLE_LOG_FILENAME_RE, SyncJobsConfig, VALID_STAGES
+from .progress_parser import make_initial_progress, order_stages, scan_log_progress
 
 _LOG = logging.getLogger(__name__)
 _DATE_DIR_RE = re.compile(r"^\d{6}$")
-_STAGE_LINE_RE = re.compile(
-    r"\b(?:stage|running|starting)\s*[:=\[]?\s*(pull_transcripts|pull|prep|colab|extract)\b",
-    re.IGNORECASE,
-)
-_SKIP_STAGE_RE = re.compile(
-    r"\bskipping\s+(pull_transcripts|pull|prep|colab|extract)\b",
-    re.IGNORECASE,
-)
-_SUBSTAGE_LINE_RE = re.compile(
-    r"\bsubstage\s*:\s*([a-z0-9_]+\.[a-z0-9_]+)(?:\s*\|\s*(.+))?$",
-    re.IGNORECASE,
-)
-_LIVE_DETAIL_RE = re.compile(
-    r"^(?:pull\s+\[[^\]]+\]\s+.+|prep\s+\[\d+/\d+\]\s+.+|maintenance\s+(?:cleanup|combine|tagging)(?:\s+\[[^\]]+\]\s+[^:]+)?\s*:.+)$",
-    re.IGNORECASE,
-)
-_COLAB_SUBSTAGE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\[colab\]\s+(?:Provisioning|Creating session|Installing packages|Batch \d+/\d+:\s+uploading)", re.IGNORECASE), "colab.provision"),
-    (re.compile(r"---\s*Stage 1:|\[asr-group\]|\[done-asr\]", re.IGNORECASE), "colab.asr"),
-    (re.compile(r"\[stage2-en\]|\[done-en\]", re.IGNORECASE), "colab.translate"),
-    (re.compile(r"\[stage3-refine-dual\]|\[stage4-romanize-cpu\]|\[done-clean\]|\[done-rom\]", re.IGNORECASE), "colab.refine"),
-    (re.compile(r"\[colab\]\s+Downloaded\b|BATCH_DONE\b", re.IGNORECASE), "colab.download"),
-)
 _CU_BALANCE_RE = re.compile(r"(?:balance|available|remaining)[^0-9]*([0-9]+(?:\.[0-9]+)?)\s*(?:cu|compute\s*units?)?", re.IGNORECASE)
 _CU_RATE_RE = re.compile(r"(?:rate|burn)[^0-9]*([0-9]+(?:\.[0-9]+)?\s*(?:cu/h|cu/hr|/h|/hr)?)", re.IGNORECASE)
 _ACTIVE_ASSIGN_RE = re.compile(r"(?:active\s*assignments?|assignments?)[^0-9]*([0-9]+)", re.IGNORECASE)
@@ -194,19 +172,15 @@ class SubprocessSyncCommandRunner:
         with self._lock:
             self._procs[job_id] = proc
 
-        stages = [s for s in params.get("stages", []) if s in VALID_STAGES]
+        stages = order_stages(list(params.get("stages", [])))
+        initial_progress = make_initial_progress(stages)
         on_update(
             job_id,
             {
                 "status": "running",
                 "pid": proc.pid,
                 "started_at": started_iso,
-                "current_stage": stages[0] if stages else None,
-                "completed_stages": [],
-                "skipped_stages": [],
-                "current_substage": None,
-                "completed_substages": [],
-                "substage_detail": None,
+                **initial_progress,
             },
         )
 
@@ -244,14 +218,7 @@ class SubprocessSyncCommandRunner:
         stages: list[str],
         on_update: Callable[[int, dict[str, Any]], None],
     ) -> None:
-        progress: dict[str, Any] = {
-            "current_stage": stages[0] if stages else None,
-            "completed_stages": [],
-            "skipped_stages": [],
-            "current_substage": None,
-            "completed_substages": [],
-            "substage_detail": None,
-        }
+        progress: dict[str, Any] = make_initial_progress(stages)
         scan_pos = 0
         try:
             if proc.stdout is not None:
@@ -557,87 +524,8 @@ def _scan_log_progress(
     stages: list[str],
     progress: dict[str, Any],
 ) -> tuple[int, bool]:
-    """Scan newly appended log bytes for stage, skipped-stage, substage, and live detail updates."""
-    changed = False
-    try:
-        with log_path.open("rb") as fh:
-            fh.seek(scan_pos)
-            chunk = fh.read(32768)
-            if not chunk:
-                return scan_pos, False
-            scan_pos += len(chunk)
-    except OSError:
-        return scan_pos, False
-
-    text = chunk.decode("utf-8", errors="replace")
-    completed_stages: list[str] = progress["completed_stages"]
-    skipped_stages: list[str] = progress["skipped_stages"]
-    completed_substages: list[str] = progress["completed_substages"]
-
-    def _enter_substage(sub_id: str, detail: str | None) -> None:
-        nonlocal changed
-        prev = progress.get("current_substage")
-        if prev and prev != sub_id and prev not in completed_substages:
-            completed_substages.append(prev)
-            changed = True
-        if prev != sub_id:
-            progress["current_substage"] = sub_id
-            changed = True
-        if detail and detail != progress.get("substage_detail"):
-            progress["substage_detail"] = detail[:160]
-            changed = True
-
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        skip_m = _SKIP_STAGE_RE.search(line)
-        if skip_m:
-            skipped = skip_m.group(1).lower()
-            if skipped in stages and skipped not in skipped_stages:
-                skipped_stages.append(skipped)
-                changed = True
-            continue
-
-        stage_m = _STAGE_LINE_RE.search(line)
-        if stage_m:
-            found = stage_m.group(1).lower()
-            if found in stages and found != progress.get("current_stage"):
-                prev_stage = progress.get("current_stage")
-                if prev_stage and prev_stage not in completed_stages and prev_stage not in skipped_stages:
-                    completed_stages.append(prev_stage)
-                prev_sub = progress.get("current_substage")
-                if prev_sub and prev_sub not in completed_substages:
-                    completed_substages.append(prev_sub)
-                progress["current_stage"] = found
-                progress["current_substage"] = None
-                progress["substage_detail"] = None
-                changed = True
-            continue
-
-        sub_m = _SUBSTAGE_LINE_RE.search(line)
-        if sub_m:
-            sub_id = sub_m.group(1).lower()
-            detail = sub_m.group(2).strip() if sub_m.group(2) else None
-            _enter_substage(sub_id, detail)
-            continue
-
-        if progress.get("current_stage") == "colab":
-            matched_colab = False
-            for pat, sub_id in _COLAB_SUBSTAGE_PATTERNS:
-                if pat.search(line):
-                    _enter_substage(sub_id, line)
-                    matched_colab = True
-                    break
-            if matched_colab:
-                continue
-
-        if _LIVE_DETAIL_RE.match(line) and line != progress.get("substage_detail"):
-            progress["substage_detail"] = line[:160]
-            changed = True
-
-    return scan_pos, changed
+    """Scan newly appended log bytes for stage, skipped-stage, substage, and live telemetry updates."""
+    return scan_log_progress(log_path, scan_pos, stages, progress)
 
 
 def _extract_summary_tail(log_path: Path, max_lines: int = 8) -> str | None:

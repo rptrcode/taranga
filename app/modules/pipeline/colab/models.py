@@ -25,6 +25,12 @@ class OciColabConfig:
     upload_retries: int = 3
     upload_retry_wait_sec: int = 10
     heartbeat_interval_sec: float = 60.0
+    exec_silence_timeout_sec: float = 900.0
+    cmd_timeout_sec: float = 600.0
+    stop_timeout_sec: float = 60.0
+    stop_retries: int = 3
+    idle_reaper_grace_sec: float = 300.0
+    max_session_runtime_sec: float = 10800.0
     keep_wav: bool = False
     session_prefix: str = "taranga"
     pipeline_script: Path = Path("colab/daily_merged_pipeline.py")
@@ -147,6 +153,18 @@ class YamlOciConfigProvider:
 
         hb_raw = colab.get("heartbeat_interval_sec")
         hb_sec = max(0.0, float(hb_raw)) if hb_raw is not None else 60.0
+        exec_silence_raw = colab.get("exec_silence_timeout_sec")
+        exec_silence_sec = max(0.0, float(exec_silence_raw)) if exec_silence_raw is not None else 900.0
+        cmd_timeout_raw = colab.get("cmd_timeout_sec")
+        cmd_timeout_sec = max(0.0, float(cmd_timeout_raw)) if cmd_timeout_raw is not None else 600.0
+        stop_timeout_raw = colab.get("stop_timeout_sec")
+        stop_timeout_sec = max(5.0, float(stop_timeout_raw)) if stop_timeout_raw is not None else 60.0
+        stop_retries_raw = colab.get("stop_retries")
+        stop_retries = max(1, int(stop_retries_raw)) if stop_retries_raw is not None else 3
+        idle_grace_raw = colab.get("idle_reaper_grace_sec")
+        idle_grace_sec = max(0.0, float(idle_grace_raw)) if idle_grace_raw is not None else 300.0
+        max_rt_raw = colab.get("max_session_runtime_sec")
+        max_rt_sec = max(0.0, float(max_rt_raw)) if max_rt_raw is not None else 10800.0
 
         cfg = OciColabConfig(
             cli_binary=str(colab.get("cli_binary") or "colab").strip() or "colab",
@@ -159,6 +177,12 @@ class YamlOciConfigProvider:
             upload_retries=max(0, int(colab.get("upload_retries") if colab.get("upload_retries") is not None else 3)),
             upload_retry_wait_sec=max(0, int(colab.get("upload_retry_wait_sec") if colab.get("upload_retry_wait_sec") is not None else 10)),
             heartbeat_interval_sec=hb_sec,
+            exec_silence_timeout_sec=exec_silence_sec,
+            cmd_timeout_sec=cmd_timeout_sec,
+            stop_timeout_sec=stop_timeout_sec,
+            stop_retries=stop_retries,
+            idle_reaper_grace_sec=idle_grace_sec,
+            max_session_runtime_sec=max_rt_sec,
             keep_wav=bool(colab.get("keep_wav", False)),
             session_prefix=str(colab.get("session_prefix") or "taranga").strip() or "taranga",
             pipeline_script=script_path,

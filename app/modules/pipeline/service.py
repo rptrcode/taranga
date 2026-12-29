@@ -212,10 +212,11 @@ class PipelineService:
             for local_path in transferred_paths:
                 station_id = _infer_station_from_path(local_path, local_day_dir)
                 chunk_min = parse_chunk_time_minutes(local_path.name)
+                chunk_dur = parse_chunk_duration_minutes(local_path.name, default_min=cfg.chunk_duration_min)
                 overlaps = overlaps_bulletin_windows(
                     chunk_min,
                     cfg.windows_for_station(station_id),
-                    chunk_duration_min=cfg.chunk_duration_min,
+                    chunk_duration_min=chunk_dur,
                 )
                 result.pulled_files.append(
                     PulledAudioFile(
@@ -608,6 +609,20 @@ class PipelineService:
 
         return run_result
 
+    def cleanup_idle_colab_sessions(self, *, force_all_idle: bool = False) -> list[str]:
+        """Stop any orphaned IDLE Taranga Colab sessions via the configured Colab runner."""
+        fn = getattr(self._colab_runner, "cleanup_idle_sessions", None)
+        if not callable(fn):
+            return []
+        return list(fn(force_all_idle=force_all_idle) or [])
+
+    def stop_active_colab_sessions(self, *, reason: str = "shutdown") -> list[str]:
+        """Kill any running `colab` child process and stop active Taranga Colab sessions."""
+        fn = getattr(self._colab_runner, "stop_active_sessions", None)
+        if not callable(fn):
+            return []
+        return list(fn(reason=reason) or [])
+
     def audit_recent_bulletins(
         self,
         *,
@@ -723,7 +738,7 @@ class PipelineService:
             entries.sort(key=lambda item: (item[0] if item[0] is not None else -1, item[1].name))
             windows = cfg.windows_for_station(station_id)
             for idx, (chunk_min, path) in enumerate(entries):
-                eff_dur = cfg.chunk_duration_min
+                eff_dur = parse_chunk_duration_minutes(path.name, default_min=cfg.chunk_duration_min)
                 if chunk_min is not None and idx + 1 < len(entries):
                     next_min = entries[idx + 1][0]
                     if next_min is not None and next_min > chunk_min:

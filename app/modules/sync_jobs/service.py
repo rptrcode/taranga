@@ -33,6 +33,7 @@ from .models import (
     VALID_DATE_MODES,
     VALID_STAGES,
 )
+from .progress_parser import order_stages, parse_job_log_progress
 
 _LOG = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ class SyncJobsService:
         cfg = self._config_provider.get_config()
         payload = self._status_provider.collect_status(cfg)
         active = self._repo.get_active_job()
-        payload["active_job"] = active.to_dict() if active is not None else None
+        payload["active_job"] = _hydrate_job_dict(active) if active is not None else None
         restart_info = dict(payload.get("service_restart") or {"pending": False, "changed_count": 0, "changed_files": []})
         with self._restart_lock:
             armed = self._restart_after_job
@@ -228,12 +229,37 @@ class SyncJobsService:
             self._oci_cache_data = dict(fresh)
         return {**fresh, "cached": False}
 
+    def get_public_capture_summary(self) -> dict[str, Any]:
+        """Return safe, listener-facing live capture counts without exposing hostnames, PIDs, or paths."""
+        status = self.get_oci_status(refresh=False)
+        if not status.get("available"):
+            return {
+                "available": False,
+                "shravana_active": False,
+                "capturing_count": 0,
+                "total_stations": 0,
+                "checked_at": status.get("checked_at"),
+            }
+        capture = status.get("capture") if isinstance(status.get("capture"), dict) else {}
+        return {
+            "available": True,
+            "shravana_active": bool(capture.get("shravana_active")),
+            "capturing_count": int(capture.get("capturing_count") or 0),
+            "total_stations": int(capture.get("total_stations") or 0),
+            "checked_at": status.get("checked_at"),
+        }
+
     def list_jobs(self, *, limit: int = 25) -> dict[str, Any]:
         """Return recent background sync jobs and the currently active job ID."""
         records = self._repo.list_jobs(limit=limit)
         active = self._repo.get_active_job()
+        # Hydrate active job and the most recent job so Pipeline State always shows dynamic telemetry.
+        hydrated = [
+            _hydrate_job_dict(r) if (idx == 0 or r.status in ACTIVE_JOB_STATUSES) else r.to_dict()
+            for idx, r in enumerate(records)
+        ]
         return {
-            "jobs": [r.to_dict() for r in records],
+            "jobs": hydrated,
             "active_job_id": active.id if active is not None else None,
         }
 
@@ -274,7 +300,7 @@ class SyncJobsService:
         log_text: str | None = None
         if include_log:
             log_text = self.redact_log(_read_log_tail(Path(record.log_path)))
-        return record.to_dict(log_text=log_text)
+        return _hydrate_job_dict(record, log_text=log_text)
 
     def start_sync_job(
         self,
@@ -628,8 +654,7 @@ class SyncJobsService:
         local_now: datetime,
     ) -> dict[str, Any]:
         stages_raw = raw.get("stages")
-        stages = [str(s).strip().lower() for s in stages_raw] if isinstance(stages_raw, list) else list(VALID_STAGES)
-        stages = [s for s in stages if s in VALID_STAGES]
+        stages = order_stages([str(s).strip().lower() for s in stages_raw]) if isinstance(stages_raw, list) else list(VALID_STAGES)
         if not stages:
             raise ValidationError(f"Select at least one valid stage ({', '.join(VALID_STAGES)})")
 
@@ -863,6 +888,31 @@ def _read_log_tail(log_path: Path, max_bytes: int = 65536) -> str:
             return fh.read().decode("utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def _hydrate_job_dict(record: SyncJobRecord, *, log_text: str | None = None) -> dict[str, Any]:
+    """Return job dict, hydrating stage_metrics & substage fields from log_path if not persisted yet."""
+    payload = record.to_dict(log_text=log_text)
+    if payload.get("stage_metrics") or not record.log_path:
+        return payload
+    log_path = Path(record.log_path)
+    if not log_path.is_file():
+        return payload
+    raw_stages = record.params.get("stages")
+    stages = [str(s) for s in raw_stages] if isinstance(raw_stages, list) else list(VALID_STAGES)
+    parsed = parse_job_log_progress(log_path, stages, job_status=record.status)
+    payload["stage_metrics"] = parsed.get("stage_metrics", {})
+    if not payload.get("skipped_stages"):
+        payload["skipped_stages"] = parsed.get("skipped_stages", [])
+    if not payload.get("completed_substages"):
+        payload["completed_substages"] = parsed.get("completed_substages", [])
+    if not payload.get("current_substage") and record.status in ACTIVE_JOB_STATUSES:
+        payload["current_substage"] = parsed.get("current_substage")
+    if not payload.get("substage_detail"):
+        payload["substage_detail"] = parsed.get("substage_detail")
+    if not payload.get("completed_stages") and parsed.get("completed_stages"):
+        payload["completed_stages"] = parsed["completed_stages"]
+    return payload
 
 
 def _local_now() -> datetime:

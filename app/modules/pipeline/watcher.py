@@ -17,6 +17,7 @@ from datetime import datetime
 import logging
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import threading
 from typing import Callable
@@ -42,6 +43,7 @@ class BulletinEventCoordinator:
         retry_interval_sec: float | None = None,
         reconcile_interval_sec: float | None = None,
         reconcile_max_retries: int | None = None,
+        idle_reaper_interval_sec: float = 300.0,
         emit: Callable[[str], None] | None = None,
     ) -> None:
         self._service = service
@@ -60,10 +62,12 @@ class BulletinEventCoordinator:
             1,
             int(reconcile_max_retries if reconcile_max_retries is not None else cfg.watcher_reconcile_max_retries),
         )
+        self._idle_reaper_interval_sec = max(0.0, float(idle_reaper_interval_sec))
         self._emit = emit or (lambda msg: _LOG.info("%s", msg))
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
         self._reconcile_timer: threading.Timer | None = None
+        self._reaper_timer: threading.Timer | None = None
         self._colab_running = False
         self._colab_rerun_needed = False
         self._stopped = False
@@ -161,8 +165,38 @@ class BulletinEventCoordinator:
         finally:
             self._schedule_reconcile()
 
+    def _schedule_idle_reaper(self) -> None:
+        with self._lock:
+            if self._stopped or self._idle_reaper_interval_sec <= 0:
+                return
+            if self._reaper_timer is not None:
+                self._reaper_timer.cancel()
+            timer = threading.Timer(self._idle_reaper_interval_sec, self._run_idle_reaper)
+            timer.daemon = True
+            self._reaper_timer = timer
+            timer.start()
+
+    def _run_idle_reaper(self) -> None:
+        try:
+            with self._lock:
+                running = self._colab_running
+            stopped = self._service.cleanup_idle_colab_sessions(force_all_idle=not running)
+            if stopped:
+                self._emit(f"[watch] idle reaper stopped orphaned Colab session(s): {', '.join(stopped)}")
+        except Exception as exc:  # pragma: no cover - defensive timer guard
+            self._emit(f"[watch] idle reaper check failed ({exc})")
+        finally:
+            self._schedule_idle_reaper()
+
     def trigger_startup_check(self) -> None:
-        """Reconcile recent missed/stale bulletins, drain any queued WAVs, and arm periodic reconciliation."""
+        """Reap any orphaned IDLE Colab sessions, reconcile recent bulletins, drain queued WAVs, and arm timers."""
+        try:
+            stopped = self._service.cleanup_idle_colab_sessions(force_all_idle=True)
+            if stopped:
+                self._emit(f"[watch] startup reaper stopped orphaned Colab session(s): {', '.join(stopped)}")
+        except Exception as exc:  # pragma: no cover - defensive startup guard
+            self._emit(f"[watch] startup idle reaper failed ({exc})")
+
         try:
             self.reconcile_recent_bulletins()
         except Exception as exc:  # pragma: no cover - defensive startup guard
@@ -178,6 +212,7 @@ class BulletinEventCoordinator:
             )
             self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
         self._schedule_reconcile()
+        self._schedule_idle_reaper()
 
     def schedule_colab(self, *, delay_sec: float) -> None:
         """Arm or reset the debounce/retry timer for draining `pending_wavs_dir`."""
@@ -248,7 +283,7 @@ class BulletinEventCoordinator:
                 self.schedule_colab(delay_sec=self._retry_interval_sec)
 
     def stop(self) -> None:
-        """Cancel any pending debounce/retry/reconcile timers cleanly."""
+        """Cancel all pending timers and stop any active Colab session owned by this watcher."""
         with self._lock:
             self._stopped = True
             if self._timer is not None:
@@ -257,6 +292,13 @@ class BulletinEventCoordinator:
             if self._reconcile_timer is not None:
                 self._reconcile_timer.cancel()
                 self._reconcile_timer = None
+            if self._reaper_timer is not None:
+                self._reaper_timer.cancel()
+                self._reaper_timer = None
+        try:
+            self._service.stop_active_colab_sessions(reason="watcher shutdown")
+        except Exception as exc:  # pragma: no cover - defensive shutdown guard
+            self._emit(f"[watch] failed to stop active Colab session on shutdown ({exc})")
 
 
 def run_inotify_watcher(
@@ -299,6 +341,16 @@ def run_inotify_watcher(
     ]
     log_emit(f"[watch] listening for close_write/moved_to events under {archive_dir}")
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+
+    prev_sigterm = None
+    if threading.current_thread() is threading.main_thread():
+        def _handle_sigterm(_signum: int, _frame: object) -> None:
+            log_emit("[watch] received SIGTERM; shutting down cleanly")
+            proc.terminate()
+            raise SystemExit(0)
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+
     try:
         assert proc.stdout is not None
         for raw_line in proc.stdout:
@@ -306,9 +358,11 @@ def run_inotify_watcher(
             if not file_str:
                 continue
             coordinator.on_file_closed(Path(file_str))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         log_emit("[watch] interrupted; shutting down cleanly")
     finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
         coordinator.stop()
         proc.terminate()
         try:

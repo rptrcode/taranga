@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+import signal
 import sys
+import threading
 from typing import Any
 
 import click
@@ -123,6 +125,14 @@ def sync_cmd(
     """Run selected pipeline stages with smart bulletin-overlap gating for Colab."""
     _ = recheck_archive
     svc, emitter = _build_service(verbose=obj["verbose"] or cmd_verbose, emit_to_stderr=bool(obj["as_json"]))
+    prev_sigterm = None
+    if threading.current_thread() is threading.main_thread():
+        def _handle_sync_sigterm(_signum: int, _frame: object) -> None:
+            emitter("Received SIGTERM; stopping any active Colab session...")
+            svc.stop_active_colab_sessions(reason="SIGTERM")
+            raise SystemExit(143)
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sync_sigterm)
     try:
         res = svc.run_sync(
             stages=[s.strip() for s in stages.split(",") if s.strip()],
@@ -146,6 +156,9 @@ def sync_cmd(
     except TarangaError as exc:
         raise click.ClickException(exc.detail) from exc
     finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
+        svc.stop_active_colab_sessions(reason="sync exit")
         emitter.finish()
     if obj["as_json"]:
         click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))

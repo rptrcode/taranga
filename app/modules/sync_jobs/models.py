@@ -58,6 +58,11 @@ class SyncJobRecord:
     created_at: str
     started_at: str | None
     finished_at: str | None
+    skipped_stages: list[str] = field(default_factory=list)
+    current_substage: str | None = None
+    completed_substages: list[str] = field(default_factory=list)
+    substage_detail: str | None = None
+    stage_metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def to_dict(self, *, log_text: str | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -69,6 +74,11 @@ class SyncJobRecord:
             "params": self.params,
             "current_stage": self.current_stage,
             "completed_stages": list(self.completed_stages),
+            "skipped_stages": list(self.skipped_stages),
+            "current_substage": self.current_substage,
+            "completed_substages": list(self.completed_substages),
+            "substage_detail": self.substage_detail,
+            "stage_metrics": dict(self.stage_metrics),
             "log_path": self.log_path,
             "pid": self.pid,
             "exit_code": self.exit_code,

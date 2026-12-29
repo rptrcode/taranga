@@ -281,13 +281,42 @@ def collect_station_health(
     return rows, alerts
 
 
+_SHRAVANA_STATION_ALIASES: dict[str, str] = {
+    "Amrutvarshini": "FM_Amrutvarshini",
+}
+_CAPTURE_STALLED_AGE_SEC = 120
+_FFMPEG_ARCHIVE_RE = re.compile(r"fm_archive/[^/\s]+/([^/\s]+)/")
+
+
+def _normalize_capture_station(raw: str) -> str:
+    clean = raw.strip()
+    return _SHRAVANA_STATION_ALIASES.get(clean, clean)
+
+
 class SshOciStatusProvider:
-    """Probes OCI (`colorcode-vm`) in one fast SSH call for watcher health, disk, WAV queue, and Colab table."""
+    """Probes OCI (`colorcode-vm`) in one fast SSH call for watcher, Shravana live capture, disk, WAVs, and Colab."""
 
     def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]:
         host = config.ssh_host or "colorcode-vm"
         remote_script = (
+            "echo '__NOW__'; date +%s; "
             "echo '__WATCHER__'; systemctl is-active taranga-oci-watcher.service 2>/dev/null || true; "
+            "echo '__SHRAVANA__'; "
+            "printf 'shravana=%s\\n' \"$(systemctl is-active shravana@opc.service 2>/dev/null || echo unknown)\"; "
+            "printf 'chromium=%s\\n' \"$(systemctl is-active shravana-chromium@opc.service 2>/dev/null || echo unknown)\"; "
+            "echo '__FFMPEG__'; ps -eo pid=,etimes=,args= 2>/dev/null | awk '/ffmpeg/ && /fm_archive/ {print}'; "
+            "echo '__CAPTURE_FILES__'; "
+            "latest_day=$(ls -1d /data/hdd/code/scraper/fm_archive/[0-9][0-9][0-9][0-9][0-9][0-9] 2>/dev/null "
+            "| awk -F/ '{b=$NF; printf \"%s%s%s %s\\n\", substr(b,5,2), substr(b,3,2), substr(b,1,2), $0}' "
+            "| sort -rn | head -n 1 | cut -d' ' -f2-); "
+            "if [ -n \"$latest_day\" ]; then "
+            "  for stdir in \"$latest_day\"/*; do "
+            "    [ -d \"$stdir\" ] || continue; "
+            "    st=$(basename \"$stdir\"); "
+            "    line=$(find \"$stdir\" -maxdepth 1 -type f -name '*.m4a' -printf '%T@|%s|%f\\n' 2>/dev/null | sort -rn | head -n 1); "
+            "    if [ -n \"$line\" ]; then echo \"$st|$line\"; else echo \"$st|||\"; fi; "
+            "  done; "
+            "fi; "
             "echo '__DISK__'; df -BG --output=size,avail,pcent /data/hdd 2>/dev/null | tail -n 1 || true; "
             "echo '__WAVS__'; find /data/hdd/code/scraper/bulletin_wavs -name '*.wav' 2>/dev/null "
             "| awk -F/ '{st=$(NF-1); c[st]++} END {for (s in c) print s \"=\" c[s]}' | sort; "
@@ -315,7 +344,16 @@ class SshOciStatusProvider:
 
 
 def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
-    sections: dict[str, list[str]] = {"WATCHER": [], "DISK": [], "WAVS": [], "PROGRESS": []}
+    sections: dict[str, list[str]] = {
+        "NOW": [],
+        "WATCHER": [],
+        "SHRAVANA": [],
+        "FFMPEG": [],
+        "CAPTURE_FILES": [],
+        "DISK": [],
+        "WAVS": [],
+        "PROGRESS": [],
+    }
     cur: str | None = None
     for raw_line in stdout.splitlines():
         stripped = raw_line.strip()
@@ -327,7 +365,119 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         if cur is not None:
             sections[cur].append(raw_line)
 
+    now_epoch: float = datetime.now(timezone.utc).timestamp()
+    now_line = next((ln.strip() for ln in sections["NOW"] if ln.strip()), "")
+    if now_line:
+        try:
+            now_epoch = float(now_line)
+        except ValueError:
+            pass
+
     watcher_state = next((ln.strip() for ln in sections["WATCHER"] if ln.strip()), "unknown")
+
+    shravana_state = "unknown"
+    chromium_state = "unknown"
+    for ln in sections["SHRAVANA"]:
+        if "=" in ln:
+            k, v = ln.strip().split("=", 1)
+            if k == "shravana":
+                shravana_state = v.strip() or "unknown"
+            elif k == "chromium":
+                chromium_state = v.strip() or "unknown"
+
+    active_workers: dict[str, dict[str, int]] = {}
+    for ln in sections["FFMPEG"]:
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 2)
+        if len(parts) < 3:
+            continue
+        match = _FFMPEG_ARCHIVE_RE.search(parts[2])
+        if not match:
+            continue
+        st_id = _normalize_capture_station(match.group(1))
+        try:
+            pid = int(parts[0])
+            uptime = max(0, int(parts[1]))
+        except ValueError:
+            continue
+        prev = active_workers.get(st_id)
+        if prev is None or uptime >= prev["uptime_seconds"]:
+            active_workers[st_id] = {"pid": pid, "uptime_seconds": uptime}
+
+    latest_files: dict[str, dict[str, Any]] = {}
+    for ln in sections["CAPTURE_FILES"]:
+        stripped = ln.strip()
+        if "|" not in stripped:
+            continue
+        parts = stripped.split("|")
+        if len(parts) < 4:
+            continue
+        st_id = _normalize_capture_station(parts[0])
+        mtime_raw, size_raw, fname = parts[1].strip(), parts[2].strip(), parts[3].strip()
+        age_sec: int | None = None
+        size_bytes: int | None = None
+        if mtime_raw:
+            try:
+                age_sec = max(0, int(round(now_epoch - float(mtime_raw))))
+            except ValueError:
+                pass
+        if size_raw:
+            try:
+                size_bytes = max(0, int(size_raw))
+            except ValueError:
+                pass
+        candidate = {
+            "latest_file": fname or None,
+            "latest_size_bytes": size_bytes,
+            "age_seconds": age_sec,
+        }
+        prev_file = latest_files.get(st_id)
+        if prev_file is None:
+            latest_files[st_id] = candidate
+        else:
+            prev_age = prev_file.get("age_seconds")
+            if age_sec is not None and (prev_age is None or age_sec < prev_age):
+                latest_files[st_id] = candidate
+
+    all_station_ids = sorted(set(active_workers.keys()) | set(latest_files.keys()))
+    capture_stations: list[dict[str, Any]] = []
+    capturing_count = 0
+    stalled_count = 0
+    offline_count = 0
+
+    for st_id in all_station_ids:
+        worker = active_workers.get(st_id)
+        finfo = latest_files.get(st_id) or {}
+        age_sec = finfo.get("age_seconds")
+        if worker is None:
+            status = "offline"
+            offline_count += 1
+        elif worker["uptime_seconds"] > _CAPTURE_STALLED_AGE_SEC and (
+            age_sec is None or age_sec > _CAPTURE_STALLED_AGE_SEC
+        ):
+            status = "stalled"
+            stalled_count += 1
+        else:
+            status = "capturing"
+            capturing_count += 1
+
+        capture_stations.append(
+            {
+                "station_id": st_id,
+                "status": status,
+                "pid": worker["pid"] if worker else None,
+                "uptime_seconds": worker["uptime_seconds"] if worker else None,
+                "latest_file": finfo.get("latest_file"),
+                "latest_size_bytes": finfo.get("latest_size_bytes"),
+                "age_seconds": age_sec,
+            }
+        )
+
+    status_rank = {"offline": 0, "stalled": 1, "capturing": 2}
+    capture_stations.sort(key=lambda item: (status_rank.get(item["status"], 3), item["station_id"]))
+
     disk_total_gb: float | None = None
     disk_free_gb: float | None = None
     disk_used_pct: float | None = None
@@ -359,6 +509,17 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "ssh_host": host,
         "watcher_status": watcher_state,
         "watcher_active": watcher_state == "active",
+        "capture": {
+            "shravana_status": shravana_state,
+            "shravana_active": shravana_state == "active",
+            "chromium_status": chromium_state,
+            "chromium_active": chromium_state == "active",
+            "capturing_count": capturing_count,
+            "stalled_count": stalled_count,
+            "offline_count": offline_count,
+            "total_stations": len(capture_stations),
+            "stations": capture_stations,
+        },
         "disk_total_gb": disk_total_gb,
         "disk_free_gb": disk_free_gb,
         "disk_used_pct": disk_used_pct,

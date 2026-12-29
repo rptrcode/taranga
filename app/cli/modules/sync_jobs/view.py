@@ -68,6 +68,13 @@ def format_oci_status(data: dict[str, Any]) -> None:
         f"host={data.get('ssh_host')} | watcher={watcher} | disk={disk_txt} | "
         f"queued_wavs={queue.get('total', 0)} | cached={data.get('cached', False)}"
     )
+    capture = data.get("capture") if isinstance(data.get("capture"), dict) else None
+    if capture:
+        shrav = "ACTIVE" if capture.get("shravana_active") else f"DOWN ({capture.get('shravana_status') or 'unknown'})"
+        click.echo(
+            f"  shravana={shrav} | capturing={capture.get('capturing_count', 0)}/{capture.get('total_stations', 0)} "
+            f"(stalled={capture.get('stalled_count', 0)}, offline={capture.get('offline_count', 0)})"
+        )
     by_station = queue.get("by_station") or []
     if by_station:
         parts = ", ".join(f"{item['station']}:{item['count']}" for item in by_station)
@@ -104,6 +111,21 @@ def format_job_detail(data: dict[str, Any]) -> None:
         sub = f" ({j['current_substage']})" if j.get("current_substage") else ""
         detail = f" — {j['substage_detail']}" if j.get("substage_detail") else ""
         click.echo(f"  progress: stage={j.get('current_stage') or '-'}{sub}{detail}")
+    metrics = j.get("stage_metrics")
+    if isinstance(metrics, dict) and metrics:
+        for stage_id, st in metrics.items():
+            if not isinstance(st, dict):
+                continue
+            parts: list[str] = []
+            if st.get("summary"):
+                parts.append(str(st["summary"]))
+            stations = st.get("active_stations") or st.get("stations") or []
+            if stations:
+                parts.append(f"stations={','.join(str(s) for s in stations[:5])}")
+            if st.get("status_note"):
+                parts.append(str(st["status_note"]))
+            if parts:
+                click.echo(f"  [{stage_id}] {' | '.join(parts)}")
     if j.get("log_text"):
         click.echo(j["log_text"])
 

@@ -239,12 +239,22 @@ export interface ReminderItem {
 
 export interface TranscriptSearchHit {
   station_id: string;
-  schedule_date: string;
+  station_name?: string;
+  station_name_kn?: string;
+  date?: string;
+  time?: string;
+  schedule_date?: string;
   slot_time?: string;
   snippet: string;
   lang?: string;
+  filename?: string;
+  line_no?: number;
   source?: string;
+  program_kn?: string;
+  program_en?: string;
+  program_rom?: string;
   archive_files?: string[];
+  has_recording?: boolean;
   program?: LocalizedText | string;
   seek_seconds?: number;
 }
@@ -263,6 +273,35 @@ export interface HistoryItem {
   playedAt: number;
 }
 
+export interface SyncSubstageMetric {
+  summary?: string | null;
+  detail?: string | null;
+  done?: number | null;
+  total?: number | null;
+  meta_files?: number | null;
+  meta_size?: string | null;
+  stations?: string[];
+  current_item?: string | null;
+}
+
+export interface SyncStageMetric {
+  summary?: string | null;
+  detail?: string | null;
+  stations?: string[];
+  active_stations?: string[];
+  dates?: string[];
+  files_done?: number | null;
+  files_total?: number | null;
+  stations_done?: number | null;
+  stations_total?: number | null;
+  batch?: number | null;
+  batch_total?: number | null;
+  gpu?: string | null;
+  session?: string | null;
+  status_note?: string | null;
+  substages?: Record<string, SyncSubstageMetric>;
+}
+
 export interface SyncJob {
   id: number;
   title?: string;
@@ -276,6 +315,7 @@ export interface SyncJob {
   current_substage?: string | null;
   completed_substages?: string[];
   substage_detail?: string | null;
+  stage_metrics?: Record<string, SyncStageMetric>;
   log_path?: string;
   pid?: number | null;
   command?: string;
@@ -354,11 +394,42 @@ export interface HealthAlert {
   message: string;
 }
 
+export interface CaptureStationStatus {
+  station_id: string;
+  status: "capturing" | "stalled" | "offline";
+  pid?: number | null;
+  uptime_seconds?: number | null;
+  latest_file?: string | null;
+  latest_size_bytes?: number | null;
+  age_seconds?: number | null;
+}
+
+export interface OciCaptureStatus {
+  shravana_status?: string;
+  shravana_active?: boolean;
+  chromium_status?: string;
+  chromium_active?: boolean;
+  capturing_count: number;
+  stalled_count?: number;
+  offline_count?: number;
+  total_stations: number;
+  stations: CaptureStationStatus[];
+}
+
+export interface PublicCaptureSummary {
+  available: boolean;
+  shravana_active: boolean;
+  capturing_count: number;
+  total_stations: number;
+  checked_at?: string | null;
+}
+
 export interface OciStatusResponse {
   available?: boolean;
   ssh_host?: string;
   watcher_status?: string;
   watcher_active?: boolean;
+  capture?: OciCaptureStatus;
   disk_total_gb?: number | null;
   disk_free_gb?: number | null;
   disk_used_pct?: number | null;

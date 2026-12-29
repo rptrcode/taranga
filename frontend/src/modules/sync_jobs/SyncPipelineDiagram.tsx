@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import type { SyncJob } from "../../core/types";
+import type { SyncJob, SyncStageMetric, SyncSubstageMetric } from "../../core/types";
 
 interface SubstageDef {
   id: string;
@@ -13,6 +13,8 @@ interface StageDef {
   description: string;
   substages: SubstageDef[];
 }
+
+const CANONICAL_STAGE_ORDER = ["pull", "pull_transcripts", "prep", "colab", "extract"] as const;
 
 const STAGE_DEFS: Record<string, StageDef> = {
   pull: {
@@ -172,6 +174,24 @@ function stateGlyph(state: NodeState): string {
   }
 }
 
+function formatShortStation(stationId: string): string {
+  return stationId.replace(/^AIR_/, "").replace(/^FM_/, "");
+}
+
+function formatDateSummary(dates: string[]): string | null {
+  if (!dates.length) return null;
+  if (dates.length === 1) return dates[0];
+  return `${dates.length} dates (${dates[0]}…${dates[dates.length - 1]})`;
+}
+
+function getStageMetric(job: SyncJob, stageId: string): SyncStageMetric | undefined {
+  return job.stage_metrics?.[stageId];
+}
+
+function getSubstageMetric(stageMetric: SyncStageMetric | undefined, subId: string): SyncSubstageMetric | undefined {
+  return stageMetric?.substages?.[subId];
+}
+
 interface SyncPipelineDiagramProps {
   job: SyncJob;
   compact?: boolean;
@@ -181,8 +201,9 @@ interface SyncPipelineDiagramProps {
 export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, compact = false, onOpenLogs }) => {
   const requestedStages = useMemo(() => {
     const raw = Array.isArray(job.params?.stages) ? (job.params.stages as string[]) : [];
-    const valid = raw.filter((s) => s in STAGE_DEFS);
-    return valid.length > 0 ? valid : ["pull", "pull_transcripts", "extract"];
+    const selectedSet = new Set(raw.filter((s) => s in STAGE_DEFS));
+    const ordered = CANONICAL_STAGE_ORDER.filter((s) => selectedSet.has(s));
+    return ordered.length > 0 ? [...ordered] : ["pull", "pull_transcripts", "extract"];
   }, [job.params]);
 
   const [inspectedStageId, setInspectedStageId] = useState<string>(
@@ -205,6 +226,7 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
 
   const activeStageDef = STAGE_DEFS[inspectedStageId] || STAGE_DEFS[requestedStages[0]];
   const activeStageState = resolveStageState(job, activeStageDef.id);
+  const activeStageMetric = getStageMetric(job, activeStageDef.id);
 
   const focusedSubDef = useMemo(() => {
     if (inspectedSubId) {
@@ -217,16 +239,31 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
     return activeInStage || activeStageDef.substages[0];
   }, [activeStageDef, activeStageState, inspectedSubId, job]);
 
+  const focusedSubMetric = focusedSubDef ? getSubstageMetric(activeStageMetric, focusedSubDef.id) : undefined;
   const isRunning = job.status === "running" || job.status === "queued";
+
+  const stageStations = activeStageMetric?.stations || [];
+  const activeStationsSet = new Set(activeStageMetric?.active_stations || []);
+  const stageDatesLabel = formatDateSummary(activeStageMetric?.dates || []);
+
+  const subDone = typeof focusedSubMetric?.done === "number" ? focusedSubMetric.done : null;
+  const subTotal = typeof focusedSubMetric?.total === "number" && focusedSubMetric.total > 0 ? focusedSubMetric.total : null;
+  const subProgressPct =
+    subDone !== null && subTotal !== null ? Math.min(100, Math.max(0, Math.round((subDone / subTotal) * 100))) : null;
+
+  const liveDetailText =
+    focusedSubMetric?.detail ||
+    (job.current_stage === activeStageDef.id && job.current_substage === focusedSubDef?.id ? job.substage_detail : null) ||
+    (job.current_stage === activeStageDef.id ? job.substage_detail : null) ||
+    activeStageMetric?.detail ||
+    null;
 
   return (
     <div className={`admin-settings-section sync-diagram-card${compact ? " is-compact" : ""}`}>
       <div className="sync-section-head">
         <div>
           <div className="sync-job-title-row">
-            <h3>
-              Pipeline State · Job #{job.id}
-            </h3>
+            <h3>Pipeline State · Job #{job.id}</h3>
             <span
               className={`sync-badge ${
                 isRunning
@@ -242,7 +279,7 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
             </span>
           </div>
           <p className="sync-section-sub">
-            Tap any stage or substage node to inspect what it does.
+            Live stage &amp; substage progress from job logs. Tap any node to inspect details.
           </p>
         </div>
         {onOpenLogs && (
@@ -252,28 +289,33 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
         )}
       </div>
 
-      {/* 1. Stage-Level State Diagram */}
+      {/* 1. Top-Level Stage State Diagram with Dynamic Log Telemetry */}
       <div className="sync-flow-rail" role="list" aria-label="Pipeline stages state diagram">
         {requestedStages.map((stageId, idx) => {
           const def = STAGE_DEFS[stageId];
           const state = resolveStageState(job, stageId);
           const isInspected = stageId === activeStageDef.id;
+          const metric = getStageMetric(job, stageId);
+          const stageSummary = metric?.summary || (state === "skipped" ? "Skipped" : null);
           return (
             <React.Fragment key={stageId}>
               <button
                 type="button"
                 role="listitem"
-                className={`sync-state-node is-${state}${isInspected ? " is-inspected" : ""}`}
-                title={`${def.label}: ${def.description}`}
+                className={`sync-state-node is-${state}${isInspected ? " is-inspected" : ""}${stageSummary ? " has-meta" : ""}`}
+                title={`${def.label}${stageSummary ? ` (${stageSummary})` : ""}: ${def.description}`}
                 onClick={() => {
                   setInspectedStageId(stageId);
                   setInspectedSubId(null);
                 }}
               >
-                <span className="sync-state-glyph" aria-hidden="true">
-                  {stateGlyph(state)}
+                <span className="sync-state-node-top">
+                  <span className="sync-state-glyph" aria-hidden="true">
+                    {stateGlyph(state)}
+                  </span>
+                  <span className="sync-state-label">{def.label}</span>
                 </span>
-                <span className="sync-state-label">{def.label}</span>
+                {stageSummary && <span className="sync-state-meta">{stageSummary}</span>}
               </button>
               {idx < requestedStages.length - 1 && (
                 <span className={`sync-state-arrow${state === "done" ? " is-done" : ""}`} aria-hidden="true">
@@ -285,30 +327,77 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
         })}
       </div>
 
-      {/* 2. Substage State Diagram for Inspected / Active Stage */}
+      {/* 2. Substage State Diagram & Dynamic Telemetry for Inspected / Active Stage */}
       <div className="sync-substage-box">
         <div className="sync-substage-head">
           <strong>{activeStageDef.label}</strong>
           <span className="sync-substage-meaning">{activeStageDef.description}</span>
         </div>
 
+        {/* Dynamic Stage Telemetry Strip (GPU, Batch, Files, Stations, Dates, Notes) */}
+        {(activeStageMetric?.gpu ||
+          activeStageMetric?.batch_total ||
+          typeof activeStageMetric?.files_total === "number" ||
+          typeof activeStageMetric?.files_done === "number" ||
+          stageStations.length > 0 ||
+          stageDatesLabel ||
+          activeStageMetric?.status_note) && (
+          <div className="sync-stage-telemetry" aria-label={`${activeStageDef.label} live telemetry`}>
+            {activeStageMetric?.gpu && <span className="sync-mini-chip is-current">GPU: {activeStageMetric.gpu}</span>}
+            {activeStageMetric?.batch && activeStageMetric?.batch_total && (
+              <span className="sync-mini-chip is-current">
+                Batch {activeStageMetric.batch}/{activeStageMetric.batch_total}
+              </span>
+            )}
+            {typeof activeStageMetric?.files_total === "number" && activeStageMetric.files_total > 0 ? (
+              <span className="sync-mini-chip">
+                Files: {activeStageMetric.files_done ?? 0}/{activeStageMetric.files_total}
+              </span>
+            ) : typeof activeStageMetric?.files_done === "number" ? (
+              <span className="sync-mini-chip">Files: {activeStageMetric.files_done}</span>
+            ) : null}
+            {stageDatesLabel && <span className="sync-mini-chip">Dates: {stageDatesLabel}</span>}
+            {stageStations.slice(0, 8).map((st) => (
+              <span
+                key={st}
+                className={`sync-mini-chip${activeStationsSet.has(st) ? " is-current" : ""}`}
+                title={activeStationsSet.has(st) ? `${st} (processing now)` : st}
+              >
+                {activeStationsSet.has(st) ? "● " : ""}
+                {formatShortStation(st)}
+              </span>
+            ))}
+            {stageStations.length > 8 && (
+              <span className="sync-mini-chip">+{stageStations.length - 8} stns</span>
+            )}
+            {activeStageMetric?.status_note && (
+              <span className="sync-mini-chip is-warn">{activeStageMetric.status_note}</span>
+            )}
+          </div>
+        )}
+
         <div className="sync-flow-rail is-substage" role="list" aria-label={`${activeStageDef.label} substages`}>
           {activeStageDef.substages.map((sub, idx) => {
             const subState = resolveSubstageState(job, activeStageState, sub.id);
             const isFocused = focusedSubDef?.id === sub.id;
+            const subMetric = getSubstageMetric(activeStageMetric, sub.id);
+            const subSummary = subMetric?.summary || null;
             return (
               <React.Fragment key={sub.id}>
                 <button
                   type="button"
                   role="listitem"
-                  className={`sync-state-node is-sub is-${subState}${isFocused ? " is-inspected" : ""}`}
-                  title={`${sub.label}: ${sub.description}`}
+                  className={`sync-state-node is-sub is-${subState}${isFocused ? " is-inspected" : ""}${subSummary ? " has-meta" : ""}`}
+                  title={`${sub.label}${subSummary ? ` (${subSummary})` : ""}: ${sub.description}`}
                   onClick={() => setInspectedSubId(sub.id)}
                 >
-                  <span className="sync-state-glyph" aria-hidden="true">
-                    {stateGlyph(subState)}
+                  <span className="sync-state-node-top">
+                    <span className="sync-state-glyph" aria-hidden="true">
+                      {stateGlyph(subState)}
+                    </span>
+                    <span className="sync-state-label">{sub.label}</span>
                   </span>
-                  <span className="sync-state-label">{sub.label}</span>
+                  {subSummary && <span className="sync-state-meta">{subSummary}</span>}
                 </button>
                 {idx < activeStageDef.substages.length - 1 && (
                   <span className={`sync-state-arrow${subState === "done" ? " is-done" : ""}`} aria-hidden="true">
@@ -325,9 +414,33 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
             <div className="sync-substage-callout-text">
               <strong>{focusedSubDef.label}:</strong> {focusedSubDef.description}
             </div>
-            {job.substage_detail && job.current_stage === activeStageDef.id && (
-              <div className="sync-substage-live-detail" title={job.substage_detail}>
-                <code>{job.substage_detail}</code>
+            {(subProgressPct !== null || focusedSubMetric?.meta_files || focusedSubMetric?.current_item) && (
+              <div className="sync-substage-metrics-row">
+                {subProgressPct !== null && (
+                  <div className="sync-substage-progress-inline">
+                    <span>
+                      {subDone}/{subTotal} ({subProgressPct}%)
+                    </span>
+                    <div className="sync-progress-track sync-substage-progress-track" aria-hidden="true">
+                      <div className="sync-progress-fill" style={{ width: `${Math.max(4, subProgressPct)}%` }} />
+                    </div>
+                  </div>
+                )}
+                {focusedSubMetric?.meta_files ? (
+                  <span className="sync-mini-chip">
+                    Meta: {focusedSubMetric.meta_files} files ({focusedSubMetric.meta_size || "—"})
+                  </span>
+                ) : null}
+                {focusedSubMetric?.current_item && (
+                  <span className="sync-substage-current-item" title={focusedSubMetric.current_item}>
+                    Current: <code>{focusedSubMetric.current_item}</code>
+                  </span>
+                )}
+              </div>
+            )}
+            {liveDetailText && (
+              <div className="sync-substage-live-detail" title={liveDetailText}>
+                <code>{liveDetailText}</code>
               </div>
             )}
           </div>

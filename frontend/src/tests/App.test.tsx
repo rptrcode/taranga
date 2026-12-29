@@ -76,6 +76,8 @@ function mockFetchForApp() {
             close: "ಮುಚ್ಚಿ",
             theme_mode: "ಥೀಮ್ ಮೋಡ್",
             theme_style: "ಥೀಮ್ ಶೈಲಿ",
+            style_vivid: "ವಿವಿಡ್",
+            style_aurora: "ಅರೋರಾ",
             text_size: "ಪಠ್ಯದ ಗಾತ್ರ",
             listener_shortcuts: "ಕೇಳುಗ ಮತ್ತು ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು",
             admin_tools: "ನಿರ್ವಾಹಕ ಸಾಧನಗಳು",
@@ -178,15 +180,33 @@ function mockFetchForApp() {
     }
     if (url.startsWith("/api/schedules/transcript-search")) {
       return jsonResp({
-        hits: [
+        results: [
           {
             station_id: "AIR_Mysuru",
-            schedule_date: "2026-12-20",
-            slot_time: "06:30",
+            date: "2026-12-20",
+            time: "06:35",
+            program_en: "Devotional Hymn",
             snippet: "Morning devotional hymn transcript",
-            archive_files: ["AIR_Mysuru/2026-12-20/06-30.m4a"],
+            archive_files: ["Week51/201226_Sunday/AIR_Mysuru/0600_201226_60m.m4a"],
+          },
+          {
+            station_id: "AIR_Mysuru",
+            date: "2026-12-20",
+            time: "18:15",
+            program_en: "Evening Devotional",
+            snippet: "Evening devotional hymn transcript",
+            archive_files: ["Week51/201226_Sunday/AIR_Mysuru/1800_201226_60m.m4a"],
           },
         ],
+      });
+    }
+    if (url.startsWith("/api/capture/status")) {
+      return jsonResp({
+        available: true,
+        shravana_active: true,
+        capturing_count: 12,
+        total_stations: 12,
+        checked_at: "2026-12-29T07:50:00Z",
       });
     }
     if (url.startsWith("/api/presence")) return jsonResp({ active_listeners: 1 });
@@ -251,7 +271,7 @@ describe("App shell", () => {
     expect(screen.queryByRole("button", { name: "ಕನ್ನಡ" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Quick Controls" }));
-    fireEvent.click(screen.getByRole("button", { name: "Language: Kannada" }));
+    fireEvent.click(screen.getByRole("button", { name: "ಕನ್ನಡ" }));
 
     expect(await screen.findByRole("button", { name: "ಮೆಚ್ಚಿನವು" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ತ್ವರಿತ ನಿಯಂತ್ರಣಗಳು" })).toBeInTheDocument();
@@ -276,6 +296,16 @@ describe("App shell", () => {
 
     expect(await screen.findByText("Morning devotional hymn transcript")).toBeInTheDocument();
     expect(screen.getByText("Devotional Songs")).toBeInTheDocument();
+    expect(screen.getByText(/20 Dec · 06:35/)).toBeInTheDocument();
+    expect(screen.getByText("Devotional Hymn")).toBeInTheDocument();
+
+    // Clicking one transcript hit highlights only that card and starts at 06:35:00 (not 06:00:00)
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    fireEvent.click(screen.getByText("Morning devotional hymn transcript").closest("article")!);
+    await waitFor(() => {
+      expect(screen.getAllByLabelText("Inline audio controls")).toHaveLength(1);
+    });
+    expect(screen.getByText("06:35:00")).toBeInTheDocument();
 
     // Instant client-side match for Regulars & Tags
     fireEvent.change(input, { target: { value: "vanitha" } });
@@ -293,6 +323,7 @@ describe("App shell", () => {
     expect(screen.getByText("Morning bulletin")).toBeInTheDocument();
     expect(screen.getByText("Sangeetha")).toBeInTheDocument();
     expect(screen.getByText("Classical concert")).toBeInTheDocument();
+    expect(await screen.findByText(/12 \/ 12 streams capturing/i)).toBeInTheDocument();
   });
 
   it("shows unrecorded future programs in Schedule for guests", async () => {
@@ -489,6 +520,20 @@ describe("App shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Minimal" }));
     expect(document.documentElement.dataset.carouselTheme).toBe("minimal");
+
+    // Two-pill language toggle highlights active language and localizes theme styles to Kannada
+    const enBtn = screen.getByRole("button", { name: "English" });
+    const knBtn = screen.getByRole("button", { name: "ಕನ್ನಡ" });
+    expect(enBtn).toHaveAttribute("aria-pressed", "true");
+    expect(knBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(knBtn);
+    await waitFor(() => {
+      expect(knBtn).toHaveAttribute("aria-pressed", "true");
+      expect(enBtn).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "ವಿವಿಡ್" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "ಅರೋರಾ" })).toBeInTheDocument();
+    });
   });
 
   it("loads bulletin variants and transcript text in TranscriptsDialog", async () => {

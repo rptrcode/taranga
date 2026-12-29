@@ -37,7 +37,7 @@ bulletin_windows:
   AIR_Dharwad:
     - window: "06:50-06:55"
       includes_next_day: false
-    - window: "23:00-23:05"
+    - window: "23:05-23:08"
       includes_next_day: true
   AIR_Mangaluru:
     - window: "06:35-06:40"
@@ -57,7 +57,11 @@ bulletin_windows:
   AIR_Bhadravati:
     - window: "06:00-06:05"
       includes_next_day: false
-  AIR_Hospet: []
+  AIR_Hospet:
+    - window: "06:45-06:50"
+      includes_next_day: false
+    - window: "18:10-18:15"
+      includes_next_day: true
   FM_Amrutvarshini: []
   FM_Rainbow: []
 

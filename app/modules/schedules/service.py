@@ -453,6 +453,7 @@ class SchedulesService:
         manifest_by_id = {str(st["id"]): st for st in self.get_stations_manifest()}
         schedule_cache: dict[str, dict[str, Any] | None] = {}
         enriched: list[dict[str, Any]] = []
+        seen_slot_idx: dict[tuple[str, str, str, str], int] = {}
 
         for hit in raw_hits:
             st_id = str(hit.get("station_id") or "")
@@ -489,25 +490,40 @@ class SchedulesService:
                 clean_query,
                 max_chars=cfg.snippet_max_chars,
             )
-            enriched.append(
-                {
-                    "station_id": st_id,
-                    "station_name": str(st_meta.get("name") or st_id),
-                    "station_name_kn": str(st_meta.get("name_kn") or st_meta.get("name") or st_id),
-                    "date": date_str,
-                    "time": resolved_time,
-                    "lang": str(hit.get("lang") or ""),
-                    "filename": str(hit.get("filename") or ""),
-                    "line_no": int(hit.get("line_no") or 0),
-                    "snippet": snippet,
-                    "match_ranges": match_ranges,
-                    "program_kn": prog_kn,
-                    "program_en": prog_en,
-                    "program_rom": prog_rom,
-                    "archive_files": archive_files,
-                    "has_recording": has_recording,
-                }
-            )
+            filename = str(hit.get("filename") or "")
+            hit_lang = str(hit.get("lang") or "")
+            item = {
+                "station_id": st_id,
+                "station_name": str(st_meta.get("name") or st_id),
+                "station_name_kn": str(st_meta.get("name_kn") or st_meta.get("name") or st_id),
+                "date": date_str,
+                "time": resolved_time,
+                "lang": hit_lang,
+                "filename": filename,
+                "line_no": int(hit.get("line_no") or 0),
+                "snippet": snippet,
+                "match_ranges": match_ranges,
+                "program_kn": prog_kn,
+                "program_en": prog_en,
+                "program_rom": prog_rom,
+                "archive_files": archive_files,
+                "has_recording": has_recording,
+            }
+
+            # Deduplicate per-bulletin and combined transcript hits for the same broadcast slot,
+            # preferring combined transcripts over raw per-bulletin files.
+            if st_id and date_str and resolved_time:
+                dedup_key = (st_id, date_str, resolved_time, hit_lang)
+                existing_idx = seen_slot_idx.get(dedup_key)
+                if existing_idx is not None:
+                    prev_is_combined = "_combined_" in str(enriched[existing_idx].get("filename") or "")
+                    cur_is_combined = "_combined_" in filename
+                    if cur_is_combined and not prev_is_combined:
+                        enriched[existing_idx] = item
+                    continue
+                seen_slot_idx[dedup_key] = len(enriched)
+
+            enriched.append(item)
             if len(enriched) >= resolved_limit:
                 break
 

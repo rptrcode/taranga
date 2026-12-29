@@ -1,9 +1,13 @@
 import React, { useState } from "react";
-import { formatClockSeconds } from "../../core/dateFormat";
 import { ChevronDownIcon, CloseIcon, DownloadIcon, MoonIcon } from "../../core/Icons";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
-import { buildTaggedDownloadUrl, parseCsvNumbers, usePlayerStore } from "./playerStore";
+import {
+  buildTaggedDownloadUrl,
+  formatBroadcastClockTime,
+  parseCsvNumbers,
+  usePlayerStore,
+} from "./playerStore";
 
 export const InlineTilePlayer: React.FC = () => {
   const [extrasOpen, setExtrasOpen] = useState(false);
@@ -43,7 +47,7 @@ export const InlineTilePlayer: React.FC = () => {
   const downloadHref = activeFile
     ? buildTaggedDownloadUrl({ relPath: activeFile, stationId, date, time, title: displayTitle, lang })
     : "";
-  const remainingLabel = duration > 0 ? `-${formatClockSeconds(Math.max(0, duration - currentTime))}` : "--:--";
+  const clockTimeLabel = formatBroadcastClockTime(time, activeFile, currentTime);
   const seekPct = duration > 0 ? `${Math.min(100, Math.max(0, (currentTime / duration) * 100)).toFixed(1)}%` : "0%";
 
   return (
@@ -54,7 +58,7 @@ export const InlineTilePlayer: React.FC = () => {
       onKeyDown={(e) => e.stopPropagation()}
     >
       <div className="inline-player-row">
-        <span className="inline-player-time">{remainingLabel}</span>
+        <span className="inline-player-time">{clockTimeLabel}</span>
         <input
           type="range"
           className="inline-player-scrubber"

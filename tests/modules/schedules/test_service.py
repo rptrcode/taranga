@@ -283,6 +283,66 @@ class TestSchedulesService(unittest.TestCase):
             self.assertIsNone(by_id["dharwad"]["current"])
             self.assertIsNone(by_id["dharwad"]["next"])
 
+    def test_search_transcripts_deduplicates_same_slot_preferring_combined(self) -> None:
+        from app.modules.schedules.service import SchedulesService
+
+        class _StubTranscriptRepo:
+            def sync_index(self, *_args, **_kwargs):
+                return {"total_files": 2, "total_segments": 3}
+
+            def search(self, *_args, **_kwargs):
+                return [
+                    {
+                        "station_id": "AIR_Dharwad",
+                        "broadcast_date": "2026-11-27",
+                        "slot_time": "09:05",
+                        "lang": "en",
+                        "filename": "271126_0650_16k_english.txt",
+                        "line_no": 4,
+                        "content": "Information on lung cancer. Sponsor: Indian Cancer Society.",
+                    },
+                    {
+                        "station_id": "AIR_Dharwad",
+                        "broadcast_date": "2026-11-27",
+                        "slot_time": "09:05",
+                        "lang": "en",
+                        "filename": "271126_combined_english.txt",
+                        "line_no": 8,
+                        "content": "At 0905, information on lung cancer, sponsored by Indian Cancer Society.",
+                    },
+                    {
+                        "station_id": "AIR_Dharwad",
+                        "broadcast_date": "2026-11-27",
+                        "slot_time": "18:15",
+                        "lang": "en",
+                        "filename": "271126_combined_english.txt",
+                        "line_no": 12,
+                        "content": "At 1815, information about lung cancer.",
+                    },
+                ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "web" / "data").mkdir(parents=True)
+            (root / "config").mkdir(parents=True)
+            (root / "config" / "stations.yaml").write_text(
+                yaml.safe_dump({"stations": {"AIR_Dharwad": {"display_name": "Dharwad", "name_kn": "ಧಾರವಾಡ"}}}),
+                encoding="utf-8",
+            )
+            (root / "web" / "data" / "AIR_Dharwad.json").write_text(
+                '{"days": {"2026-11-27": {"slots": ['
+                '{"time": "09:05", "program": {"en": "Health"}, "archive_files": ["0900_271126.m4a"]},'
+                '{"time": "18:15", "program": {"en": "Health"}, "archive_files": ["1800_271126.m4a"]}'
+                ']}}}',
+                encoding="utf-8",
+            )
+            svc = self._build_service(root)
+            svc._transcript_search_repo = _StubTranscriptRepo()
+            res = svc.search_transcripts("lung cancer", recorded_only=True, limit=10)
+            self.assertEqual(res["count"], 2)
+            self.assertEqual([r["time"] for r in res["results"]], ["09:05", "18:15"])
+            self.assertEqual(res["results"][0]["filename"], "271126_combined_english.txt")
+
 
 if __name__ == "__main__":
     unittest.main()

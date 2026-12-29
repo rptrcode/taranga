@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { AppDialog } from "../../core/AppDialog";
 import type { CanvasMode } from "../../core/types";
 import { useAuthStore } from "../auth/authStore";
+import { useSyncJobsStore } from "../sync_jobs/syncJobsStore";
 import { FONT_SIZE_LABELS, normalizeThemeStyle, THEME_STYLES, useSettingsStore } from "./settingsStore";
 import { translateUi } from "../../core/uiHelpers";
 
@@ -41,6 +42,14 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   const setAuthDialogOpen = useAuthStore((s) => s.setAuthDialogOpen);
   const setUsernameDialogOpen = useAuthStore((s) => s.setUsernameDialogOpen);
   const setNowPlayingDialogOpen = useAuthStore((s) => s.setNowPlayingDialogOpen);
+  const publicCapture = useSyncJobsStore((s) => s.publicCapture);
+  const fetchPublicCaptureStatus = useSyncJobsStore((s) => s.fetchPublicCaptureStatus);
+
+  useEffect(() => {
+    if (open) {
+      void fetchPublicCaptureStatus();
+    }
+  }, [open, fetchPublicCaptureStatus]);
 
   const activeListeners = presenceCounts.active_listeners ?? presenceCounts.total ?? 0;
   const text = (key: string, fallback: string) => translateUi(uiStrings, key, language, fallback);
@@ -56,16 +65,28 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
 
       <div className="appearance-section">
         <span className="appearance-label">{languageLabel}</span>
-        <div className="pill-row">
+        <div className="pill-row" role="group" aria-label={languageLabel}>
           <button
-            id="lang-toggle"
+            id="lang-toggle-kn"
             type="button"
-            className="btn btn-sm"
-            aria-label={`${languageLabel}: ${language === "kn" ? text("english", "English") : text("kannada", "Kannada")}`}
-            title={text("switch_language", "Switch language")}
-            onClick={onToggleLanguage}
+            className={`btn btn-sm${language === "kn" ? " is-active" : ""}`}
+            aria-pressed={language === "kn"}
+            onClick={() => {
+              if (language !== "kn") onToggleLanguage();
+            }}
           >
-            {language === "kn" ? "EN" : "ಕನ್ನಡ"}
+            {text("language_kn", "ಕನ್ನಡ")}
+          </button>
+          <button
+            id="lang-toggle-en"
+            type="button"
+            className={`btn btn-sm${language === "en" ? " is-active" : ""}`}
+            aria-pressed={language === "en"}
+            onClick={() => {
+              if (language !== "en") onToggleLanguage();
+            }}
+          >
+            {text("language_en", "English")}
           </button>
         </div>
       </div>
@@ -101,7 +122,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
               onClick={() => void setLocalOrSharedSetting("carousel_theme", t.id, isAdmin)}
             >
               <span className="theme-swatch" style={{ background: t.swatch }} aria-hidden="true" />
-              <span>{t.label}</span>
+              <span>{text(`style_${t.id}`, t.label)}</span>
             </button>
           ))}
         </div>
@@ -123,7 +144,10 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
       </div>
 
       <div className="appearance-section">
-        <span className="appearance-label">{text("listener_shortcuts", "Listener & Shortcuts")}</span>
+        <span className="appearance-label desktop-only">
+          {text("listener_shortcuts", "Listener & Shortcuts")}
+        </span>
+        <span className="appearance-label mobile-only">{text("listener", "Listener")}</span>
         <div className="pill-row">
           <button
             type="button"
@@ -137,7 +161,7 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm desktop-only"
             onClick={() => {
               onClose();
               onOpenShortcuts();
@@ -148,6 +172,32 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
           {activeListeners > 0 && (
             <span className="status-inline">🎧 {activeListeners} {text("listening", "listening")}</span>
           )}
+          {publicCapture?.available &&
+            (isAdmin ? (
+              <button
+                type="button"
+                className={`capture-status-pill is-clickable${publicCapture.shravana_active && publicCapture.capturing_count > 0 ? " is-live" : " is-down"}`}
+                onClick={() => {
+                  onClose();
+                  onNavigate("sync");
+                }}
+                title={text("oci_capture_title", "Live OCI Capture (Shravana)")}
+              >
+                <span className="capture-pulse-dot" aria-hidden="true" />
+                {publicCapture.shravana_active && publicCapture.capturing_count > 0
+                  ? `${publicCapture.capturing_count}${publicCapture.total_stations > 0 ? ` / ${publicCapture.total_stations}` : ""} ${text("streams_capturing", "streams capturing")}`
+                  : text("capture_offline", "Capture offline")}
+              </button>
+            ) : (
+              <span
+                className={`capture-status-pill${publicCapture.shravana_active && publicCapture.capturing_count > 0 ? " is-live" : " is-down"}`}
+              >
+                <span className="capture-pulse-dot" aria-hidden="true" />
+                {publicCapture.shravana_active && publicCapture.capturing_count > 0
+                  ? `${publicCapture.capturing_count}${publicCapture.total_stations > 0 ? ` / ${publicCapture.total_stations}` : ""} ${text("streams_capturing", "streams capturing")}`
+                  : text("capture_offline", "Capture offline")}
+              </span>
+            ))}
         </div>
       </div>
 

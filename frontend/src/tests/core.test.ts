@@ -8,6 +8,7 @@ import {
   buildArchiveUrl,
   buildTaggedDownloadUrl,
   computeProgramStartSeekSeconds,
+  formatBroadcastClockTime,
   usePlayerStore,
 } from "../modules/player/playerStore";
 
@@ -109,5 +110,32 @@ describe("core utilities", () => {
     expect(computeProgramStartSeekSeconds("06:00", "Week51/201226_Sunday/AIR_Mysuru/0558_201226.m4a")).toBe(120);
     expect(computeProgramStartSeekSeconds("12:00", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(0);
     expect(computeProgramStartSeekSeconds("18:00", "Week52/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a")).toBe(0);
+  });
+
+  it("formats current playback position as broadcast wall-clock time (HH:MM:SS)", () => {
+    // 06:35 program inside 06:00 recording -> initial offset 35:00 -> 06:35:00, then progresses
+    expect(formatBroadcastClockTime("06:35", "Week53/281226_Monday/AIR_Mysuru/0600_281226_60m.m4a", 2100)).toBe(
+      "06:35:00",
+    );
+    expect(formatBroadcastClockTime("06:35", "Week53/281226_Monday/AIR_Mysuru/0600_281226_60m.m4a", 2142)).toBe(
+      "06:35:42",
+    );
+    // 10:30 program inside 10:30 recording -> starts at 10:30:00 and progresses
+    expect(formatBroadcastClockTime("10:30", "Week53/281226_Monday/AIR_Mysuru/1030_281226_30m.m4a", 0)).toBe(
+      "10:30:00",
+    );
+    expect(formatBroadcastClockTime("10:30", "Week53/281226_Monday/AIR_Mysuru/1030_281226_30m.m4a", 95)).toBe(
+      "10:31:35",
+    );
+    // Multi-clip continuation into 11:00 chunk
+    expect(formatBroadcastClockTime("10:30", "Week53/281226_Monday/AIR_Mysuru/1100_281226_60m.m4a", 15)).toBe(
+      "11:00:15",
+    );
+    // Midnight wrap
+    expect(formatBroadcastClockTime("23:55", "Week53/281226_Monday/AIR_Mysuru/2330_281226_60m.m4a", 1805)).toBe(
+      "00:00:05",
+    );
+    // Non-HHMM filename falls back to slotTime + offset
+    expect(formatBroadcastClockTime("06:30", "AIR_Mysuru/2026-12-20/06-30.m4a", 65)).toBe("06:31:05");
   });
 });

@@ -18,6 +18,11 @@ _ALLOWED_JOB_UPDATE_FIELDS = frozenset({
     "status",
     "current_stage",
     "completed_stages",
+    "skipped_stages",
+    "current_substage",
+    "completed_substages",
+    "substage_detail",
+    "stage_metrics",
     "log_path",
     "pid",
     "exit_code",
@@ -175,6 +180,11 @@ class SyncJobsRepository:
                 "params": dict(params),
                 "current_stage": None,
                 "completed_stages": [],
+                "skipped_stages": [],
+                "current_substage": None,
+                "completed_substages": [],
+                "substage_detail": None,
+                "stage_metrics": {},
                 "log_path": log_path,
                 "pid": None,
                 "exit_code": None,
@@ -192,8 +202,10 @@ class SyncJobsRepository:
     def update_job(self, job_id: int, **fields: Any) -> SyncJobRecord | None:
         prepared: dict[str, Any] = {}
         for key, value in fields.items():
-            if key == "completed_stages":
-                prepared["completed_stages"] = [str(x) for x in value]
+            if key in {"completed_stages", "skipped_stages", "completed_substages"}:
+                prepared[key] = [str(x) for x in value] if isinstance(value, list) else []
+            elif key == "stage_metrics":
+                prepared["stage_metrics"] = dict(value) if isinstance(value, dict) else {}
             elif key in _ALLOWED_JOB_UPDATE_FIELDS:
                 prepared[key] = value
         if not prepared:
@@ -319,6 +331,9 @@ def _max_id(items: list[Any]) -> int:
 def _dict_to_job(row: dict[str, Any]) -> SyncJobRecord:
     raw_params = row.get("params")
     raw_stages = row.get("completed_stages")
+    raw_skipped = row.get("skipped_stages")
+    raw_completed_subs = row.get("completed_substages")
+    raw_metrics = row.get("stage_metrics")
     return SyncJobRecord(
         id=int(row["id"]),
         title=str(row["title"]),
@@ -328,6 +343,11 @@ def _dict_to_job(row: dict[str, Any]) -> SyncJobRecord:
         params=dict(raw_params) if isinstance(raw_params, dict) else {},
         current_stage=str(row["current_stage"]) if row.get("current_stage") else None,
         completed_stages=[str(x) for x in raw_stages] if isinstance(raw_stages, list) else [],
+        skipped_stages=[str(x) for x in raw_skipped] if isinstance(raw_skipped, list) else [],
+        current_substage=str(row["current_substage"]) if row.get("current_substage") else None,
+        completed_substages=[str(x) for x in raw_completed_subs] if isinstance(raw_completed_subs, list) else [],
+        substage_detail=str(row["substage_detail"]) if row.get("substage_detail") else None,
+        stage_metrics=dict(raw_metrics) if isinstance(raw_metrics, dict) else {},
         log_path=str(row["log_path"]),
         pid=int(row["pid"]) if row.get("pid") is not None else None,
         exit_code=int(row["exit_code"]) if row.get("exit_code") is not None else None,

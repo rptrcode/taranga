@@ -451,14 +451,25 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
           </div>
           <div className="program-grid">
             {transcriptHits.map((hit, idx) => {
+              const hitDate = String(hit.date || hit.schedule_date || "");
+              const hitTime = String(hit.time || hit.slot_time || "");
               const recs = hit.archive_files || [];
               const hasRec = recs.length > 0;
               const isCurrent =
                 playerMode === "archive" &&
                 playerStationId === hit.station_id &&
-                playerDate === hit.schedule_date &&
-                playerTime === (hit.slot_time || "");
-              const topic = resolveCarouselTopic({ heading: hit.snippet }, carouselTopics, lang);
+                playerDate === hitDate &&
+                playerTime === hitTime &&
+                Boolean(hitDate || hitTime);
+              const firstLine = (raw?: string) => String(raw || "").split("\n")[0].trim();
+              const titleKn = firstLine(hit.program_kn);
+              const titleEn = firstLine(hit.program_en || hit.program_rom);
+              const displayTitle = lang === "kn" ? titleKn || titleEn : titleEn || titleKn;
+              const topic = resolveCarouselTopic(
+                { heading: displayTitle || hit.snippet, subheading: hit.snippet },
+                carouselTopics,
+                lang,
+              );
               const cardStyle: React.CSSProperties = {};
               if (topic?.accent) (cardStyle as Record<string, string>)["--topic-accent"] = topic.accent;
               if (topic?.icon_svg) (cardStyle as Record<string, string>)["--topic-icon"] = `url("${topic.icon_svg}")`;
@@ -472,10 +483,10 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                     {
                       stationId: hit.station_id,
                       stationLabel: getStationLabel(hit.station_id, lang),
-                      date: hit.schedule_date,
-                      time: hit.slot_time || "",
-                      titleKn: hit.snippet.slice(0, 60),
-                      titleEn: hit.snippet.slice(0, 60),
+                      date: hitDate,
+                      time: hitTime,
+                      titleKn: titleKn || hit.snippet.slice(0, 60),
+                      titleEn: titleEn || hit.snippet.slice(0, 60),
                       recordings: recs,
                       seekSeconds: hit.seek_seconds,
                     },
@@ -486,7 +497,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
 
               return (
                 <article
-                  key={`${hit.station_id}-${hit.schedule_date}-${hit.slot_time}-${idx}`}
+                  key={`${hit.station_id}-${hitDate}-${hitTime}-${hit.filename || ""}-${hit.line_no || idx}-${idx}`}
                   className={`program-card${isCurrent ? " is-playing" : ""}${!hasRec ? " is-unrecorded" : ""}`}
                   data-topic={topic?.id || "default"}
                   style={cardStyle}
@@ -503,12 +514,29 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                 >
                   <div className="program-card-top">
                     <div className="program-card-meta">
-                      <span className="slot-time-badge">
-                        {formatShortDate(hit.schedule_date, lang)} {hit.slot_time || ""}
-                      </span>
+                      {(hitDate || hitTime) && (
+                        <span className="slot-time-badge">
+                          {hitDate ? formatShortDate(hitDate, lang) : ""}
+                          {hitDate && hitTime ? " · " : ""}
+                          {hitTime}
+                        </span>
+                      )}
                       <span className="clips-badge">{getStationLabel(hit.station_id, lang)}</span>
                       {!hasRec && <span className="no-audio-badge">No audio</span>}
                     </div>
+                    {hitDate && (
+                      <div className="card-icon-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="card-action-btn"
+                          aria-label="Open station schedule"
+                          title="Open station schedule"
+                          onClick={() => onOpenScheduleSlot(hit.station_id, hitDate)}
+                        >
+                          <ShareIcon />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="program-card-body">
@@ -530,6 +558,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                     </div>
 
                     <div className="program-card-content">
+                      {displayTitle && <h3 className="program-card-title">{displayTitle}</h3>}
                       <p className="program-card-sub">{hit.snippet}</p>
                     </div>
                   </div>

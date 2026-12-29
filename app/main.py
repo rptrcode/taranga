@@ -75,6 +75,7 @@ from app.modules.sync_jobs import (
     SyncJobsService,
     SystemdUserServiceRestarter,
     YamlSyncConfigProvider,
+    public_router as sync_jobs_public_router,
     router as sync_jobs_router,
 )
 from app.modules.telegram import (
@@ -337,6 +338,7 @@ def create_app(
     app.include_router(regular_programs_router)
     app.include_router(tags_router)
     app.include_router(telegram_router)
+    app.include_router(sync_jobs_public_router)
     app.include_router(sync_jobs_router)
 
     @app.get("/", include_in_schema=False)

@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,12 +26,51 @@ from .batcher import (
     pack_single_wav_bundle,
     unpack_batch_results,
 )
+from .lease import (
+    ColabSessionLease,
+    clear_session_lease,
+    is_lease_protecting_session,
+    parse_colab_status_sessions,
+    read_session_lease,
+    touch_session_lease,
+    write_session_lease,
+)
 from .models import ColabBatch, ColabRunSummary, OciColabConfig, YamlOciConfigProvider, parse_gpu_preferences
 from .progress import ColabProgressTracker
 from .remote_script import build_remote_batch_exec_code, resolve_allowed_wav_dates
 
 _LOG = logging.getLogger(__name__)
 _CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+_ALREADY_STOPPED_HINTS = ("no active", "not found", "does not exist", "no session", "already stopped")
+
+
+def _terminate_process_group(proc: subprocess.Popen[Any], *, grace_sec: float = 3.0) -> None:
+    """Terminate (and if needed SIGKILL) an entire `colab` subprocess group cleanly."""
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.terminate()
+        except OSError:
+            return
+    try:
+        proc.wait(timeout=grace_sec)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=2.0)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def resolve_colab_binary(preferred: str = "colab") -> str | None:
@@ -80,6 +120,7 @@ class ColabCliStageRunner:
         cmd_runner: _CommandRunner | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         progress_path: Path | None = None,
+        lease_path: Path | None = None,
     ) -> None:
         self._oci_cfg_provider = oci_config_provider
         self._station_config_path = Path(station_config_path)
@@ -96,12 +137,35 @@ class ColabCliStageRunner:
             if progress_path is not None
             else (Path(default_root) / "logs" / "colab_progress.txt" if default_root else None)
         )
+        self._lease_path = (
+            Path(lease_path)
+            if lease_path is not None
+            else (
+                self._progress_path.with_name("colab_lease.json")
+                if self._progress_path is not None
+                else (Path(default_root) / "logs" / "colab_lease.json" if default_root else None)
+            )
+        )
         self._tracker: ColabProgressTracker | None = None
+        self._lifecycle_lock = threading.Lock()
+        self._active_proc: subprocess.Popen[str] | None = None
+        self._active_session: str | None = None
+        self._active_colab_exe: str | None = None
+        self._last_lease_touch: float = 0.0
 
     def _emit_line(self, message: str) -> None:
         self._emit(message)
         if self._tracker is not None:
             self._tracker.feed_line(message)
+
+    def _touch_active_lease(self, *, force: bool = False) -> None:
+        with self._lifecycle_lock:
+            session_name = self._active_session
+            now_mono = time.monotonic()
+            if not session_name or (not force and (now_mono - self._last_lease_touch) < 30.0):
+                return
+            self._last_lease_touch = now_mono
+        touch_session_lease(self._lease_path, session_name)
 
     def _invoke_cmd(
         self,
@@ -111,6 +175,8 @@ class ColabCliStageRunner:
         input_text: str | None = None,
         stream: bool = False,
         heartbeat_interval_sec: float = 0.0,
+        silence_timeout_sec: float = 0.0,
+        timeout_sec: float = 0.0,
     ) -> subprocess.CompletedProcess[str]:
         if self._cmd_runner is not None:
             try:
@@ -118,9 +184,24 @@ class ColabCliStageRunner:
             except TypeError:
                 return self._cmd_runner(cmd)
         if not stream:
-            return subprocess.run(cmd, input=input_text, capture_output=True, text=True, check=False)
+            try:
+                return subprocess.run(
+                    cmd,
+                    input=input_text,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=timeout_sec if timeout_sec > 0 else None,
+                )
+            except subprocess.TimeoutExpired as exc:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    124,
+                    (exc.stdout or "") if isinstance(exc.stdout, str) else "",
+                    f"{label} timed out after {int(timeout_sec)}s",
+                )
 
-        # Stream `colab` CLI output live and emit local `[colab hb]` lines during silent stretches.
+        # Stream `colab` CLI output live in its own process group with heartbeat + silence/wall-clock watchdog.
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE if input_text is not None else None,
@@ -130,7 +211,11 @@ class ColabCliStageRunner:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            start_new_session=True,
         )
+        with self._lifecycle_lock:
+            self._active_proc = proc
+
         stdin_thread: threading.Thread | None = None
         if input_text is not None and proc.stdin is not None:
             def _write_stdin() -> None:
@@ -151,24 +236,45 @@ class ColabCliStageRunner:
 
         start_ts = time.monotonic()
         state_lock = threading.Lock()
-        timing = {"last_out": start_ts, "last_hb": start_ts}
+        timing: dict[str, Any] = {"last_out": start_ts, "last_hb": start_ts, "timeout_reason": None}
         stop_hb = threading.Event()
         hb_thread: threading.Thread | None = None
-        if heartbeat_interval_sec > 0:
-            hb_interval = max(0.05, float(heartbeat_interval_sec))
-            poll_step = min(5.0, max(0.02, hb_interval / 4.0))
+        need_watchdog = heartbeat_interval_sec > 0 or silence_timeout_sec > 0 or timeout_sec > 0
+        if need_watchdog:
+            intervals = [x for x in (heartbeat_interval_sec, silence_timeout_sec, timeout_sec) if x > 0]
+            min_interval = min(intervals)
+            poll_step = min(5.0, max(0.02, min_interval / 4.0))
 
             def _heartbeat_loop() -> None:
                 while not stop_hb.wait(poll_step):
                     now = time.monotonic()
+                    reason: str | None = None
+                    should_log = False
+                    silent_for = 0.0
                     with state_lock:
                         silent_for = now - timing["last_out"]
-                        since_hb = now - timing["last_hb"]
-                        if silent_for >= hb_interval and since_hb >= hb_interval:
-                            timing["last_hb"] = now
-                            should_log = True
-                        else:
-                            should_log = False
+                        elapsed = now - start_ts
+                        if silence_timeout_sec > 0 and silent_for >= silence_timeout_sec:
+                            reason = (
+                                f"{label} produced no output for {_format_elapsed_short(silent_for)} "
+                                f"(limit={_format_elapsed_short(silence_timeout_sec)}); killing hung colab process"
+                            )
+                            timing["timeout_reason"] = reason
+                        elif timeout_sec > 0 and elapsed >= timeout_sec:
+                            reason = (
+                                f"{label} exceeded wall-clock limit {_format_elapsed_short(timeout_sec)}; "
+                                "killing hung colab process"
+                            )
+                            timing["timeout_reason"] = reason
+                        elif heartbeat_interval_sec > 0:
+                            hb_interval = max(0.05, float(heartbeat_interval_sec))
+                            if silent_for >= hb_interval and (now - timing["last_hb"]) >= hb_interval:
+                                timing["last_hb"] = now
+                                should_log = True
+                    if reason is not None:
+                        self._emit(f"[colab] ERROR: {reason}")
+                        _terminate_process_group(proc)
+                        return
                     if should_log:
                         now_str = datetime.now().strftime("%H:%M:%S")
                         self._emit(
@@ -186,6 +292,7 @@ class ColabCliStageRunner:
                 for raw in proc.stdout:
                     with state_lock:
                         timing["last_out"] = time.monotonic()
+                    self._touch_active_lease()
                     line = raw.rstrip("\r\n")
                     if line:
                         self._emit_line(line)
@@ -195,6 +302,9 @@ class ColabCliStageRunner:
             rc = proc.wait()
         finally:
             stop_hb.set()
+            with self._lifecycle_lock:
+                if self._active_proc is proc:
+                    self._active_proc = None
             if hb_thread is not None:
                 hb_thread.join(timeout=1.0)
             if stdin_thread is not None:
@@ -204,6 +314,10 @@ class ColabCliStageRunner:
                     proc.stdout.close()
                 except OSError:
                     pass
+        timeout_reason = timing.get("timeout_reason")
+        if timeout_reason:
+            tail_lines.append(str(timeout_reason))
+            rc = 124
         return subprocess.CompletedProcess(cmd, rc, "\n".join(tail_lines), "")
 
     def _run_checked(
@@ -214,6 +328,8 @@ class ColabCliStageRunner:
         input_text: str | None = None,
         stream: bool = False,
         heartbeat_interval_sec: float = 0.0,
+        silence_timeout_sec: float = 0.0,
+        timeout_sec: float = 0.0,
         retries: int = 0,
         retry_wait_sec: int = 0,
     ) -> subprocess.CompletedProcess[str]:
@@ -225,6 +341,8 @@ class ColabCliStageRunner:
                 input_text=input_text,
                 stream=stream,
                 heartbeat_interval_sec=heartbeat_interval_sec,
+                silence_timeout_sec=silence_timeout_sec,
+                timeout_sec=timeout_sec,
             )
             if proc.returncode == 0:
                 return proc
@@ -242,6 +360,135 @@ class ColabCliStageRunner:
         assert last_err is not None
         raise last_err
 
+    def _stop_session(
+        self,
+        colab_exe: str,
+        session_name: str,
+        *,
+        retries: int = 3,
+        timeout_sec: float = 60.0,
+        reason: str = "",
+    ) -> bool:
+        """Stop a Colab session with retries and clear its durable lease when confirmed stopped."""
+        attempts = max(1, int(retries))
+        last_detail = ""
+        for attempt in range(1, attempts + 1):
+            proc = self._invoke_cmd(
+                [colab_exe, "stop", "-s", session_name],
+                label=f"stop {session_name}",
+                stream=False,
+                timeout_sec=timeout_sec,
+            )
+            combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
+            lowered = combined.lower()
+            if proc.returncode == 0 or any(hint in lowered for hint in _ALREADY_STOPPED_HINTS):
+                clear_session_lease(self._lease_path, session_name=session_name)
+                suffix = f" ({reason})" if reason else ""
+                self._emit(f"[colab] Stopped session '{session_name}'{suffix}.")
+                return True
+            last_detail = combined[:240] or f"exit {proc.returncode}"
+            if attempt < attempts:
+                self._emit(
+                    f"[colab] Stop session '{session_name}' failed ({last_detail}); "
+                    f"retry {attempt}/{attempts - 1}..."
+                )
+                self._sleep(2.0)
+        _LOG.warning("Failed to stop Colab session %s after %d attempt(s): %s", session_name, attempts, last_detail)
+        self._emit(f"[colab] WARNING: Failed to stop session '{session_name}': {last_detail}")
+        return False
+
+    def stop_active_sessions(self, *, reason: str = "shutdown") -> list[str]:
+        """Kill any running `colab` subprocess group and stop active/owned Colab sessions."""
+        cfg = self._oci_cfg_provider.get_config()
+        with self._lifecycle_lock:
+            proc = self._active_proc
+            active_session = self._active_session
+            colab_exe = self._active_colab_exe or resolve_colab_binary(cfg.cli_binary)
+
+        if proc is not None:
+            _terminate_process_group(proc)
+
+        targets: list[str] = []
+        if active_session:
+            targets.append(active_session)
+        lease = read_session_lease(self._lease_path)
+        if lease is not None and lease.owner_pid == os.getpid() and lease.session_name not in targets:
+            targets.append(lease.session_name)
+
+        stopped: list[str] = []
+        if not colab_exe or not targets:
+            return stopped
+        for sess in targets:
+            if self._stop_session(
+                colab_exe,
+                sess,
+                retries=cfg.stop_retries,
+                timeout_sec=cfg.stop_timeout_sec,
+                reason=reason,
+            ):
+                stopped.append(sess)
+        with self._lifecycle_lock:
+            if self._active_session in stopped:
+                self._active_session = None
+        return stopped
+
+    def cleanup_idle_sessions(self, *, force_all_idle: bool = False) -> list[str]:
+        """Query `colab status` and stop orphaned IDLE (or over-runtime) `<prefix>-*` sessions."""
+        cfg = self._oci_cfg_provider.get_config()
+        colab_exe = resolve_colab_binary(cfg.cli_binary)
+        if not colab_exe:
+            return []
+
+        proc = self._invoke_cmd(
+            [colab_exe, "status"],
+            label="colab status",
+            stream=False,
+            timeout_sec=min(30.0, cfg.stop_timeout_sec),
+        )
+        if proc.returncode != 0:
+            return []
+
+        sessions = parse_colab_status_sessions(proc.stdout or "", session_prefix=cfg.session_prefix)
+        if not sessions:
+            # No remote Taranga sessions exist; clear any stale lease left behind by an earlier crash.
+            lease = read_session_lease(self._lease_path)
+            if lease is not None and (force_all_idle or lease.owner_pid != os.getpid()):
+                clear_session_lease(self._lease_path, session_name=lease.session_name)
+            return []
+
+        lease = read_session_lease(self._lease_path)
+        now_ts = time.time()
+        stopped: list[str] = []
+        for sess in sessions:
+            over_runtime = (
+                cfg.max_session_runtime_sec > 0
+                and sess.started_at_utc is not None
+                and (now_ts - sess.started_at_utc) > cfg.max_session_runtime_sec
+            )
+            protected = False if force_all_idle else is_lease_protecting_session(
+                lease,
+                sess.session_name,
+                now_ts=now_ts,
+                idle_grace_sec=cfg.idle_reaper_grace_sec,
+                max_runtime_sec=cfg.max_session_runtime_sec,
+            )
+            if over_runtime:
+                reason = f"exceeded max runtime {_format_elapsed_short(cfg.max_session_runtime_sec)}"
+            elif sess.status == "IDLE" and not protected:
+                reason = "orphaned IDLE session"
+            else:
+                continue
+
+            if self._stop_session(
+                colab_exe,
+                sess.session_name,
+                retries=cfg.stop_retries,
+                timeout_sec=cfg.stop_timeout_sec,
+                reason=reason,
+            ):
+                stopped.append(sess.session_name)
+        return stopped
+
     def _provision_gpu(
         self,
         colab_exe: str,
@@ -251,6 +498,9 @@ class ColabCliStageRunner:
         retries: int,
         retry_wait_sec: int,
         heartbeat_interval_sec: float,
+        cmd_timeout_sec: float = 0.0,
+        stop_timeout_sec: float = 60.0,
+        stop_retries: int = 3,
     ) -> str:
         last_err: Exception | None = None
         for idx, cand in enumerate(gpu_candidates):
@@ -262,10 +512,19 @@ class ColabCliStageRunner:
                         label=f"provision {cand}",
                         stream=True,
                         heartbeat_interval_sec=heartbeat_interval_sec,
+                        timeout_sec=cmd_timeout_sec,
                     )
                     return cand
                 except ServiceUnavailableError as exc:
                     last_err = exc
+                    # Defensive cleanup in case `colab new` allocated a VM before timing out/erroring.
+                    self._stop_session(
+                        colab_exe,
+                        session_name,
+                        retries=min(2, stop_retries),
+                        timeout_sec=stop_timeout_sec,
+                        reason="cleanup after failed provision",
+                    )
                     if attempt < retries:
                         self._emit(
                             f"[colab] {cand} unavailable; retry {attempt + 1}/{retries} in {retry_wait_sec}s..."
@@ -290,6 +549,8 @@ class ColabCliStageRunner:
         upload_retries: int,
         upload_retry_wait_sec: int,
         heartbeat_interval_sec: float,
+        exec_silence_timeout_sec: float = 900.0,
+        cmd_timeout_sec: float = 600.0,
     ) -> tuple[int, int]:
         with tempfile.TemporaryDirectory(prefix=f"taranga_colab_b{batch.index}_") as tmp_str:
             tmp = Path(tmp_str)
@@ -324,6 +585,7 @@ class ColabCliStageRunner:
                 label=f"upload batch {batch.index} meta",
                 stream=True,
                 heartbeat_interval_sec=heartbeat_interval_sec,
+                timeout_sec=cmd_timeout_sec,
                 retries=upload_retries,
                 retry_wait_sec=upload_retry_wait_sec,
             )
@@ -347,6 +609,7 @@ class ColabCliStageRunner:
                     label=f"upload batch {batch.index} wav {wav_idx}",
                     stream=True,
                     heartbeat_interval_sec=heartbeat_interval_sec,
+                    timeout_sec=cmd_timeout_sec,
                     retries=upload_retries,
                     retry_wait_sec=upload_retry_wait_sec,
                 )
@@ -376,12 +639,14 @@ class ColabCliStageRunner:
                 input_text=exec_code,
                 stream=True,
                 heartbeat_interval_sec=heartbeat_interval_sec,
+                silence_timeout_sec=exec_silence_timeout_sec,
             )
             self._run_checked(
                 [colab_exe, "download", "-s", session_name, f"/content/results_{batch.index}.tar.gz", str(results_path)],
                 label=f"download batch {batch.index}",
                 stream=True,
                 heartbeat_interval_sec=heartbeat_interval_sec,
+                timeout_sec=cmd_timeout_sec,
                 retries=upload_retries,
                 retry_wait_sec=upload_retry_wait_sec,
             )
@@ -486,6 +751,9 @@ class ColabCliStageRunner:
                 "Check colab.pipeline_script in config/oci.yaml."
             )
 
+        # Reap any orphaned IDLE `taranga-*` session left behind by an earlier crash before provisioning.
+        self.cleanup_idle_sessions(force_all_idle=False)
+
         session_name = f"{cfg.session_prefix}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
         hf_token = resolve_hf_token()
         self._tracker = ColabProgressTracker(
@@ -494,18 +762,37 @@ class ColabCliStageRunner:
             gpu=",".join(gpu_candidates),
             progress_path=self._progress_path,
         )
-        try:
-            summary.selected_gpu = self._provision_gpu(
-                colab_exe,
-                gpu_candidates,
+        now_ts = time.time()
+        with self._lifecycle_lock:
+            self._active_session = session_name
+            self._active_colab_exe = colab_exe
+            self._last_lease_touch = time.monotonic()
+        write_session_lease(
+            self._lease_path,
+            ColabSessionLease(
                 session_name=session_name,
-                retries=cfg.provision_retries,
-                retry_wait_sec=cfg.provision_retry_wait_sec,
-                heartbeat_interval_sec=cfg.heartbeat_interval_sec,
-            )
-            self._tracker.set_gpu(summary.selected_gpu, status="Installing packages")
-
+                owner_pid=os.getpid(),
+                started_at=now_ts,
+                last_activity_at=now_ts,
+                max_runtime_sec=cfg.max_session_runtime_sec,
+            ),
+        )
+        try:
             try:
+                summary.selected_gpu = self._provision_gpu(
+                    colab_exe,
+                    gpu_candidates,
+                    session_name=session_name,
+                    retries=cfg.provision_retries,
+                    retry_wait_sec=cfg.provision_retry_wait_sec,
+                    heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                    cmd_timeout_sec=cfg.cmd_timeout_sec,
+                    stop_timeout_sec=cfg.stop_timeout_sec,
+                    stop_retries=cfg.stop_retries,
+                )
+                self._touch_active_lease(force=True)
+                self._tracker.set_gpu(summary.selected_gpu, status="Installing packages")
+
                 if cfg.install_packages:
                     self._emit(f"[colab] Installing runtime packages: {', '.join(cfg.install_packages)}")
                     self._run_checked(
@@ -513,15 +800,19 @@ class ColabCliStageRunner:
                         label="install packages",
                         stream=True,
                         heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                        timeout_sec=cfg.cmd_timeout_sec,
                     )
+                self._touch_active_lease(force=True)
                 self._tracker.set_run_status("Uploading worker")
                 self._run_checked(
                     [colab_exe, "upload", "-s", session_name, str(cfg.pipeline_script), "/content/daily_merged_pipeline.py"],
                     label="upload worker script",
                     stream=True,
                     heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                    timeout_sec=cfg.cmd_timeout_sec,
                 )
                 for batch in batches:
+                    self._touch_active_lease(force=True)
                     self._tracker.start_batch(batch.index)
                     try:
                         written_cnt, cleaned_cnt = self._execute_batch(
@@ -535,6 +826,8 @@ class ColabCliStageRunner:
                             upload_retries=cfg.upload_retries,
                             upload_retry_wait_sec=cfg.upload_retry_wait_sec,
                             heartbeat_interval_sec=cfg.heartbeat_interval_sec,
+                            exec_silence_timeout_sec=cfg.exec_silence_timeout_sec,
+                            cmd_timeout_sec=cfg.cmd_timeout_sec,
                         )
                     except Exception:
                         self._tracker.finish_batch(batch.index, failed=True)
@@ -547,9 +840,18 @@ class ColabCliStageRunner:
                 self._tracker.set_run_status("Completed")
             finally:
                 try:
-                    self._invoke_cmd([colab_exe, "stop", "-s", session_name])
-                except Exception as exc:  # pragma: no cover - defensive cleanup
-                    _LOG.warning("Failed to stop Colab session %s: %s", session_name, exc)
+                    self._stop_session(
+                        colab_exe,
+                        session_name,
+                        retries=cfg.stop_retries,
+                        timeout_sec=cfg.stop_timeout_sec,
+                        reason="run finished",
+                    )
+                finally:
+                    with self._lifecycle_lock:
+                        if self._active_session == session_name:
+                            self._active_session = None
+                        self._active_colab_exe = None
         except Exception:
             self._tracker.set_run_status("Failed")
             raise

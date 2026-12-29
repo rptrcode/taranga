@@ -55,10 +55,14 @@ kn:
   system: ಸಿಸ್ಟಮ್
   theme_style: ಥೀಮ್ ಶೈಲಿ
   text_size: ಪಠ್ಯದ ಗಾತ್ರ
+  listener: ಕೇಳುಗ
   listener_shortcuts: ಕೇಳುಗ ಮತ್ತು ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
   set_listener_name: ಕೇಳುಗನ ಹೆಸರನ್ನು ನಮೂದಿಸಿ
   shortcuts: ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು
   listening: ಕೇಳುತ್ತಿದ್ದಾರೆ
+  streams_capturing: ನಿಲ್ದಾಣಗಳು ರೆಕಾರ್ಡ್ ಆಗುತ್ತಿವೆ
+  capture_offline: ರೆಕಾರ್ಡಿಂಗ್ ಆಫ್‌ಲೈನ್
+  oci_capture_title: OCI ಲೈವ್ ರೆಕಾರ್ಡಿಂಗ್ (ಶ್ರವಣ)
   admin_tools: ನಿರ್ವಾಹಕ ಸಾಧನಗಳು
   sign_out: ನಿರ್ಗಮಿಸಿ
   sync_jobs: ಸಿಂಕ್ ಕಾರ್ಯಗಳು
@@ -200,10 +204,14 @@ en:
   system: System
   theme_style: Theme Style
   text_size: Text Size
+  listener: Listener
   listener_shortcuts: Listener & Shortcuts
   set_listener_name: Set Listener Name
   shortcuts: Shortcuts
   listening: listening
+  streams_capturing: streams capturing
+  capture_offline: Capture offline
+  oci_capture_title: Live OCI Capture (Shravana)
   admin_tools: Admin Tools
   sign_out: Sign Out
   sync_jobs: Sync Jobs

@@ -684,3 +684,130 @@ def test_colab_progress_tracker_writes_live_station_stage_table(tmp_path: Path) 
     final_text = progress_file.read_text(encoding="utf-8")
     assert "ASR 48s · EN 4m43s · CLN 10m57s" in final_text
     assert "Batches: 1/2" in final_text
+
+
+def test_invoke_cmd_kills_hung_subprocess_on_silence_timeout(tmp_path: Path) -> None:
+    import sys
+    import time
+
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text("colab:\n  default_gpu: T4\n", encoding="utf-8")
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=tmp_path / "stations.yaml",
+        program_headings_path=tmp_path / "headings.yaml",
+        lease_path=tmp_path / "colab_lease.json",
+    )
+    t0 = time.monotonic()
+    proc = runner._invoke_cmd(
+        [sys.executable, "-c", "import time; print('started', flush=True); time.sleep(30)"],
+        label="exec batch 2",
+        stream=True,
+        heartbeat_interval_sec=0.0,
+        silence_timeout_sec=0.25,
+    )
+    elapsed = time.monotonic() - t0
+    assert proc.returncode == 124
+    assert elapsed < 5.0
+    assert "killing hung colab process" in proc.stdout
+
+
+def test_cleanup_idle_sessions_reaps_only_unprotected_taranga_idle_or_expired(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from app.modules.pipeline.colab.lease import ColabSessionLease, write_session_lease
+
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text(
+        "colab:\n  session_prefix: taranga\n  idle_reaper_grace_sec: 300\n  max_session_runtime_sec: 7200\n",
+        encoding="utf-8",
+    )
+    lease_path = tmp_path / "colab_lease.json"
+    now_ts = time.time()
+    write_session_lease(
+        lease_path,
+        ColabSessionLease(
+            session_name="taranga-20991229-120000",
+            owner_pid=os.getpid(),
+            started_at=now_ts - 60,
+            last_activity_at=now_ts - 5,
+            max_runtime_sec=7200,
+        ),
+    )
+    status_out = (
+        "[taranga-20261229-124635] gpu-t4-1 | Hardware: T4 | Status: IDLE\n"
+        "  Last Execution: stdin at 2026-12-29 18:17:52\n"
+        "[taranga-20991229-120000] gpu-t4-2 | Hardware: T4 | Status: IDLE\n"
+        "[taranga-20991229-120500] gpu-t4-3 | Hardware: T4 | Status: BUSY\n"
+        "[taranga-20200101-000000] gpu-t4-4 | Hardware: T4 | Status: BUSY\n"
+        "[personal-notebook] gpu-t4-5 | Hardware: T4 | Status: IDLE\n"
+    )
+    stopped_cmds: list[list[str]] = []
+
+    def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        if cmd[1] == "status":
+            return subprocess.CompletedProcess(cmd, 0, status_out, "")
+        if cmd[1] == "stop":
+            stopped_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "Session terminated.", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=tmp_path / "stations.yaml",
+        program_headings_path=tmp_path / "headings.yaml",
+        cmd_runner=fake_cmd,
+        sleep_fn=lambda _s: None,
+        lease_path=lease_path,
+    )
+    with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+        reaped = runner.cleanup_idle_sessions(force_all_idle=False)
+
+    assert reaped == ["taranga-20261229-124635", "taranga-20200101-000000"]
+    assert len(stopped_cmds) == 2
+
+
+def test_provision_failure_still_stops_session_and_clears_lease(tmp_path: Path) -> None:
+    pending = tmp_path / "pending_wavs" / "AIR_Mysuru"
+    pending.mkdir(parents=True)
+    (pending / "291226_1800_16k.wav").write_bytes(b"RIFF")
+    worker = tmp_path / "worker.py"
+    worker.write_text("print('ok')\n", encoding="utf-8")
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text(
+        f"colab:\n  default_gpu: T4\n  provision_retries: 0\n  provision_retry_wait_sec: 0\n"
+        f"  pipeline_script: {worker}\n",
+        encoding="utf-8",
+    )
+    lease_path = tmp_path / "colab_lease.json"
+    commands: list[list[str]] = []
+
+    def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        commands.append(cmd)
+        if cmd[1] == "new":
+            return subprocess.CompletedProcess(cmd, 124, "", "provision T4 timed out")
+        if cmd[1] == "stop":
+            return subprocess.CompletedProcess(cmd, 0, "Session terminated.", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=tmp_path / "stations.yaml",
+        program_headings_path=tmp_path / "headings.yaml",
+        cmd_runner=fake_cmd,
+        sleep_fn=lambda _s: None,
+        lease_path=lease_path,
+    )
+    with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+        try:
+            runner.run_colab(
+                pending_wavs_dir=tmp_path / "pending_wavs",
+                transcripts_dir=tmp_path / "transcripts",
+                gpu="T4",
+                apply=True,
+            )
+        except Exception:
+            pass
+    assert any(c[1] == "stop" for c in commands), "colab stop must run even when provision fails"
+    assert not lease_path.exists(), "lease file must be cleared after stop"

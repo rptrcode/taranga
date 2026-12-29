@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { buildDeepLinkUrl, shareOrCopyDeepLink } from "../../core/deepLinks";
-import { formatClockSeconds, formatShortDate, getCurrentIstHHMM, getTodayIstIso } from "../../core/dateFormat";
+import { formatShortDate, getCurrentIstHHMM, getTodayIstIso } from "../../core/dateFormat";
 import { BellIcon, ChevronDownIcon, ShareIcon, StarIcon, TagIcon } from "../../core/Icons";
 import { filterStrictTagDescriptors } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
@@ -9,7 +9,7 @@ import { useAuthStore } from "../auth/authStore";
 import { useFavoritesStore } from "../favorites/favoritesStore";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
-import { computeProgramStartSeekSeconds, usePlayerStore } from "../player/playerStore";
+import { computeProgramStartSeekSeconds, formatBroadcastClockTime, usePlayerStore } from "../player/playerStore";
 import { useRemindersStore } from "../reminders/remindersStore";
 import { useSettingsStore } from "../settings/settingsStore";
 import {
@@ -245,7 +245,14 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                       }
                     />
                     {hasResume && histEntry && (
-                      <span className="card-resume-badge">↺ {formatClockSeconds(histEntry.currentTime)}</span>
+                      <span className="card-resume-badge">
+                        ↺{" "}
+                        {formatBroadcastClockTime(
+                          timeStr,
+                          histEntry.recordings?.[histEntry.currentIndex] || recordings[0],
+                          histEntry.currentTime,
+                        )}
+                      </span>
                     )}
                     {!hasRecording && <span className="no-audio-badge">No audio</span>}
 

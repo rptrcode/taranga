@@ -572,6 +572,40 @@ class PipelineServiceTests(unittest.TestCase):
                     apply=True,
                 )
 
+    def test_discover_local_bulletin_files_honors_merged_60m_and_45m_durations(self) -> None:
+        day_60m = self.archive_dir / "Week52" / "261226_Saturday" / "AIR_Hospet"
+        day_60m.mkdir(parents=True, exist_ok=True)
+        (day_60m / "0600_261226_60m.m4a").write_bytes(b"audio60")
+        (day_60m / "0700_261226_60m.m4a").write_bytes(b"audio70")
+
+        day_45m = self.archive_dir / "Week52" / "211226_Monday" / "AIR_Hospet"
+        day_45m.mkdir(parents=True, exist_ok=True)
+        (day_45m / "0613_211226.m4a").write_bytes(b"audio13")
+        (day_45m / "0615_211226_45m.m4a").write_bytes(b"audio45")
+        (day_45m / "0700_211226_60m.m4a").write_bytes(b"audio70")
+
+        svc, _transcoder, _colab = self._make_service(
+            _FakeTransfer(remote_today=date(2026, 12, 29), remote_dirs=[], files_by_day={})
+        )
+        cfg = PipelineConfig(
+            chunk_duration_min=15,
+            pending_wavs_dir=self.root / "pending_wavs",
+            bulletin_windows={
+                "AIR_Hospet": (BulletinWindow(start_min=6 * 60 + 45, end_min=6 * 60 + 50, includes_next_day=False),),
+            },
+        )
+        discovered = svc._discover_local_bulletin_files(
+            cfg,
+            stations=["AIR_Hospet"],
+            date_mode="all",
+            dates=[],
+            last_days=2,
+            local_today=date(2026, 12, 29),
+            force=True,
+        )
+        names = [item.local_path.name for item in discovered]
+        self.assertEqual(names, ["0615_211226_45m.m4a", "0600_261226_60m.m4a"])
+
 
 if __name__ == "__main__":
     unittest.main()

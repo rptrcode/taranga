@@ -4,6 +4,7 @@ import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { usePlayerStore } from "../player/playerStore";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
+import { useSyncJobsStore } from "../sync_jobs/syncJobsStore";
 import { useOnNowStore } from "./onNowStore";
 
 export const OnNowPanel: React.FC = () => {
@@ -12,6 +13,8 @@ export const OnNowPanel: React.FC = () => {
   const loading = useOnNowStore((s) => s.loading);
   const error = useOnNowStore((s) => s.error);
   const refresh = useOnNowStore((s) => s.refresh);
+  const publicCapture = useSyncJobsStore((s) => s.publicCapture);
+  const fetchPublicCaptureStatus = useSyncJobsStore((s) => s.fetchPublicCaptureStatus);
 
   const uiStrings = useSchedulesStore((s) => s.uiStrings);
   const carouselTopics = useSchedulesStore((s) => s.carouselTopics);
@@ -26,9 +29,13 @@ export const OnNowPanel: React.FC = () => {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(() => void refresh(), 60_000);
+    void fetchPublicCaptureStatus();
+    const id = setInterval(() => {
+      void refresh();
+      void fetchPublicCaptureStatus();
+    }, 60_000);
     return () => clearInterval(id);
-  }, [refresh]);
+  }, [refresh, fetchPublicCaptureStatus]);
 
   return (
     <section id="on-now-panel" className="canvas-panel">
@@ -36,6 +43,17 @@ export const OnNowPanel: React.FC = () => {
         <div className="on-now-title-row">
           <h2>{translateUi(uiStrings, "on_now_title", lang, "What's On Now Across Stations")}</h2>
           {istClock && <span className="on-now-clock">🕒 {istClock} IST</span>}
+          {publicCapture?.available && (
+            <span
+              className={`capture-status-pill${publicCapture.shravana_active && publicCapture.capturing_count > 0 ? " is-live" : " is-down"}`}
+              aria-label="Live OCI capture status"
+            >
+              <span className="capture-pulse-dot" aria-hidden="true" />
+              {publicCapture.shravana_active && publicCapture.capturing_count > 0
+                ? `${publicCapture.capturing_count}${publicCapture.total_stations > 0 ? ` / ${publicCapture.total_stations}` : ""} ${translateUi(uiStrings, "streams_capturing", lang, "streams capturing")}`
+                : translateUi(uiStrings, "capture_offline", lang, "Capture offline")}
+            </span>
+          )}
         </div>
         <div className="dialog-actions">
           <button type="button" className="btn btn-sm" onClick={() => void refresh()} disabled={loading}>

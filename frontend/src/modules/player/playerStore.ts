@@ -1,5 +1,6 @@
 import Hls from "hls.js";
 import { create } from "zustand";
+import { formatClockSeconds } from "../../core/dateFormat";
 import type { HistoryItem, SettingsMap, StationMeta } from "../../core/types";
 import { playStationSwitchTone } from "./playerTone";
 
@@ -79,28 +80,61 @@ function saveHistory(items: HistoryItem[]): void {
   }
 }
 
+function parseSlotTimeMinutes(slotTime: string | undefined): number | null {
+  const timeMatch = String(slotTime || "")
+    .trim()
+    .match(/^(\d{1,2}):?(\d{2})$/);
+  if (!timeMatch) return null;
+  const h = Number(timeMatch[1]);
+  const m = Number(timeMatch[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function parseRecordingStartMinutes(recordingPath: string | undefined): number | null {
+  if (!recordingPath) return null;
+  const baseName = String(recordingPath).split("/").pop() || "";
+  const recMatch = baseName.match(/^(\d{2})(\d{2})_/);
+  if (!recMatch) return null;
+  const h = Number(recMatch[1]);
+  const m = Number(recMatch[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
 export function computeProgramStartSeekSeconds(
   slotTime: string | undefined,
   recordingPath: string | undefined,
 ): number {
-  const timeMatch = String(slotTime || "")
-    .trim()
-    .match(/^(\d{1,2}):?(\d{2})$/);
-  if (!timeMatch || !recordingPath) return 0;
-  const slotH = Number(timeMatch[1]);
-  const slotM = Number(timeMatch[2]);
-  if (slotH < 0 || slotH > 23 || slotM < 0 || slotM > 59) return 0;
+  const slotMin = parseSlotTimeMinutes(slotTime);
+  const recMin = parseRecordingStartMinutes(recordingPath);
+  if (slotMin === null || recMin === null) return 0;
 
-  const baseName = String(recordingPath).split("/").pop() || "";
-  const recMatch = baseName.match(/^(\d{2})(\d{2})_/);
-  if (!recMatch) return 0;
-  const recH = Number(recMatch[1]);
-  const recM = Number(recMatch[2]);
-  if (recH < 0 || recH > 23 || recM < 0 || recM > 59) return 0;
-
-  const diffMin = slotH * 60 + slotM - (recH * 60 + recM);
+  const diffMin = slotMin - recMin;
   if (diffMin <= 0 || diffMin >= 180) return 0;
   return diffMin * 60;
+}
+
+/**
+ * Format the current playback position as a 24-hour broadcast wall-clock time (`HH:MM:SS`).
+ * Prefers the active recording chunk's `HHMM_` start timestamp + `currentTimeSeconds`,
+ * falling back to `slotTime + currentTimeSeconds` or raw elapsed `formatClockSeconds`.
+ */
+export function formatBroadcastClockTime(
+  slotTime: string | undefined,
+  recordingPath: string | undefined,
+  currentTimeSeconds: number,
+): string {
+  const safeOffset = Number.isFinite(currentTimeSeconds) && currentTimeSeconds > 0 ? Math.floor(currentTimeSeconds) : 0;
+  const baseMin = parseRecordingStartMinutes(recordingPath) ?? parseSlotTimeMinutes(slotTime);
+  if (baseMin === null) {
+    return formatClockSeconds(safeOffset);
+  }
+  const totalSeconds = (((baseMin * 60 + safeOffset) % 86400) + 86400) % 86400;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 // Singleton HTMLAudioElements + HLS instance live outside React lifecycles so view switches never interrupt audio.

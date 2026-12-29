@@ -1,8 +1,8 @@
 import React from "react";
-import { formatClockSeconds, formatShortDate } from "../../core/dateFormat";
+import { formatShortDate } from "../../core/dateFormat";
 import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
-import { usePlayerStore } from "../player/playerStore";
+import { formatBroadcastClockTime, usePlayerStore } from "../player/playerStore";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
 
@@ -95,7 +95,14 @@ export const HistoryPanel: React.FC = () => {
                   </span>
                   <span className="clips-badge">{item.stationLabel}</span>
                   {!isCurrent && item.currentTime > 5 && (
-                    <span className="card-resume-badge">↺ {formatClockSeconds(item.currentTime)}</span>
+                    <span className="card-resume-badge">
+                      ↺{" "}
+                      {formatBroadcastClockTime(
+                        item.time,
+                        item.recordings?.[item.currentIndex] || item.recordings?.[0],
+                        item.currentTime,
+                      )}
+                    </span>
                   )}
                 </div>
               </div>

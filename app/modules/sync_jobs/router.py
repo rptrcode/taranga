@@ -17,6 +17,13 @@ from .models import ACTIVE_JOB_STATUSES
 from .schemas import CreateScheduleRequest, StartSyncJobRequest, UpdateScheduleRequest
 
 router = APIRouter(dependencies=[Depends(require_admin)])
+public_router = APIRouter()
+
+
+@public_router.get("/api/capture/status", tags=["sync"])
+def get_public_capture_status(service: SyncJobsServiceDep) -> dict[str, Any]:
+    """Return safe public live-capture summary counts for listener views (60s TTL cached)."""
+    return service.get_public_capture_summary()
 
 
 @router.get("/api/system/status", tags=["sync"])
@@ -206,6 +213,11 @@ async def stream_job_logs(
                     current["status"],
                     current["current_stage"],
                     tuple(current["completed_stages"]),
+                    tuple(current.get("skipped_stages") or ()),
+                    current.get("current_substage"),
+                    tuple(current.get("completed_substages") or ()),
+                    current.get("substage_detail"),
+                    json.dumps(current.get("stage_metrics") or {}, sort_keys=True),
                     current["exit_code"],
                 )
                 if state_key != last_state_key:

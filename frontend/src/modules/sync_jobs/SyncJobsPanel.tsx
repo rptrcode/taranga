@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon } from "../../core/Icons";
 import { useToastStore } from "../../core/toastStore";
 import type { SyncJob, SyncSchedule } from "../../core/types";
+import { useSchedulesStore } from "../schedules/schedulesStore";
+import { useSettingsStore } from "../settings/settingsStore";
 import { SyncPipelineDiagram } from "./SyncPipelineDiagram";
 import { useSyncJobsStore } from "./syncJobsStore";
 
@@ -123,6 +125,23 @@ function formatTimestamp(iso?: string | null): string {
   });
 }
 
+function formatDurationShort(seconds?: number | null): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return "—";
+  const total = Math.floor(seconds);
+  if (total < 60) return `${total}s`;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${s}s`;
+}
+
+function formatBytesMb(bytes?: number | null): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function formatDuration(startIso?: string | null, endIso?: string | null): string {
   if (!startIso) return "";
   const start = new Date(startIso).getTime();
@@ -235,6 +254,7 @@ export const SyncJobsPanel: React.FC = () => {
 
   // Sync launcher form state
   const [selectedStages, setSelectedStages] = useState<string[]>([...DEFAULT_LOCAL_STAGES]);
+  const [selectedStation, setSelectedStation] = useState("");
   const [dateMode, setDateMode] = useState<"last_days" | "today" | "all" | "custom">("last_days");
   const [lastDays, setLastDays] = useState(2);
   const [customDates, setCustomDates] = useState("");
@@ -280,6 +300,24 @@ export const SyncJobsPanel: React.FC = () => {
     }
   }, [displayedLogText, streaming]);
 
+  const catalogStations = useSchedulesStore((s) => s.stations);
+  const lang = useSettingsStore((s) => s.lang);
+  const stationOptions = useMemo((): Array<{ id: string; label: string }> => {
+    if (catalogStations.length > 0) {
+      return catalogStations.map((st) => {
+        const display = useSchedulesStore.getState().getStationLabel(st.id, lang);
+        return {
+          id: st.id,
+          label: display && display !== st.id ? `${display} (${st.id})` : st.id,
+        };
+      });
+    }
+    const schedIds = systemStatus?.scheduled_stations || [];
+    const cacheIds = (systemStatus?.extract_cache?.stations || []).map((item) => item.id);
+    const fallbackIds = schedIds.length > 0 ? schedIds : cacheIds;
+    return fallbackIds.map((id) => ({ id, label: id }));
+  }, [catalogStations, lang, systemStatus?.scheduled_stations, systemStatus?.extract_cache?.stations]);
+
   const totalStations = systemStatus?.scheduled_stations?.length || systemStatus?.extract_cache?.stations?.length || 11;
 
   const colabManualJobs = useMemo(
@@ -307,6 +345,13 @@ export const SyncJobsPanel: React.FC = () => {
   }, [jobs]);
 
   const activeJob = jobs.find((j) => j.status === "running" || j.status === "queued") || systemStatus?.active_job || null;
+
+  // Automatically attach live SSE stream when an active job is running so Pipeline State updates live.
+  useEffect(() => {
+    if (activeJob && selectedJobId === null && !streaming) {
+      void selectJobAndStream(activeJob.id);
+    }
+  }, [activeJob, selectedJobId, streaming, selectJobAndStream]);
   const supportedGpus = systemStatus?.colab?.supported_gpus || ["T4", "L4", "A100"];
   const defaultGpu = systemStatus?.colab?.default_gpu || "T4";
 
@@ -566,6 +611,112 @@ export const SyncJobsPanel: React.FC = () => {
               </article>
             </div>
 
+            {/* 1.5 Live OCI Capture (Shravana) — Detailed Admin View */}
+            <div className="admin-settings-section oci-capture-section">
+              <div className="sync-section-head">
+                <div>
+                  <h3>
+                    Live OCI Capture (Shravana)
+                    {ociStatus?.capture && (
+                      <span className="oci-capture-count-inline">
+                        {" "}
+                        · {ociStatus.capture.capturing_count}/{ociStatus.capture.total_stations} capturing
+                      </span>
+                    )}
+                  </h3>
+                  <p className="sync-section-sub">
+                    Live ffmpeg station recorders and active segment writes on {ociStatus?.ssh_host || "colorcode-vm"}.
+                  </p>
+                </div>
+                <div className="oci-capture-badges">
+                  {ociStatus?.capture && (
+                    <>
+                      <span
+                        className={`sync-badge ${ociStatus.capture.shravana_active ? "is-success" : "is-danger"}`}
+                      >
+                        Shravana: {ociStatus.capture.shravana_active ? "Active" : ociStatus.capture.shravana_status || "Down"}
+                      </span>
+                      <span
+                        className={`sync-badge ${ociStatus.capture.chromium_active ? "is-success" : "is-warn"}`}
+                      >
+                        Chromium: {ociStatus.capture.chromium_active ? "Active" : ociStatus.capture.chromium_status || "Down"}
+                      </span>
+                      {(ociStatus.capture.stalled_count ?? 0) > 0 && (
+                        <span className="sync-badge is-warn">{ociStatus.capture.stalled_count} stalled</span>
+                      )}
+                      {(ociStatus.capture.offline_count ?? 0) > 0 && (
+                        <span className="sync-badge is-danger">{ociStatus.capture.offline_count} offline</span>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void refreshOciStatus(true)}
+                    disabled={refreshingOci}
+                  >
+                    {refreshingOci ? "Probing…" : "↻ Refresh"}
+                  </button>
+                </div>
+              </div>
+
+              {!ociStatus?.available ? (
+                <p className="sync-empty-state">
+                  {ociStatus?.error || "Click Refresh to probe live Shravana capture status on OCI."}
+                </p>
+              ) : !(ociStatus.capture?.stations?.length) ? (
+                <p className="sync-empty-state">No active Shravana station captures detected on OCI.</p>
+              ) : (
+                <div className="oci-capture-grid" role="list" aria-label="Live OCI station captures">
+                  {ociStatus.capture.stations.map((st) => {
+                    const stLabel = useSchedulesStore.getState().getStationLabel(
+                      st.station_id,
+                      useSettingsStore.getState().lang,
+                    );
+                    const stateClass =
+                      st.status === "capturing"
+                        ? "is-capturing"
+                        : st.status === "stalled"
+                          ? "is-stalled"
+                          : "is-offline";
+                    return (
+                      <article key={st.station_id} className={`oci-capture-station ${stateClass}`} role="listitem">
+                        <div className="oci-capture-station-head">
+                          <span className="oci-capture-station-name">
+                            <span className="capture-pulse-dot" aria-hidden="true" />
+                            <strong>{stLabel}</strong>
+                          </span>
+                          <span
+                            className={`sync-badge ${
+                              st.status === "capturing"
+                                ? "is-success"
+                                : st.status === "stalled"
+                                  ? "is-warn"
+                                  : "is-danger"
+                            }`}
+                          >
+                            {st.status}
+                          </span>
+                        </div>
+                        <div className="oci-capture-station-meta">
+                          <span>{st.latest_file || "No segment yet"}</span>
+                          <span>{formatBytesMb(st.latest_size_bytes)}</span>
+                        </div>
+                        <div className="oci-capture-station-foot">
+                          <span>
+                            {typeof st.age_seconds === "number" ? `Updated ${formatDurationShort(st.age_seconds)} ago` : "—"}
+                          </span>
+                          <span>
+                            {st.pid ? `PID ${st.pid} · up ${formatDurationShort(st.uptime_seconds)}` : "No ffmpeg"}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* 2. Per-Station Health Matrix */}
             <div className="admin-settings-section">
               <div className="sync-section-head">
@@ -739,6 +890,9 @@ export const SyncJobsPanel: React.FC = () => {
                   .map((d) => d.trim())
                   .filter(Boolean);
               }
+              if (selectedStation) {
+                payload.stations = [selectedStation];
+              }
               if (gpu) {
                 payload.gpu = gpu;
               }
@@ -766,6 +920,22 @@ export const SyncJobsPanel: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              <label className="admin-setting-field">
+                <span>Station</span>
+                <select
+                  className="control"
+                  value={selectedStation}
+                  onChange={(e) => setSelectedStation(e.target.value)}
+                >
+                  <option value="">All stations</option>
+                  {stationOptions.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <label className="admin-setting-field">
                 <span>Date Scope</span>

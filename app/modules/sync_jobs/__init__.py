@@ -12,7 +12,7 @@ from .providers import (
     build_sync_cli_command,
 )
 from .repository import SyncJobsRepository, YamlSyncConfigProvider
-from .router import router
+from .router import public_router, router
 from .service import SyncJobsService, compute_next_run_at
 
 __all__ = [
@@ -27,5 +27,6 @@ __all__ = [
     "YamlSyncConfigProvider",
     "build_sync_cli_command",
     "compute_next_run_at",
+    "public_router",
     "router",
 ]

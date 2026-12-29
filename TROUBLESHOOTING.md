@@ -2,6 +2,55 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Pipeline State Diagram Shows Empty Substage Circles and No Live Upload/Station Details
+
+- **Symptoms:** In **Sync & Health → Pipeline State**, active jobs show empty `○` substage nodes (e.g., `Provision & Upload`) with only static description text instead of live file upload counts, stations being processed, or per-stage log metrics, and `Extract & Maintain` can appear before `Prep WAVs` / `Colab GPU`.
+- **Root Cause:**
+  1. `SyncJobRecord` (`app/modules/sync_jobs/models.py`) and `SyncJobsRepository._ALLOWED_JOB_UPDATE_FIELDS` (`app/modules/sync_jobs/repository.py`) omitted `skipped_stages`, `current_substage`, `completed_substages`, and `substage_detail`, silently dropping all substage updates emitted by `SubprocessSyncCommandRunner`, and `stream_job_logs()` (`router.py`) excluded substage/metrics fields from SSE `state_key`.
+  2. Stages were stored and rendered in arbitrary click order rather than canonical execution order (`pull → pull_transcripts → prep → colab → extract`), and `SyncJobsPanel.tsx` did not auto-attach SSE to an already-running job.
+- **Fix ([`app/modules/sync_jobs/progress_parser.py`](app/modules/sync_jobs/progress_parser.py), [`app/modules/sync_jobs/models.py`](app/modules/sync_jobs/models.py), [`app/modules/sync_jobs/repository.py`](app/modules/sync_jobs/repository.py), [`app/modules/sync_jobs/providers.py`](app/modules/sync_jobs/providers.py), [`app/modules/sync_jobs/service.py`](app/modules/sync_jobs/service.py), [`app/modules/sync_jobs/router.py`](app/modules/sync_jobs/router.py), [`frontend/src/modules/sync_jobs/SyncPipelineDiagram.tsx`](frontend/src/modules/sync_jobs/SyncPipelineDiagram.tsx), [`frontend/src/modules/sync_jobs/SyncJobsPanel.tsx`](frontend/src/modules/sync_jobs/SyncJobsPanel.tsx), [`app/cli/modules/sync_jobs/view.py`](app/cli/modules/sync_jobs/view.py)):**
+  - Added pure incremental log parser `progress_parser.py` extracting structured per-stage/substage `stage_metrics` (upload counts, stations, dates, batches, GPU, ASR/LLM progress, extract stats) with multi-batch Colab substage resets.
+  - Persisted substage fields and `stage_metrics` in `SyncJobRecord` / `SyncJobsRepository`, hydrated legacy/running job logs on read, included them in SSE `state_key`, enforced canonical stage order, rendered dynamic telemetry in Web UI and CLI, and auto-attached SSE for active jobs.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/sync_jobs/ tests/cli/test_cli.py tests/test_documentation.py`, `npm --prefix frontend test -- --run`, and `npm --prefix frontend run build`.
+
+## `prep` Misses Mid-Hour Bulletins (e.g., `06:45-06:50`) on Older Merged `_60m` / `_45m` Archive Files
+
+- **Symptoms:** Running `app.pipeline sync --stages prep,colab,extract --station AIR_Hospet --date-mode all` only prepares `06:45` WAVs for today's unmerged 15-minute chunks and skips `0600_DDMMYY_60m.m4a` / `0615_DDMMYY_45m.m4a` on older archived days.
+- **Root Cause:** `_discover_local_bulletin_files()` and `run_pull()` in [`app/modules/pipeline/service.py`](app/modules/pipeline/service.py) passed `cfg.chunk_duration_min` (`15m`) to `overlaps_bulletin_windows()` instead of parsing the actual duration suffix via `parse_chunk_duration_minutes(path.name, default_min=cfg.chunk_duration_min)`. As a result, `0600_*_60m.m4a` was treated as `06:00–06:15` instead of `06:00–07:00`.
+- **Fix ([`app/modules/pipeline/service.py`](app/modules/pipeline/service.py), [`tests/modules/pipeline/test_pipeline.py`](tests/modules/pipeline/test_pipeline.py)):** Updated both `_discover_local_bulletin_files()` and `run_pull()` to resolve chunk duration with `parse_chunk_duration_minutes(path.name, default_min=cfg.chunk_duration_min)` (still capped by the next chunk's start time when present).
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_pipeline.py` and verify `.venv/bin/python -m app.pipeline sync --stages prep --station AIR_Hospet --date-mode all --force` (dry-run) discovers `0600_*_60m.m4a` and `0615_*_45m.m4a` files for `06:45-06:50`.
+
+## Colab GPU Runtime Left `IDLE` for Hours After `RuntimeError: Connection was lost.`
+
+- **Symptoms:** `colab status` on OCI shows a `taranga-*` T4/L4 runtime sitting `Status: IDLE` for hours burning compute units while `taranga-oci-watcher.service` logs `[colab hb] exec batch N | step=2h32m | silent=2h32m` after an earlier `RuntimeError: Connection was lost.` traceback.
+- **Root Cause:**
+  1. When `google-colab-cli`'s websocket drops (`RuntimeError: Connection was lost.`), a non-daemon background thread inside `colab exec` can keep the subprocess alive and stdout open indefinitely. `ColabCliStageRunner._invoke_cmd()` had no silence or wall-clock timeout, so it blocked forever without reaching `finally: colab stop`.
+  2. `finally: colab stop` previously sat inside `try:` *after* `_provision_gpu()`, did not retry or verify exit codes, did not run on `SIGTERM` (e.g., `systemctl restart`, `deploy_oci.sh`, Web UI Cancel Job), and had no durable lease or out-of-band reaper for orphaned `IDLE` `taranga-*` sessions.
+- **Fix ([`config/oci.yaml`](config/oci.yaml), [`app/modules/pipeline/colab/models.py`](app/modules/pipeline/colab/models.py), [`app/modules/pipeline/colab/lease.py`](app/modules/pipeline/colab/lease.py), [`app/modules/pipeline/colab/runner.py`](app/modules/pipeline/colab/runner.py), [`app/modules/pipeline/watcher.py`](app/modules/pipeline/watcher.py), [`app/modules/pipeline/service.py`](app/modules/pipeline/service.py), [`app/pipeline/cli.py`](app/pipeline/cli.py)):**
+  - Added durable session lease (`logs/colab_lease.json`), process-group isolation (`start_new_session=True`), and YAML-configurable `exec_silence_timeout_sec` (`900s`), `cmd_timeout_sec` (`600s`), `stop_timeout_sec` (`60s`), `stop_retries` (`3`), `idle_reaper_grace_sec` (`300s`), and `max_session_runtime_sec` (`10800s`).
+  - Wrapped `_provision_gpu()` inside `finally:` teardown with verified/retried `_stop_session()`, wired `SIGTERM` handlers in `watcher.py` and `app/pipeline/cli.py` to call `stop_active_colab_sessions()`, and added an independent `cleanup_idle_sessions()` reaper on watcher startup, every 5 minutes, and before provisioning.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_colab_runner.py`, deploy via `scripts/deploy_oci.sh`, and confirm `colab status` on OCI reports `No active sessions.` whenever no batch is running.
+
+## Live OCI Capture (Shravana) Shows Wrong Capturing/Stalled Count (e.g., `10/12 capturing`) When All Streams Are Active
+
+- **Symptoms:** In **Sync → Live OCI Capture (Shravana)** (and the public capture pill), healthy active streams show as `stalled` with yesterday's `.m4a` file (e.g., `10/12 capturing`, `2 stalled`) while `journalctl -u shravana@opc.service` shows all 12 `ffmpeg` workers `OK / ACTIVE`.
+- **Root Cause:** `SshOciStatusProvider.fetch_oci_status()` in [`app/modules/sync_jobs/health.py`](app/modules/sync_jobs/health.py) selected `latest_day` using `ls -1dt /data/hdd/code/scraper/fm_archive/[0-9][0-9][0-9][0-9][0-9][0-9] | head -n 1` (directory `mtime`). When an older day folder (e.g., `281226`) had subdirectories cleaned up, its directory `mtime` became newer than today's folder (`291226`, whose own `mtime` does not change when `ffmpeg` writes inside `291226/<station>/`), causing the probe to inspect yesterday's remaining `.m4a` files.
+- **Fix ([`app/modules/sync_jobs/health.py`](app/modules/sync_jobs/health.py), [`tests/modules/sync_jobs/test_service.py`](tests/modules/sync_jobs/test_service.py)):**
+  - Replaced `ls -1dt` with `ls -1d ... | awk -F/ '{b=$NF; printf "%s%s%s %s\n", substr(b,5,2), substr(b,3,2), substr(b,1,2), $0}' | sort -rn | head -n 1` so `latest_day` always selects the newest calendar `DDMMYY` directory.
+  - Updated `_parse_oci_probe_output()` to keep the freshest segment across duplicate/aliased station rows and mark a long-running worker (`uptime > 120s`) with no `.m4a` file as `stalled`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/sync_jobs/test_service.py`, restart `taranga.service`, and click **↻ Refresh** in **Sync → Live OCI Capture (Shravana)** to confirm `12/12 capturing` with today's `DDMMYY` segments.
+
+## Search View Spoken Transcript Cards Have Blank Date/Time, Duplicate Hits, and Highlight Every Card on the Same Station
+
+- **Symptoms:** In Search → Spoken Transcripts, every card's top-left date/time badge is blank, clicking one card highlights and opens `<InlineTilePlayer />` on every card for the same station simultaneously, playback starts at the top of the hour (`09:00:00`) instead of the program time (`09:05:00`), and the same broadcast appears twice (per-bulletin + combined file).
+- **Root Cause:**
+  1. `GET /api/schedules/transcript-search` returns `date`, `time`, `program_kn`, and `program_en`, whereas `SearchPanel.tsx` read `hit.schedule_date` and `hit.slot_time` (both `undefined`), leaving the badge blank, causing `isCurrent` (`playerDate === undefined && playerTime === ""`) to match every hit on that station, and skipping `computeProgramStartSeekSeconds()`.
+  2. `SchedulesService.search_transcripts()` returned both per-bulletin (`DDMMYY_HHMM_...`) and combined (`DDMMYY_combined_...`) transcript hits for the same `(station_id, date, time, lang)`.
+- **Fix ([`frontend/src/core/types.ts`](frontend/src/core/types.ts), [`frontend/src/modules/search/SearchPanel.tsx`](frontend/src/modules/search/SearchPanel.tsx), [`app/modules/schedules/service.py`](app/modules/schedules/service.py)):**
+  - Aligned `TranscriptSearchHit` and `SearchPanel.tsx` with `date`/`time`/`program_kn`/`program_en`, rendering the localized date/time pill, program heading, and open-in-schedule button while scoping `isCurrent` strictly to the clicked `(station_id, date, time)`.
+  - Deduplicated transcript hits by `(station_id, date, resolved_time, lang)` in `SchedulesService.search_transcripts()`, preferring `*_combined_*` files.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/schedules/test_service.py`, `npm --prefix frontend test -- --run`, and `npm --prefix frontend run build`, restart `taranga.service`, and search `"lung cancer"` in Search View to confirm unique cards with dates/times, single-card playback state, and `09:05:00` start seek.
+
 ## Schedule Card Heading Disagrees With Its Transcript Subheading (e.g., `Folk Songs` Over a Health Program)
 
 - **Symptoms:** On dates where a station aired a different show in a regular time slot (or where an older transcript shifted morning slots `+12h`), a card shows the YAML regular title as its heading (e.g., `ಜಾನಪದ ಸಂಗೀತ` / `Folk Songs` at `12:45`, `ಕನ್ನಡ ಚಿತ್ರಗೀತೆಗಳು` at `20:15`, `ಹಿಂದಿ ಚಿತ್ರಗೀತೆಗಳು` at `20:30`) while the subheading describes a completely different known program (`ನಮ್ಮ ಆರೋಗ್ಯ`, `ಯುವವಾಣಿ`, `ಆಯುಷ್ವಾಣಿ`).

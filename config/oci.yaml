@@ -15,6 +15,12 @@ colab:
   upload_retries: 3
   upload_retry_wait_sec: 10
   heartbeat_interval_sec: 60  # Local [colab hb] silence interval in seconds (0 disables)
+  exec_silence_timeout_sec: 900  # Kill hung `colab exec` after 15m of complete stdout silence (0 disables)
+  cmd_timeout_sec: 600  # Wall-clock cap for new/install/upload/download commands (0 disables)
+  stop_timeout_sec: 60  # Timeout per `colab stop` attempt
+  stop_retries: 3
+  idle_reaper_grace_sec: 300  # Reap IDLE `taranga-*` sessions with no live/recent lease
+  max_session_runtime_sec: 10800  # Hard 3h billing cap on any single `taranga-*` session
   keep_wav: false
   session_prefix: taranga
   pipeline_script: colab/daily_merged_pipeline.py
