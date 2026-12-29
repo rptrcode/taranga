@@ -46,6 +46,20 @@ export function extractArchiveFiles(slot: ScheduleSlot): string[] {
     .filter(Boolean);
 }
 
+export function filterScheduleSlotsForDisplay(
+  slots: ScheduleSlot[],
+  options: { isAdmin: boolean; date: string; today: string; now: string },
+): ScheduleSlot[] {
+  const { isAdmin, date, today, now } = options;
+  const currentTime = normalizeSlotTime(now);
+  return slots.filter((slot) => {
+    if (isAdmin || extractArchiveFiles(slot).length > 0 || date > today) return true;
+    if (date < today) return false;
+    const slotTime = normalizeSlotTime(slot.time);
+    return Boolean(slotTime && currentTime && slotTime > currentTime);
+  });
+}
+
 export function extractSlotsForDate(data: StationScheduleData | undefined, dateIso: string): ScheduleSlot[] {
   if (!data || !dateIso) return [];
   const rawDates = data.days || data.dates || data.schedules || {};

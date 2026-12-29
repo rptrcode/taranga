@@ -3,6 +3,7 @@ import { formatClockSeconds, formatShortDate, normalizeUiLang } from "../core/da
 import { buildDeepLinkUrl, parseDeepLinkParams } from "../core/deepLinks";
 import { filterStrictTagDescriptors, filterStrictText, pickStrictLocalizedText } from "../core/langFilter";
 import { resolveProgramCardTextParts, truncateText } from "../core/uiHelpers";
+import { filterScheduleSlotsForDisplay } from "../modules/schedules/schedulesStore";
 import {
   buildArchiveUrl,
   buildTaggedDownloadUrl,
@@ -60,6 +61,30 @@ describe("core utilities", () => {
     const res = truncateText("One two three four five six seven", 18);
     expect(res.truncated).toBe(true);
     expect(res.text.endsWith("…")).toBe(true);
+  });
+
+  it("shows unrecorded future schedule slots while keeping past guest slots hidden", () => {
+    const slots = [
+      { time: "08:00", program_en: "Recorded", archive_files: ["recorded.m4a"] },
+      { time: "09:00", program_en: "Past unrecorded", archive_files: [] },
+      { time: "11:00", program_en: "Upcoming unrecorded", archive_files: [] },
+    ];
+    expect(
+      filterScheduleSlotsForDisplay(slots, {
+        isAdmin: false,
+        date: "2026-12-29",
+        today: "2026-12-29",
+        now: "10:00",
+      }).map((slot) => slot.program_en),
+    ).toEqual(["Recorded", "Upcoming unrecorded"]);
+    expect(
+      filterScheduleSlotsForDisplay(slots, {
+        isAdmin: false,
+        date: "2026-12-30",
+        today: "2026-12-29",
+        now: "10:00",
+      }),
+    ).toHaveLength(3);
   });
 
   it("builds archive stream and tagged download URLs and manages playback rate", () => {

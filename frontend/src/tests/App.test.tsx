@@ -47,6 +47,16 @@ function mockFetchForApp() {
               },
             ],
           },
+          "2099-01-01": {
+            date: "2099-01-01",
+            slots: [
+              {
+                time: "12:00",
+                program: { kn: "ಭವಿಷ್ಯದ ಕಾರ್ಯಕ್ರಮ", en: "Future Program" },
+                archive_files: [],
+              },
+            ],
+          },
         },
       });
     }
@@ -283,6 +293,15 @@ describe("App shell", () => {
     expect(screen.getByText("Morning bulletin")).toBeInTheDocument();
     expect(screen.getByText("Sangeetha")).toBeInTheDocument();
     expect(screen.getByText("Classical concert")).toBeInTheDocument();
+  });
+
+  it("shows unrecorded future programs in Schedule for guests", async () => {
+    mockFetchForApp();
+    window.history.replaceState({}, "", "/?station=AIR_Mysuru&date=2099-01-01");
+    render(<App />);
+
+    expect(await screen.findByText("Future Program")).toBeInTheDocument();
+    expect(screen.getByText("No audio")).toBeInTheDocument();
   });
 
   it("shows configured and observed recurring days and filters in Regular Programs", async () => {

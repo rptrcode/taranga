@@ -12,7 +12,13 @@ import { InlineTilePlayer } from "../player/InlineTilePlayer";
 import { computeProgramStartSeekSeconds, usePlayerStore } from "../player/playerStore";
 import { useRemindersStore } from "../reminders/remindersStore";
 import { useSettingsStore } from "../settings/settingsStore";
-import { extractArchiveFiles, normalizeSlotTime, resolveSlotTitles, useSchedulesStore } from "./schedulesStore";
+import {
+  extractArchiveFiles,
+  filterScheduleSlotsForDisplay,
+  normalizeSlotTime,
+  resolveSlotTitles,
+  useSchedulesStore,
+} from "./schedulesStore";
 
 interface SchedulesPanelProps {
   onOpenTagModal?: (slot: { stationId: string; date: string; time: string; title: string }) => void;
@@ -58,10 +64,14 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
   const autoScrolledKeyRef = useRef<string>("");
   const limits = parseCardTextLimits(settings);
   const slots = getCurrentSlots();
-  const visibleSlots = isAdmin ? slots : slots.filter((slot) => extractArchiveFiles(slot).length > 0);
-
   const todayIst = getTodayIstIso();
   const nowIst = getCurrentIstHHMM();
+  const visibleSlots = filterScheduleSlotsForDisplay(slots, {
+    isAdmin,
+    date: activeDate,
+    today: todayIst,
+    now: nowIst,
+  });
 
   const historyBySlot = new Map(
     playerHistory.map((h) => [`${h.stationId}|${h.date}|${h.time}`, h]),
