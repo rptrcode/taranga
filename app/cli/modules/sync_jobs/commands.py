@@ -39,6 +39,18 @@ def colab_usage_cmd(obj: dict[str, Any], refresh: bool) -> None:
     view.render_output(data, as_json=obj["as_json"], formatter=view.format_colab_usage)
 
 
+@sync_jobs_group.command("oci-status")
+@click.option("--refresh", is_flag=True, default=False, help="Bypass 60s TTL cache and probe OCI live via SSH.")
+@click.pass_obj
+def oci_status_cmd(obj: dict[str, Any], refresh: bool) -> None:
+    """Fetch GET /api/sync/oci-status."""
+    try:
+        data = api.get_oci_status(obj["client"], refresh=refresh)
+    except CliApiError as exc:
+        raise click.ClickException(str(exc)) from exc
+    view.render_output(data, as_json=obj["as_json"], formatter=view.format_oci_status)
+
+
 @sync_jobs_group.command("list")
 @click.option("--limit", default=25, type=int, help="Maximum jobs to return.")
 @click.pass_obj
@@ -65,7 +77,7 @@ def show_cmd(obj: dict[str, Any], job_id: int, include_log: bool) -> None:
 
 
 @sync_jobs_group.command("start")
-@click.option("--stages", default="pull,prep,colab,extract", help="Comma-separated stages.")
+@click.option("--stages", default="pull,pull_transcripts,extract", help="Comma-separated stages.")
 @click.option("--apply", "apply_flag", is_flag=True, default=False, help="Apply changes (otherwise dry-run).")
 @click.option(
     "--date-mode",
@@ -217,7 +229,7 @@ def schedules_create_cmd(
         "window_end_hhmm": window_end if cadence == "interval" else None,
         "rotate_stations": rotate_stations if cadence == "interval" else False,
         "params": {
-            "stages": ["pull", "prep", "colab", "extract"],
+            "stages": ["pull", "pull_transcripts", "extract"],
             "apply": apply_flag,
             "date_mode": date_mode,
             "stations": list(stations),

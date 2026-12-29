@@ -314,6 +314,56 @@ export interface ColabUsageResponse {
   [key: string]: unknown;
 }
 
+export interface StationHealthRow {
+  station_id: string;
+  has_bulletins: boolean;
+  recording: {
+    last_chunk_at: string | null;
+    last_chunk_age_min: number | null;
+    today_chunks: number;
+    expected_today_chunks: number;
+    corrupt_chunks_today: number;
+    status: "ok" | "warn" | "error";
+  };
+  transcription: {
+    latest_date: string | null;
+    untranscribed_days: number;
+    status: "ok" | "warn" | "error" | "na";
+  };
+  schedule: {
+    latest_date: string | null;
+    latest_day_slots: number;
+    playable_coverage_pct: number | null;
+    placeholder_slots: number;
+    status: "ok" | "warn" | "error";
+  };
+}
+
+export interface HealthAlert {
+  level: "error" | "warn" | "info";
+  station_id: string;
+  category: string;
+  message: string;
+}
+
+export interface OciStatusResponse {
+  available?: boolean;
+  ssh_host?: string;
+  watcher_status?: string;
+  watcher_active?: boolean;
+  disk_total_gb?: number | null;
+  disk_free_gb?: number | null;
+  disk_used_pct?: number | null;
+  pending_wavs?: {
+    total?: number;
+    by_station?: Array<{ station: string; count: number }>;
+  };
+  colab_progress?: string | null;
+  checked_at?: string;
+  cached?: boolean;
+  error?: string;
+}
+
 export interface SystemStatusResponse {
   archive?: {
     exists?: boolean;
@@ -337,6 +387,8 @@ export interface SystemStatusResponse {
       cache_summary: string;
     }>;
   };
+  station_health?: StationHealthRow[];
+  health_alerts?: HealthAlert[];
   remote_pull?: {
     ssh_host?: string;
   };

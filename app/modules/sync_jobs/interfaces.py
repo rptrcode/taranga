@@ -90,6 +90,12 @@ class SystemStatusProviderProtocol(Protocol):
     def collect_status(self, config: SyncJobsConfig) -> dict[str, Any]: ...
 
 
+class OciStatusProviderProtocol(Protocol):
+    """Fetches remote OCI watcher status, disk, bulletin WAV queue, and live Colab progress table."""
+
+    def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]: ...
+
+
 class ConsoleLogProviderProtocol(Protocol):
     """Lists and resolves standalone terminal `taranga sync` logs (`cli_*.log`)."""
 

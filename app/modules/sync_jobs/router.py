@@ -34,6 +34,15 @@ def get_colab_usage(
     return service.get_colab_usage(refresh=refresh)
 
 
+@router.get("/api/sync/oci-status", tags=["sync"])
+def get_oci_status(
+    service: SyncJobsServiceDep,
+    refresh: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Return cached/live OCI watcher status, disk usage, bulletin WAV queue, and Colab progress table."""
+    return service.get_oci_status(refresh=refresh)
+
+
 @router.get("/api/jobs", tags=["jobs"])
 def list_jobs(
     service: SyncJobsServiceDep,

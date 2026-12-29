@@ -265,6 +265,146 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertNotIn("--colab-include-past-wavs", custom_cmd)
         self.service.cancel_job(custom_job["id"])
 
+    def test_discover_archive_day_dirs_nested_week_and_flat(self) -> None:
+        from app.modules.sync_jobs.health import discover_archive_day_dirs
+
+        arc = self.root / "fm_archive"
+        (arc / "Week52" / "271226_Sunday" / "AIR_Mysuru").mkdir(parents=True)
+        (arc / "Week52" / "281226_Monday" / "AIR_Mysuru").mkdir(parents=True)
+        (arc / "291226" / "AIR_Mysuru").mkdir(parents=True)
+        (arc / "not_a_date").mkdir(parents=True)
+
+        days = discover_archive_day_dirs(arc)
+        self.assertEqual([ddmm for _, ddmm, _ in days], ["271226", "281226", "291226"])
+
+    def test_collect_station_health_alerts_and_metrics(self) -> None:
+        import json
+        import os
+        from app.modules.sync_jobs.health import collect_station_health, discover_archive_day_dirs
+
+        arc = self.root / "fm_archive"
+        tx_dir = self.root / "transcripts"
+        web_dir = self.root / "web"
+        pipe_cfg = self.root / "pipeline.yaml"
+        pipe_cfg.write_text(
+            "bulletin_windows:\n  AIR_Mysuru:\n    - [\"06:00\", \"06:15\"]\n  FM_Rainbow: []\n",
+            encoding="utf-8",
+        )
+
+        # Create 3 recent days for AIR_Mysuru, today has 1 valid chunk + 1 corrupt (<100KB) chunk.
+        now_utc = datetime(2026, 12, 29, 6, 30, tzinfo=timezone.utc)  # 12:00 IST
+        for ddmm, wd in [("271226", "Sunday"), ("281226", "Monday"), ("291226", "Tuesday")]:
+            st_dir = arc / "Week52" / f"{ddmm}_{wd}" / "AIR_Mysuru"
+            st_dir.mkdir(parents=True)
+            chunk = st_dir / f"{ddmm}_0600.m4a"
+            chunk.write_bytes(b"0" * (120 * 1024))
+            ts = now_utc.timestamp() - 600
+            os.utime(chunk, (ts, ts))
+        corrupt = arc / "Week52" / "291226_Tuesday" / "AIR_Mysuru" / "291226_0615.m4a"
+        corrupt.write_bytes(b"tiny")
+        os.utime(corrupt, (now_utc.timestamp() - 300, now_utc.timestamp() - 300))
+
+        # FM_Rainbow has 1 healthy chunk today and no bulletins.
+        rb_dir = arc / "Week52" / "291226_Tuesday" / "FM_Rainbow"
+        rb_dir.mkdir(parents=True)
+        rb_chunk = rb_dir / "291226_0600.m4a"
+        rb_chunk.write_bytes(b"1" * (150 * 1024))
+        os.utime(rb_chunk, (now_utc.timestamp() - 300, now_utc.timestamp() - 300))
+
+        # Schedule JSON for AIR_Mysuru with 1 playable slot + 1 placeholder slot.
+        (web_dir / "data").mkdir(parents=True)
+        (web_dir / "data" / "AIR_Mysuru.json").write_text(
+            json.dumps({
+                "days": {
+                    "2026-12-29": {
+                        "slots": [
+                            {"time": "06:00", "program": {"en": "Morning News"}, "archive_files": ["a.m4a"]},
+                            {"time": "06:15", "program": {"en": "Broadcast (06:15)"}, "archive_files": []},
+                        ]
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+
+        day_dirs = discover_archive_day_dirs(arc)
+        rows, alerts = collect_station_health(
+            station_ids=["AIR_Mysuru", "FM_Rainbow"],
+            archive_dir=arc,
+            transcripts_dir=tx_dir,
+            web_dir=web_dir,
+            pipeline_config_path=pipe_cfg,
+            day_dirs=day_dirs,
+            now_utc=now_utc,
+        )
+        by_id = {r["station_id"]: r for r in rows}
+        mys = by_id["AIR_Mysuru"]
+        self.assertEqual(mys["recording"]["status"], "error")
+        self.assertEqual(mys["recording"]["corrupt_chunks_today"], 1)
+        self.assertEqual(mys["transcription"]["untranscribed_days"], 3)
+        self.assertEqual(mys["transcription"]["status"], "error")
+        self.assertEqual(mys["schedule"]["playable_coverage_pct"], 50)
+        self.assertEqual(mys["schedule"]["placeholder_slots"], 1)
+        self.assertEqual(mys["schedule"]["status"], "warn")
+
+        rb = by_id["FM_Rainbow"]
+        self.assertFalse(rb["has_bulletins"])
+        self.assertEqual(rb["transcription"]["status"], "na")
+        self.assertEqual(rb["recording"]["status"], "ok")
+
+        cats = {(a["station_id"], a["category"]) for a in alerts}
+        self.assertIn(("AIR_Mysuru", "recording"), cats)
+        self.assertIn(("AIR_Mysuru", "transcription"), cats)
+        self.assertIn(("AIR_Mysuru", "schedule"), cats)
+
+    def test_oci_probe_parser_and_service_ttl_cache(self) -> None:
+        from app.modules.sync_jobs.health import _parse_oci_probe_output
+
+        raw = (
+            "__WATCHER__\nactive\n"
+            "__DISK__\n 180G  64G  65%\n"
+            "__WAVS__\nAIR_Dharwad=3\nAIR_Mysuru=5\n"
+            "__PROGRESS__\nStation      | Stage | Status\nAIR_Mysuru   | S2 EN | 50%\n"
+        )
+        parsed = _parse_oci_probe_output("colorcode-vm", raw)
+        self.assertTrue(parsed["available"])
+        self.assertTrue(parsed["watcher_active"])
+        self.assertEqual(parsed["disk_free_gb"], 64.0)
+        self.assertEqual(parsed["disk_used_pct"], 65.0)
+        self.assertEqual(parsed["pending_wavs"]["total"], 8)
+        self.assertIn("AIR_Mysuru", parsed["colab_progress"])
+
+        # Missing OCI provider falls back cleanly
+        fallback = self.service.get_oci_status(refresh=False)
+        self.assertFalse(fallback["available"])
+
+        # With injected OCI provider, TTL cache deduplicates calls unless refresh=True
+        class _FakeOciProvider:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]:
+                self.calls += 1
+                return {"available": True, "ssh_host": config.ssh_host, "watcher_active": True}
+
+        oci_prov = _FakeOciProvider()
+        svc = SyncJobsService(
+            repository=self.repo,
+            runner=self.runner,
+            colab_usage_provider=self.colab,
+            system_status_provider=_FakeStatusProvider(),
+            console_log_provider=FileSystemConsoleLogProvider(),
+            config_provider=_StubConfigProvider(self.logs_dir),
+            oci_status_provider=oci_prov,
+        )
+        r1 = svc.get_oci_status(refresh=False)
+        r2 = svc.get_oci_status(refresh=False)
+        r3 = svc.get_oci_status(refresh=True)
+        self.assertFalse(r1["cached"])
+        self.assertTrue(r2["cached"])
+        self.assertFalse(r3["cached"])
+        self.assertEqual(oci_prov.calls, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

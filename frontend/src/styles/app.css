@@ -3435,3 +3435,161 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------- Sync Health Matrix, Alerts & OCI Progress ---------- */
+.sync-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  margin-left: 0.35rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.sync-tab-pill.is-warn {
+  background: rgba(245, 158, 11, 0.22);
+  color: #f59e0b;
+}
+
+.sync-tab-pill.is-running {
+  background: rgba(59, 130, 246, 0.22);
+  color: #60a5fa;
+}
+
+.sync-alerts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.sync-alert-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.72rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.sync-alert-item.is-error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.sync-alert-item.is-warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.sync-alert-more {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  padding-left: 0.25rem;
+}
+
+.sync-health-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.sync-health-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  min-width: 34rem;
+}
+
+.sync-health-table th,
+.sync-health-table td {
+  padding: 0.55rem 0.68rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.sync-health-table th {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+}
+
+.sync-health-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.sync-health-station-cell {
+  white-space: nowrap;
+}
+
+.sync-health-cell-main {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.sync-health-cell-sub {
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.sync-health-warn-text {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+.health-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.health-dot.is-ok {
+  background: #22c55e;
+}
+
+.health-dot.is-warn {
+  background: #f59e0b;
+}
+
+.health-dot.is-error {
+  background: #ef4444;
+}
+
+.health-dot.is-na {
+  background: var(--border);
+}
+
+.sync-colab-progress-pre {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--text-strong);
+}

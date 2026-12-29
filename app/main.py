@@ -69,6 +69,7 @@ from app.modules.sync_jobs import (
     ColabCliUsageProvider,
     FileSystemConsoleLogProvider,
     FileSystemSystemStatusProvider,
+    SshOciStatusProvider,
     SubprocessSyncCommandRunner,
     SyncJobsRepository,
     SyncJobsService,
@@ -198,9 +199,11 @@ def create_app(
             web_dir=resolved_config.web_dir,
             archive_dir=resolved_config.archive_dir,
             station_config_path=resolved_config.station_config_path,
+            transcripts_dir=resolved_config.transcripts_dir,
         ),
         console_log_provider=FileSystemConsoleLogProvider(),
         config_provider=sync_config_provider,
+        oci_status_provider=SshOciStatusProvider(),
     )
     telegram_service.set_ops_providers(
         archive_dir=resolved_config.archive_dir,

@@ -25,6 +25,53 @@ def format_system_status(data: dict[str, Any]) -> None:
         f"disk_free={arc.get('disk_free_gb')} GB | pending_wavs={wavs.get('total', 0)} | "
         f"default_gpu={colab.get('default_gpu')} | active_job={active.get('id') if active else 'none'}"
     )
+    alerts = data.get("health_alerts") or []
+    if alerts:
+        click.echo("\nHealth Alerts:")
+        for alert in alerts:
+            sev = str(alert.get("level") or "info").upper()
+            st = alert.get("station_id") or "system"
+            click.echo(f"  [{sev}] ({st}) {alert.get('message')}")
+    rows = data.get("station_health") or []
+    if rows:
+        click.echo("\nStation Health:")
+        for row in rows:
+            rec = row.get("recording") or {}
+            trn = row.get("transcription") or {}
+            sch = row.get("schedule") or {}
+            age = f"{rec.get('last_chunk_age_min')}m" if rec.get("last_chunk_age_min") is not None else "n/a"
+            cov = f"{sch.get('playable_coverage_pct')}%" if sch.get("playable_coverage_pct") is not None else "n/a"
+            click.echo(
+                f"  {row.get('station_id'):<18} | "
+                f"rec={rec.get('status')} ({rec.get('today_chunks')}/{rec.get('expected_today_chunks')} age={age}) | "
+                f"trn={trn.get('status')} (latest={trn.get('latest_date') or '-'} lag={trn.get('untranscribed_days', 0)}d) | "
+                f"sch={sch.get('status')} (latest={sch.get('latest_date') or '-'} play={cov} ph={sch.get('placeholder_slots', 0)})"
+            )
+
+
+def format_oci_status(data: dict[str, Any]) -> None:
+    if not data.get("available"):
+        click.echo(f"OCI status unavailable ({data.get('ssh_host') or 'oci'}): {data.get('error') or 'unknown error'}")
+        return
+    watcher = "ACTIVE" if data.get("watcher_active") else f"DOWN ({data.get('watcher_status') or 'unknown'})"
+    disk_txt = (
+        f"{data.get('disk_free_gb')} GB free / {data.get('disk_total_gb')} GB ({data.get('disk_used_pct')}% used)"
+        if data.get("disk_free_gb") is not None
+        else "n/a"
+    )
+    queue = data.get("pending_wavs") or {}
+    click.echo(
+        f"host={data.get('ssh_host')} | watcher={watcher} | disk={disk_txt} | "
+        f"queued_wavs={queue.get('total', 0)} | cached={data.get('cached', False)}"
+    )
+    by_station = queue.get("by_station") or []
+    if by_station:
+        parts = ", ".join(f"{item['station']}:{item['count']}" for item in by_station)
+        click.echo(f"  queue_by_station: {parts}")
+    progress = (data.get("colab_progress") or "").strip()
+    if progress:
+        click.echo("\nLive Colab Progress:")
+        click.echo(progress)
 
 
 def format_colab_usage(data: dict[str, Any]) -> None:

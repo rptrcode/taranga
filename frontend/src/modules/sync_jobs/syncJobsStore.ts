@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import { apiClient } from "../../core/apiClient";
-import type { ColabUsageResponse, SyncJob, SyncSchedule, SystemStatusResponse } from "../../core/types";
+import type {
+  ColabUsageResponse,
+  OciStatusResponse,
+  SyncJob,
+  SyncSchedule,
+  SystemStatusResponse,
+} from "../../core/types";
 
 type JobEnvelope = { ok?: boolean; job?: SyncJob } | SyncJob;
 type ScheduleEnvelope = { ok?: boolean; schedule?: SyncSchedule } | SyncSchedule;
@@ -20,6 +26,8 @@ export const syncJobsApi = {
   getSystemStatus: () => apiClient.get<SystemStatusResponse>("/api/system/status"),
   getColabUsage: (refresh = false) =>
     apiClient.get<ColabUsageResponse>(refresh ? "/api/colab/usage?refresh=true" : "/api/colab/usage"),
+  getOciStatus: (refresh = false) =>
+    apiClient.get<OciStatusResponse>(refresh ? "/api/sync/oci-status?refresh=true" : "/api/sync/oci-status"),
   listJobs: (limit = 25) => apiClient.get<{ jobs?: SyncJob[]; active_job_id?: number | null } | SyncJob[]>(`/api/jobs?limit=${limit}`),
   getJob: (jobId: number, includeLog = true) =>
     apiClient.get<JobEnvelope>(`/api/jobs/${jobId}${includeLog ? "?include_log=true" : ""}`),
@@ -47,6 +55,7 @@ let streamGen = 0;
 interface SyncJobsState {
   systemStatus: SystemStatusResponse | null;
   colabUsage: ColabUsageResponse | null;
+  ociStatus: OciStatusResponse | null;
   jobs: SyncJob[];
   schedules: SyncSchedule[];
   selectedJobId: number | null;
@@ -55,10 +64,12 @@ interface SyncJobsState {
   streaming: boolean;
   loading: boolean;
   refreshingColab: boolean;
+  refreshingOci: boolean;
   statusText: string;
   errorText: string;
   loadAll: (opts?: { silent?: boolean }) => Promise<void>;
   refreshColab: () => Promise<void>;
+  refreshOciStatus: (forceRefresh?: boolean) => Promise<void>;
   startSync: (payload: Record<string, unknown>) => Promise<void>;
   cancelJob: (jobId: number) => Promise<void>;
   rerunJob: (jobId: number) => Promise<void>;
@@ -75,6 +86,7 @@ interface SyncJobsState {
 export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
   systemStatus: null,
   colabUsage: null,
+  ociStatus: null,
   jobs: [],
   schedules: [],
   selectedJobId: null,
@@ -83,6 +95,7 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
   streaming: false,
   loading: false,
   refreshingColab: false,
+  refreshingOci: false,
   statusText: "",
   errorText: "",
 
@@ -90,6 +103,11 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
     if (!opts?.silent) {
       set({ loading: true, errorText: "" });
     }
+    // Kick off cached OCI status asynchronously so local health renders immediately.
+    void syncJobsApi
+      .getOciStatus(false)
+      .then((oci) => set({ ociStatus: oci }))
+      .catch(() => null);
     try {
       const [sys, colab, jobsResp, schedResp] = await Promise.all([
         syncJobsApi.getSystemStatus().catch(() => null),
@@ -127,6 +145,23 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
       set({
         refreshingColab: false,
         errorText: err instanceof Error ? err.message : "Failed to refresh Colab usage",
+      });
+    }
+  },
+
+  refreshOciStatus: async (forceRefresh = true) => {
+    set({ refreshingOci: true, errorText: "" });
+    try {
+      const oci = await syncJobsApi.getOciStatus(forceRefresh);
+      set({
+        ociStatus: oci,
+        refreshingOci: false,
+        statusText: oci.available ? "OCI watcher & Colab status refreshed." : oci.error || "OCI status unavailable.",
+      });
+    } catch (err) {
+      set({
+        refreshingOci: false,
+        errorText: err instanceof Error ? err.message : "Failed to refresh OCI status",
       });
     }
   },

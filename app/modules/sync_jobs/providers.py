@@ -19,6 +19,7 @@ from typing import Any, Callable
 from app.core.config import load_yaml_mapping
 from app.core.process import build_subprocess_env, resolve_executable
 
+from .health import SshOciStatusProvider, collect_station_health, discover_archive_day_dirs
 from .interfaces import SyncConfigProviderProtocol
 from .log_hygiene import redact_log_text
 from .models import CONSOLE_LOG_FILENAME_RE, SyncJobsConfig, VALID_STAGES
@@ -340,22 +341,47 @@ def parse_colab_usage_output(output: str) -> dict[str, Any]:
 
 
 class FileSystemSystemStatusProvider:
-    """Collects local archive days, disk usage, pending WAVs, schedule cache, and YAML metadata."""
+    """Collects local archive days, disk usage, pending WAVs, schedule cache, station health, and YAML metadata."""
 
-    def __init__(self, *, web_dir: Path, archive_dir: Path, station_config_path: Path) -> None:
+    def __init__(
+        self,
+        *,
+        web_dir: Path,
+        archive_dir: Path,
+        station_config_path: Path,
+        transcripts_dir: Path | None = None,
+        pipeline_config_path: Path | None = None,
+    ) -> None:
         self._web_dir = Path(web_dir)
         self._archive_dir = Path(archive_dir)
         self._station_config_path = Path(station_config_path)
+        self._transcripts_dir = Path(transcripts_dir) if transcripts_dir is not None else None
+        self._pipeline_config_path = (
+            Path(pipeline_config_path)
+            if pipeline_config_path is not None
+            else self._station_config_path.resolve().parent / "pipeline.yaml"
+        )
 
     def collect_status(self, config: SyncJobsConfig) -> dict[str, Any]:
-        archive_info = self._collect_archive_info()
+        day_dirs = discover_archive_day_dirs(self._archive_dir)
+        archive_info = self._collect_archive_info(day_dirs)
         pending_wavs = self._collect_pending_wavs(config.pending_wavs_dir)
         extract_cache = self._collect_extract_cache()
         scheduled_stations = self._load_station_ids()
+        station_health, health_alerts = collect_station_health(
+            station_ids=scheduled_stations,
+            archive_dir=self._archive_dir,
+            transcripts_dir=self._transcripts_dir,
+            web_dir=self._web_dir,
+            pipeline_config_path=self._pipeline_config_path,
+            day_dirs=day_dirs,
+        )
         return {
             "archive": archive_info,
             "pending_wavs": pending_wavs,
             "extract_cache": extract_cache,
+            "station_health": station_health,
+            "health_alerts": health_alerts,
             "remote_pull": {"ssh_host": config.ssh_host},
             "colab": {
                 "default_gpu": config.default_gpu,
@@ -365,19 +391,10 @@ class FileSystemSystemStatusProvider:
             "today_live_sync": config.today_live_sync,
         }
 
-    def _collect_archive_info(self) -> dict[str, Any]:
+    def _collect_archive_info(self, day_dirs: list[tuple[Any, str, Path]] | None = None) -> dict[str, Any]:
         exists = self._archive_dir.is_dir()
-        day_dirs: list[str] = []
-        if exists:
-            try:
-                day_dirs = sorted(
-                    entry.name
-                    for entry in self._archive_dir.iterdir()
-                    if entry.is_dir() and _DATE_DIR_RE.fullmatch(entry.name)
-                )
-            except OSError:
-                day_dirs = []
-        latest_day = _sort_ddmmyy(day_dirs)[-1] if day_dirs else None
+        resolved_days = day_dirs if day_dirs is not None else discover_archive_day_dirs(self._archive_dir)
+        latest_day = resolved_days[-1][1] if resolved_days else None
 
         disk_target = self._archive_dir if exists else self._archive_dir.parent
         disk_free_gb = disk_total_gb = disk_used_pct = None
@@ -393,7 +410,7 @@ class FileSystemSystemStatusProvider:
         return {
             "exists": exists,
             "path": str(self._archive_dir),
-            "day_count": len(day_dirs),
+            "day_count": len(resolved_days),
             "latest_day": latest_day,
             "disk_free_gb": disk_free_gb,
             "disk_total_gb": disk_total_gb,

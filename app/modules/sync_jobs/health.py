@@ -1,0 +1,368 @@
+"""Per-station Recording/Transcription/Schedule health computation and OCI watcher SSH probe."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import json
+import logging
+from pathlib import Path
+import re
+import subprocess
+from typing import Any
+
+from app.core.config import load_yaml_mapping
+
+from .models import SyncJobsConfig
+
+_LOG = logging.getLogger(__name__)
+_IST = timezone(timedelta(hours=5, minutes=30))
+_DAY_DIR_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})(?:_[A-Za-z]+)?$")
+_AUDIO_SUFFIXES = frozenset({".m4a", ".mp3", ".ogg", ".wav", ".aac", ".opus"})
+_CLEAN_TX_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})_combined_clean_kannada\.txt$")
+_CORRUPT_MIN_BYTES = 100 * 1024  # 100 KB minimum for a valid 15-min broadcast chunk
+
+
+def _parse_ddmmyy_date(name: str) -> date | None:
+    m = _DAY_DIR_RE.fullmatch(name.strip())
+    if not m:
+        return None
+    try:
+        return date(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None
+
+
+def discover_archive_day_dirs(archive_dir: Path) -> list[tuple[date, str, Path]]:
+    """Discover all `(date, ddmmyy, path)` archive day directories across `WeekNN/DDMMYY_Weekday` and flat layouts."""
+    if not archive_dir.is_dir():
+        return []
+    found: dict[date, tuple[str, Path]] = {}
+    try:
+        for entry in archive_dir.iterdir():
+            if not entry.is_dir():
+                continue
+            parsed = _parse_ddmmyy_date(entry.name)
+            if parsed is not None:
+                found[parsed] = (parsed.strftime("%d%m%y"), entry)
+                continue
+            if entry.name.lower().startswith("week"):
+                try:
+                    for sub in entry.iterdir():
+                        if not sub.is_dir():
+                            continue
+                        sub_date = _parse_ddmmyy_date(sub.name)
+                        if sub_date is not None:
+                            found[sub_date] = (sub_date.strftime("%d%m%y"), sub)
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    return [(d, found[d][0], found[d][1]) for d in sorted(found.keys())]
+
+
+def _expected_today_chunks_ist(now_ist: datetime) -> int:
+    """Expected 15-min chunks recorded today between 06:00 and 23:00 IST (allowing 20m pull lag)."""
+    start = now_ist.replace(hour=6, minute=0, second=0, microsecond=0)
+    end = now_ist.replace(hour=23, minute=0, second=0, microsecond=0)
+    effective = min(now_ist - timedelta(minutes=20), end)
+    if effective <= start:
+        return 0
+    return max(0, int((effective - start).total_seconds() // 900))
+
+
+def collect_station_health(
+    *,
+    station_ids: list[str],
+    archive_dir: Path,
+    transcripts_dir: Path | None,
+    web_dir: Path,
+    pipeline_config_path: Path | None,
+    day_dirs: list[tuple[date, str, Path]],
+    now_utc: datetime | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Compute per-station Recording, Transcription, and Schedule health rows + actionable alerts."""
+    now = now_utc or datetime.now(timezone.utc)
+    now_ist = now.astimezone(_IST)
+    today_ist = now_ist.date()
+    in_broadcast_hours = 7 <= now_ist.hour <= 23
+    expected_today = _expected_today_chunks_ist(now_ist)
+
+    # Determine which stations have configured bulletin windows.
+    bulletin_stations: set[str] = set()
+    if pipeline_config_path is not None and pipeline_config_path.is_file():
+        raw_pipe = load_yaml_mapping(pipeline_config_path)
+        bw = raw_pipe.get("bulletin_windows")
+        if isinstance(bw, dict):
+            for st_id, specs in bw.items():
+                if isinstance(specs, list) and len(specs) > 0:
+                    bulletin_stations.add(str(st_id))
+
+    # Index recent 7 archive day dirs for fast per-station scan.
+    recent_days = day_dirs[-7:]
+    today_entry = next(((d, ddmm, p) for d, ddmm, p in recent_days if d == today_ist), None)
+    data_dir = web_dir / "data"
+
+    rows: list[dict[str, Any]] = []
+    alerts: list[dict[str, Any]] = []
+
+    for st_id in station_ids:
+        # 1. Recording health (scan recent days in reverse for latest chunk + today counts)
+        last_mtime: float | None = None
+        today_chunks = 0
+        corrupt_today = 0
+        recorded_recent_dates: list[date] = []
+
+        for d, _ddmm, day_path in reversed(recent_days):
+            st_dir = day_path / st_id
+            if not st_dir.is_dir():
+                continue
+            try:
+                audio_files = [
+                    f for f in st_dir.iterdir() if f.is_file() and f.suffix.lower() in _AUDIO_SUFFIXES
+                ]
+            except OSError:
+                audio_files = []
+            if not audio_files:
+                continue
+            recorded_recent_dates.append(d)
+            for af in audio_files:
+                try:
+                    st_stat = af.stat()
+                except OSError:
+                    continue
+                if last_mtime is None or st_stat.st_mtime > last_mtime:
+                    last_mtime = st_stat.st_mtime
+                if today_entry is not None and d == today_ist:
+                    today_chunks += 1
+                    if st_stat.st_size < _CORRUPT_MIN_BYTES:
+                        corrupt_today += 1
+
+        last_chunk_at: str | None = None
+        last_chunk_age_min: int | None = None
+        if last_mtime is not None:
+            last_dt = datetime.fromtimestamp(last_mtime, tz=timezone.utc)
+            last_chunk_at = last_dt.isoformat()
+            last_chunk_age_min = max(0, int((now - last_dt).total_seconds() // 60))
+
+        if last_chunk_age_min is None:
+            rec_status = "error"
+        elif corrupt_today > 0 or (in_broadcast_hours and last_chunk_age_min > 360):
+            rec_status = "error"
+        elif in_broadcast_hours and last_chunk_age_min > 120:
+            rec_status = "warn"
+        else:
+            rec_status = "ok"
+
+        # 2. Transcription health
+        has_bulletins = (st_id in bulletin_stations) if bulletin_stations else True
+        latest_tx_date: str | None = None
+        tx_dates: set[date] = set()
+        if transcripts_dir is not None and (transcripts_dir / st_id).is_dir():
+            try:
+                for tf in (transcripts_dir / st_id).iterdir():
+                    m = _CLEAN_TX_RE.fullmatch(tf.name)
+                    if m and tf.is_file():
+                        try:
+                            tx_dates.add(date(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1))))
+                        except ValueError:
+                            pass
+            except OSError:
+                pass
+        if tx_dates:
+            latest_tx_date = max(tx_dates).isoformat()
+
+        untranscribed_days = 0
+        if has_bulletins:
+            # Exclude today before 08:00 IST from untranscribed backlog warnings.
+            cutoff_date = today_ist if now_ist.hour >= 8 else (today_ist - timedelta(days=1))
+            untranscribed_days = sum(1 for d in recorded_recent_dates if d <= cutoff_date and d not in tx_dates)
+            tx_status = "ok" if untranscribed_days == 0 else ("warn" if untranscribed_days <= 2 else "error")
+        else:
+            tx_status = "na"
+
+        # 3. Schedule health
+        latest_sched_date: str | None = None
+        latest_day_slots = 0
+        playable_coverage_pct: int | None = None
+        placeholder_slots = 0
+        sched_file = data_dir / f"{st_id}.json"
+        if sched_file.is_file():
+            try:
+                payload = json.loads(sched_file.read_text(encoding="utf-8"))
+                days_map = payload.get("days") if isinstance(payload, dict) else None
+                if isinstance(days_map, dict) and days_map:
+                    sorted_dates = sorted(days_map.keys())
+                    latest_sched_date = sorted_dates[-1]
+                    day_obj = days_map[latest_sched_date]
+                    slots = day_obj.get("slots", []) if isinstance(day_obj, dict) else (day_obj if isinstance(day_obj, list) else [])
+                    if isinstance(slots, list):
+                        latest_day_slots = len(slots)
+                        playable = 0
+                        for sl in slots:
+                            if not isinstance(sl, dict):
+                                continue
+                            recs = sl.get("archive_files") or sl.get("audio_files") or sl.get("recordings") or []
+                            if isinstance(recs, list) and len(recs) > 0:
+                                playable += 1
+                            prog = sl.get("program")
+                            en_title = (
+                                str(prog.get("en", "")) if isinstance(prog, dict) else str(sl.get("program_en") or prog or "")
+                            )
+                            if en_title.strip().startswith("Broadcast ("):
+                                placeholder_slots += 1
+                        playable_coverage_pct = (
+                            round((playable / latest_day_slots) * 100) if latest_day_slots > 0 else 0
+                        )
+            except (OSError, ValueError):
+                pass
+
+        if not has_bulletins:
+            sched_status = "ok" if latest_day_slots >= 0 else "warn"
+        elif latest_day_slots == 0 or placeholder_slots > 0:
+            sched_status = "error" if latest_day_slots == 0 else "warn"
+        else:
+            sched_status = "ok"
+
+        rows.append({
+            "station_id": st_id,
+            "has_bulletins": has_bulletins,
+            "recording": {
+                "last_chunk_at": last_chunk_at,
+                "last_chunk_age_min": last_chunk_age_min,
+                "today_chunks": today_chunks,
+                "expected_today_chunks": expected_today,
+                "corrupt_chunks_today": corrupt_today,
+                "status": rec_status,
+            },
+            "transcription": {
+                "latest_date": latest_tx_date,
+                "untranscribed_days": untranscribed_days,
+                "status": tx_status,
+            },
+            "schedule": {
+                "latest_date": latest_sched_date,
+                "latest_day_slots": latest_day_slots,
+                "playable_coverage_pct": playable_coverage_pct,
+                "placeholder_slots": placeholder_slots,
+                "status": sched_status,
+            },
+        })
+
+        if corrupt_today > 0:
+            alerts.append({
+                "level": "error",
+                "station_id": st_id,
+                "category": "recording",
+                "message": f"{st_id}: {corrupt_today} tiny/corrupt audio chunk(s) (<100 KB) today",
+            })
+        elif in_broadcast_hours and last_chunk_age_min is not None and last_chunk_age_min > 180:
+            hrs = round(last_chunk_age_min / 60.0, 1)
+            alerts.append({
+                "level": "warn",
+                "station_id": st_id,
+                "category": "recording",
+                "message": f"{st_id}: no new local audio chunk for {hrs}h",
+            })
+        if has_bulletins and untranscribed_days >= 3:
+            alerts.append({
+                "level": "warn",
+                "station_id": st_id,
+                "category": "transcription",
+                "message": f"{st_id}: {untranscribed_days} recent recorded day(s) awaiting transcription",
+            })
+        if placeholder_slots > 0:
+            alerts.append({
+                "level": "warn",
+                "station_id": st_id,
+                "category": "schedule",
+                "message": f"{st_id}: {placeholder_slots} 'Broadcast (HH:MM)' placeholder slot(s) on {latest_sched_date}",
+            })
+
+    return rows, alerts
+
+
+class SshOciStatusProvider:
+    """Probes OCI (`colorcode-vm`) in one fast SSH call for watcher health, disk, WAV queue, and Colab table."""
+
+    def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]:
+        host = config.ssh_host or "colorcode-vm"
+        remote_script = (
+            "echo '__WATCHER__'; systemctl is-active taranga-oci-watcher.service 2>/dev/null || true; "
+            "echo '__DISK__'; df -BG --output=size,avail,pcent /data/hdd 2>/dev/null | tail -n 1 || true; "
+            "echo '__WAVS__'; find /data/hdd/code/scraper/bulletin_wavs -name '*.wav' 2>/dev/null "
+            "| awk -F/ '{st=$(NF-1); c[st]++} END {for (s in c) print s \"=\" c[s]}' | sort; "
+            "echo '__PROGRESS__'; cat /data/hdd/code/scraper/taranga/logs/colab_progress.txt 2>/dev/null || true"
+        )
+        cmd = [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            host,
+            remote_script,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"available": False, "ssh_host": host, "error": f"OCI SSH probe failed: {exc}"}
+
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip() or f"exit {proc.returncode}"
+            return {"available": False, "ssh_host": host, "error": f"OCI unreachable ({err[:160]})"}
+
+        return _parse_oci_probe_output(host, proc.stdout)
+
+
+def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
+    sections: dict[str, list[str]] = {"WATCHER": [], "DISK": [], "WAVS": [], "PROGRESS": []}
+    cur: str | None = None
+    for raw_line in stdout.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("__") and stripped.endswith("__"):
+            key = stripped.strip("_")
+            if key in sections:
+                cur = key
+                continue
+        if cur is not None:
+            sections[cur].append(raw_line)
+
+    watcher_state = next((ln.strip() for ln in sections["WATCHER"] if ln.strip()), "unknown")
+    disk_total_gb: float | None = None
+    disk_free_gb: float | None = None
+    disk_used_pct: float | None = None
+    disk_line = next((ln.strip() for ln in sections["DISK"] if ln.strip()), "")
+    parts = disk_line.split()
+    if len(parts) >= 3:
+        try:
+            disk_total_gb = float(parts[0].rstrip("G"))
+            disk_free_gb = float(parts[1].rstrip("G"))
+            disk_used_pct = float(parts[2].rstrip("%"))
+        except ValueError:
+            pass
+
+    by_station: list[dict[str, Any]] = []
+    total_wavs = 0
+    for ln in sections["WAVS"]:
+        if "=" in ln:
+            st, cnt_str = ln.strip().split("=", 1)
+            try:
+                cnt = int(cnt_str)
+            except ValueError:
+                continue
+            by_station.append({"station": st, "count": cnt})
+            total_wavs += cnt
+
+    progress_text = "\n".join(sections["PROGRESS"]).strip() or None
+    return {
+        "available": True,
+        "ssh_host": host,
+        "watcher_status": watcher_state,
+        "watcher_active": watcher_state == "active",
+        "disk_total_gb": disk_total_gb,
+        "disk_free_gb": disk_free_gb,
+        "disk_used_pct": disk_used_pct,
+        "pending_wavs": {"total": total_wavs, "by_station": by_station},
+        "colab_progress": progress_text,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }

@@ -178,9 +178,27 @@ function statusBadgeClass(status: string): string {
   }
 }
 
+function formatAgeMinutes(mins?: number | null): string {
+  if (mins === null || mins === undefined) return "no audio";
+  if (mins < 60) return `${mins}m ago`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m ago` : `${h}h ago`;
+}
+
+function formatShortIsoDate(isoDate?: string | null): string {
+  if (!isoDate) return "—";
+  const parts = isoDate.split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}`;
+  }
+  return isoDate;
+}
+
 export const SyncJobsPanel: React.FC = () => {
   const systemStatus = useSyncJobsStore((s) => s.systemStatus);
   const colabUsage = useSyncJobsStore((s) => s.colabUsage);
+  const ociStatus = useSyncJobsStore((s) => s.ociStatus);
   const jobs = useSyncJobsStore((s) => s.jobs);
   const schedules = useSyncJobsStore((s) => s.schedules);
   const selectedJobId = useSyncJobsStore((s) => s.selectedJobId);
@@ -189,11 +207,13 @@ export const SyncJobsPanel: React.FC = () => {
   const streaming = useSyncJobsStore((s) => s.streaming);
   const loading = useSyncJobsStore((s) => s.loading);
   const refreshingColab = useSyncJobsStore((s) => s.refreshingColab);
+  const refreshingOci = useSyncJobsStore((s) => s.refreshingOci);
   const statusText = useSyncJobsStore((s) => s.statusText);
   const errorText = useSyncJobsStore((s) => s.errorText);
 
   const loadAll = useSyncJobsStore((s) => s.loadAll);
   const refreshColab = useSyncJobsStore((s) => s.refreshColab);
+  const refreshOciStatus = useSyncJobsStore((s) => s.refreshOciStatus);
   const startSync = useSyncJobsStore((s) => s.startSync);
   const cancelJob = useSyncJobsStore((s) => s.cancelJob);
   const rerunJob = useSyncJobsStore((s) => s.rerunJob);
@@ -206,6 +226,9 @@ export const SyncJobsPanel: React.FC = () => {
   const runScheduleNow = useSyncJobsStore((s) => s.runScheduleNow);
   const deleteSchedule = useSyncJobsStore((s) => s.deleteSchedule);
   const showToast = useToastStore((s) => s.showToast);
+
+  // Active sub-tab (mobile-first 3-tab organization)
+  const [activeTab, setActiveTab] = useState<"health" | "run" | "schedules">("health");
 
   // Sync launcher form state
   const [selectedStages, setSelectedStages] = useState<string[]>([...DEFAULT_LOCAL_STAGES]);
@@ -285,10 +308,29 @@ export const SyncJobsPanel: React.FC = () => {
   const defaultGpu = systemStatus?.colab?.default_gpu || "T4";
 
   const archive = systemStatus?.archive;
-  const pendingWavs = systemStatus?.pending_wavs;
-  const extractCache = systemStatus?.extract_cache;
-  const cacheStations = extractCache?.stations || [];
-  const upToDateCount = cacheStations.filter((s) => s.up_to_date).length;
+  const stationHealth = systemStatus?.station_health || [];
+  const localAlerts = systemStatus?.health_alerts || [];
+
+  const ociQueueByStation = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of ociStatus?.pending_wavs?.by_station || []) {
+      map.set(item.station, item.count);
+    }
+    return map;
+  }, [ociStatus]);
+
+  const combinedAlerts = useMemo(() => {
+    const list = [...localAlerts];
+    if (ociStatus?.available && !ociStatus.watcher_active) {
+      list.unshift({
+        level: "error",
+        station_id: "OCI",
+        category: "oci",
+        message: `OCI watcher service is ${ociStatus.watcher_status || "not active"} on ${ociStatus.ssh_host || "colorcode-vm"}`,
+      });
+    }
+    return list;
+  }, [localAlerts, ociStatus]);
 
   const toggleStage = (stage: string, list: string[], setter: React.Dispatch<React.SetStateAction<string[]>>) => {
     setter(list.includes(stage) ? list.filter((s) => s !== stage) : [...list, stage]);
@@ -298,22 +340,74 @@ export const SyncJobsPanel: React.FC = () => {
     <section id="sync-jobs-panel" className="canvas-panel">
       <div className="canvas-panel-header">
         <div>
-          <h2>⚡ Sync &amp; Background Jobs</h2>
+          <h2>⚡ Sync &amp; Health</h2>
           <p className="panel-subtitle">
-            Monitor OCI archive sync, Google Colab compute quota, live job logs, and automated schedules.
+            Monitor recording, transcription, schedule health, OCI watcher queue, and background sync jobs.
           </p>
         </div>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-sm" onClick={() => void loadAll()} disabled={loading}>
-            {loading ? "Refreshing…" : "↻ Refresh"}
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={Boolean(activeJob)}
+            onClick={async () => {
+              setActiveTab("run");
+              await startSync({
+                stages: ["pull_transcripts", "extract"],
+                date_mode: "last_days",
+                last_days: 2,
+                apply: true,
+              });
+            }}
+          >
+            ⬇ Pull Transcripts &amp; Extract
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void refreshOciStatus(true)} disabled={refreshingOci}>
+            {refreshingOci ? "Checking OCI…" : "☁ Refresh OCI"}
           </button>
           <button type="button" className="btn btn-sm" onClick={() => void refreshColab()} disabled={refreshingColab}>
-            {refreshingColab ? "Checking Colab…" : "⚡ Refresh Colab"}
+            {refreshingColab ? "Checking Colab…" : "⚡ Colab"}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void loadAll()} disabled={loading}>
+            {loading ? "…" : "↻ Refresh"}
           </button>
           <button type="button" className="btn btn-sm" onClick={() => void pruneLogs()}>
-            🧹 Prune Logs
+            🧹 Prune
           </button>
         </div>
+      </div>
+
+      {/* 3-Tab Segmented Switcher */}
+      <div className="library-tabs" role="tablist" aria-label="Sync sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "health"}
+          className={`library-tab-btn${activeTab === "health" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("health")}
+        >
+          Health &amp; OCI
+          {combinedAlerts.length > 0 && <span className="sync-tab-pill is-warn">{combinedAlerts.length}</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "run"}
+          className={`library-tab-btn${activeTab === "run" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("run")}
+        >
+          Run &amp; Logs
+          {activeJob && <span className="sync-tab-pill is-running">●</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "schedules"}
+          className={`library-tab-btn${activeTab === "schedules" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("schedules")}
+        >
+          Schedules ({schedules.length})
+        </button>
       </div>
 
       {statusText && (
@@ -327,100 +421,268 @@ export const SyncJobsPanel: React.FC = () => {
         </div>
       )}
 
-      <div id="sync-jobs-body" className="sync-jobs-body">
-        {/* 1. KPI Telemetry Grid */}
-        <div className="sync-kpi-grid">
-          {/* Colab Quota Card */}
-          <article className="sync-kpi-card">
-            <div className="sync-kpi-head">
-              <span className="sync-kpi-label">Colab Compute Quota</span>
-              {colabUsage?.available ? (
-                <span className="sync-badge is-success">{colabUsage.cached ? "Cached" : "Live"}</span>
-              ) : (
-                <span className="sync-badge is-muted">Offline</span>
-              )}
+      {combinedAlerts.length > 0 && (
+        <div className="sync-alerts-stack" role="region" aria-label="Health alerts">
+          {combinedAlerts.slice(0, 6).map((alert, idx) => (
+            <div key={`${alert.station_id}-${alert.category}-${idx}`} className={`sync-alert-item is-${alert.level}`}>
+              <span className={`health-dot is-${alert.level}`} aria-hidden="true" />
+              <span>{alert.message}</span>
             </div>
-            {colabUsage?.available ? (
-              <>
+          ))}
+          {combinedAlerts.length > 6 && (
+            <div className="sync-alert-more">+{combinedAlerts.length - 6} more warning(s)</div>
+          )}
+        </div>
+      )}
+
+      <div id="sync-jobs-body" className="sync-jobs-body">
+        {activeTab === "health" && (
+          <>
+            {/* 1. KPI Telemetry Grid */}
+            <div className="sync-kpi-grid">
+              {/* Local Archive & Disk Card */}
+              <article className="sync-kpi-card">
+                <div className="sync-kpi-head">
+                  <span className="sync-kpi-label">Local Archive &amp; Disk</span>
+                  <span className={`sync-badge ${archive?.exists ? "is-success" : "is-danger"}`}>
+                    {archive?.exists ? "Mounted" : "Missing"}
+                  </span>
+                </div>
                 <div className="sync-kpi-value">
-                  {typeof colabUsage.balance_cu === "number" ? `${colabUsage.balance_cu.toFixed(2)} CU` : "—"}
+                  {archive?.day_count ?? 0} <span className="sync-kpi-unit">days</span>
                 </div>
                 <div className="sync-kpi-meta">
-                  {colabUsage.usage_rate_text && <span>Burn: {colabUsage.usage_rate_text}</span>}
-                  {typeof colabUsage.est_hours_remaining === "number" && (
-                    <span>~{colabUsage.est_hours_remaining}h left</span>
+                  <span>Latest: {formatDdmmyy(archive?.latest_day)}</span>
+                  {typeof archive?.disk_free_gb === "number" && (
+                    <span>
+                      {archive.disk_free_gb} / {archive.disk_total_gb} GB free
+                    </span>
                   )}
-                  <span>Active GPUs: {colabUsage.active_assignments ?? 0}</span>
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="sync-kpi-value is-muted">Unavailable</div>
-                <p className="sync-kpi-note">{colabUsage?.error || "Click Refresh Colab to query quota."}</p>
-              </>
-            )}
-          </article>
+                {typeof archive?.disk_used_pct === "number" && (
+                  <div className="sync-progress-track" aria-label={`Disk used ${archive.disk_used_pct}%`}>
+                    <div
+                      className={`sync-progress-fill${archive.disk_used_pct >= 85 ? " is-warn" : ""}`}
+                      style={{ width: `${Math.min(100, Math.max(2, archive.disk_used_pct))}%` }}
+                    />
+                  </div>
+                )}
+              </article>
 
-          {/* Archive & Disk Card */}
-          <article className="sync-kpi-card">
-            <div className="sync-kpi-head">
-              <span className="sync-kpi-label">Local Archive &amp; Disk</span>
-              <span className={`sync-badge ${archive?.exists ? "is-success" : "is-danger"}`}>
-                {archive?.exists ? "Mounted" : "Missing"}
-              </span>
+              {/* OCI Watcher & Bulletin Queue Card */}
+              <article className="sync-kpi-card">
+                <div className="sync-kpi-head">
+                  <span className="sync-kpi-label">OCI Watcher &amp; Queue</span>
+                  {ociStatus?.available ? (
+                    <span className={`sync-badge ${ociStatus.watcher_active ? "is-success" : "is-danger"}`}>
+                      {ociStatus.watcher_active ? "Active" : ociStatus.watcher_status || "Down"}
+                    </span>
+                  ) : (
+                    <span className="sync-badge is-muted">{refreshingOci ? "Probing…" : "Offline"}</span>
+                  )}
+                </div>
+                {ociStatus?.available ? (
+                  <>
+                    <div className="sync-kpi-value">
+                      {ociStatus.pending_wavs?.total ?? 0} <span className="sync-kpi-unit">queued WAVs</span>
+                    </div>
+                    <div className="sync-kpi-meta">
+                      <span>Host: {ociStatus.ssh_host || "colorcode-vm"}</span>
+                      {typeof ociStatus.disk_free_gb === "number" && (
+                        <span>
+                          OCI /data/hdd: {ociStatus.disk_free_gb} / {ociStatus.disk_total_gb} GB free
+                        </span>
+                      )}
+                    </div>
+                    {typeof ociStatus.disk_used_pct === "number" && (
+                      <div className="sync-progress-track" aria-label={`OCI disk used ${ociStatus.disk_used_pct}%`}>
+                        <div
+                          className={`sync-progress-fill${ociStatus.disk_used_pct >= 85 ? " is-warn" : ""}`}
+                          style={{ width: `${Math.min(100, Math.max(2, ociStatus.disk_used_pct))}%` }}
+                        />
+                      </div>
+                    )}
+                    {(ociStatus.pending_wavs?.by_station?.length ?? 0) > 0 && (
+                      <div className="sync-chip-list">
+                        {ociStatus.pending_wavs!.by_station!.map((item) => (
+                          <span key={item.station} className="sync-mini-chip">
+                            {item.station.replace(/^AIR_|^FM_/, "")}: {item.count}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="sync-kpi-value is-muted">Unavailable</div>
+                    <p className="sync-kpi-note">{ociStatus?.error || "Click Refresh OCI to probe watcher & queue."}</p>
+                  </>
+                )}
+              </article>
+
+              {/* Colab Compute Quota Card */}
+              <article className="sync-kpi-card">
+                <div className="sync-kpi-head">
+                  <span className="sync-kpi-label">Colab Compute Quota</span>
+                  {colabUsage?.available ? (
+                    <span className="sync-badge is-success">{colabUsage.cached ? "Cached" : "Live"}</span>
+                  ) : (
+                    <span className="sync-badge is-muted">Offline</span>
+                  )}
+                </div>
+                {colabUsage?.available ? (
+                  <>
+                    <div className="sync-kpi-value">
+                      {typeof colabUsage.balance_cu === "number" ? `${colabUsage.balance_cu.toFixed(2)} CU` : "—"}
+                    </div>
+                    <div className="sync-kpi-meta">
+                      {colabUsage.usage_rate_text && <span>Burn: {colabUsage.usage_rate_text}</span>}
+                      {typeof colabUsage.est_hours_remaining === "number" && (
+                        <span>~{colabUsage.est_hours_remaining}h left</span>
+                      )}
+                      <span>Active GPUs: {colabUsage.active_assignments ?? 0}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="sync-kpi-value is-muted">Unavailable</div>
+                    <p className="sync-kpi-note">{colabUsage?.error || "Click Colab to query quota."}</p>
+                  </>
+                )}
+              </article>
             </div>
-            <div className="sync-kpi-value">
-              {archive?.day_count ?? 0} <span className="sync-kpi-unit">days</span>
-            </div>
-            <div className="sync-kpi-meta">
-              <span>Latest: {formatDdmmyy(archive?.latest_day)}</span>
-              {typeof archive?.disk_free_gb === "number" && (
-                <span>
-                  {archive.disk_free_gb} / {archive.disk_total_gb} GB free
-                </span>
+
+            {/* 2. Per-Station Health Matrix */}
+            <div className="admin-settings-section">
+              <div className="sync-section-head">
+                <div>
+                  <h3>Station Health Matrix ({stationHealth.length})</h3>
+                  <p className="sync-section-sub">
+                    Recording freshness, bulletin transcription lag (with OCI WAV queue), and schedule playability.
+                  </p>
+                </div>
+              </div>
+
+              {!stationHealth.length ? (
+                <p className="sync-empty-state">No station health telemetry available yet.</p>
+              ) : (
+                <div className="sync-health-table-wrap">
+                  <table className="sync-health-table">
+                    <thead>
+                      <tr>
+                        <th>Station</th>
+                        <th>Recording</th>
+                        <th>Transcription</th>
+                        <th>Schedule</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stationHealth.map((row) => {
+                        const ociQueued = ociQueueByStation.get(row.station_id) || 0;
+                        return (
+                          <tr key={row.station_id}>
+                            <td className="sync-health-station-cell">
+                              <strong>{row.station_id.replace(/^AIR_/, "AIR ").replace(/^FM_/, "FM ")}</strong>
+                            </td>
+                            <td>
+                              <div className="sync-health-cell-main">
+                                <span className={`health-dot is-${row.recording.status}`} aria-label={row.recording.status} />
+                                <span>
+                                  {row.recording.today_chunks}/{row.recording.expected_today_chunks} today
+                                </span>
+                              </div>
+                              <div className="sync-health-cell-sub">
+                                {formatAgeMinutes(row.recording.last_chunk_age_min)}
+                                {row.recording.corrupt_chunks_today > 0 && (
+                                  <span className="sync-health-warn-text">
+                                    {" "}
+                                    · {row.recording.corrupt_chunks_today} corrupt
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              {!row.has_bulletins ? (
+                                <span className="sync-health-cell-sub">No bulletins</span>
+                              ) : (
+                                <>
+                                  <div className="sync-health-cell-main">
+                                    <span
+                                      className={`health-dot is-${row.transcription.status}`}
+                                      aria-label={row.transcription.status}
+                                    />
+                                    <span>Latest: {formatShortIsoDate(row.transcription.latest_date)}</span>
+                                    {ociQueued > 0 && (
+                                      <span className="sync-mini-chip is-current" title="Queued on OCI bulletin_wavs">
+                                        {ociQueued} OCI
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="sync-health-cell-sub">
+                                    {row.transcription.untranscribed_days > 0
+                                      ? `${row.transcription.untranscribed_days}d pending`
+                                      : "Up to date"}
+                                  </div>
+                                </>
+                              )}
+                            </td>
+                            <td>
+                              <div className="sync-health-cell-main">
+                                <span className={`health-dot is-${row.schedule.status}`} aria-label={row.schedule.status} />
+                                <span>
+                                  {formatShortIsoDate(row.schedule.latest_date)} ({row.schedule.latest_day_slots} slots)
+                                </span>
+                              </div>
+                              <div className="sync-health-cell-sub">
+                                {row.schedule.playable_coverage_pct !== null
+                                  ? `${row.schedule.playable_coverage_pct}% playable`
+                                  : "No schedule"}
+                                {row.schedule.placeholder_slots > 0 && (
+                                  <span className="sync-health-warn-text">
+                                    {" "}
+                                    · {row.schedule.placeholder_slots} placeholder
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
-            {typeof archive?.disk_used_pct === "number" && (
-              <div className="sync-progress-track" aria-label={`Disk used ${archive.disk_used_pct}%`}>
-                <div
-                  className={`sync-progress-fill${archive.disk_used_pct >= 85 ? " is-warn" : ""}`}
-                  style={{ width: `${Math.min(100, Math.max(2, archive.disk_used_pct))}%` }}
-                />
-              </div>
-            )}
-          </article>
 
-          {/* Extract Cache & Remote Card */}
-          <article className="sync-kpi-card">
-            <div className="sync-kpi-head">
-              <span className="sync-kpi-label">Schedule Cache &amp; Remote</span>
-              <span className={`sync-badge ${extractCache?.all_up_to_date ? "is-success" : "is-warn"}`}>
-                {upToDateCount}/{cacheStations.length} Ready
-              </span>
-            </div>
-            <div className="sync-kpi-value">
-              {systemStatus?.remote_pull?.ssh_host || "colorcode-vm"}
-            </div>
-            <div className="sync-kpi-meta">
-              <span>Default GPU: {defaultGpu}</span>
-              <span>Stations: {systemStatus?.scheduled_stations?.length ?? cacheStations.length}</span>
-            </div>
-            {cacheStations.length > 0 && (
-              <div className="sync-chip-list">
-                {cacheStations.slice(0, 6).map((st) => (
-                  <span key={st.id} className={`sync-mini-chip${st.up_to_date ? "" : " is-muted"}`} title={st.cache_summary}>
-                    {st.id}: {st.breakdown}
-                  </span>
-                ))}
-                {cacheStations.length > 6 && (
-                  <span className="sync-mini-chip is-muted">+{cacheStations.length - 6} more</span>
+            {/* 3. Live Colab Progress Table (from OCI) */}
+            <div className="admin-settings-section">
+              <div className="sync-section-head">
+                <div>
+                  <h3>Live OCI Colab Progress</h3>
+                  <p className="sync-section-sub">
+                    Station/stage summary table from <code>logs/colab_progress.txt</code> on OCI.
+                  </p>
+                </div>
+                {ociStatus?.checked_at && (
+                  <span className="sync-mini-chip">Checked {formatTimestamp(ociStatus.checked_at)}</span>
                 )}
               </div>
-            )}
-          </article>
-        </div>
+              {ociStatus?.colab_progress ? (
+                <pre className="sync-colab-progress-pre">{ociStatus.colab_progress}</pre>
+              ) : (
+                <p className="sync-empty-state">
+                  {ociStatus?.available
+                    ? "No active or recent Colab progress table on OCI."
+                    : "OCI offline — click Refresh OCI to fetch live progress."}
+                </p>
+              )}
+            </div>
+          </>
+        )}
 
-        {/* 2. Run Pipeline Sync Card */}
+        {activeTab === "run" && (
+          <>
+            {/* 2. Run Pipeline Sync Card */}
         <div className="admin-settings-section">
           <div className="sync-section-head">
             <div>
@@ -830,8 +1092,11 @@ export const SyncJobsPanel: React.FC = () => {
             </div>
           )}
         </div>
+          </>
+        )}
 
-        {/* 4. Recurring Schedules Card */}
+        {activeTab === "schedules" && (
+        /* 4. Recurring Schedules Card */
         <div className="admin-settings-section">
           <div className="sync-section-head">
             <div>
@@ -1079,6 +1344,7 @@ export const SyncJobsPanel: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </div>
     </section>
   );

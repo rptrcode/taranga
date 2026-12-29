@@ -14,6 +14,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from .interfaces import (
     ColabUsageProviderProtocol,
     ConsoleLogProviderProtocol,
+    OciStatusProviderProtocol,
     SyncCommandRunnerProtocol,
     SyncConfigProviderProtocol,
     SyncJobsRepositoryProtocol,
@@ -47,6 +48,7 @@ class SyncJobsService:
         system_status_provider: SystemStatusProviderProtocol,
         console_log_provider: ConsoleLogProviderProtocol,
         config_provider: SyncConfigProviderProtocol,
+        oci_status_provider: OciStatusProviderProtocol | None = None,
         on_schedule_change: Callable[[], None] | None = None,
     ) -> None:
         self._repo = repository
@@ -55,10 +57,14 @@ class SyncJobsService:
         self._status_provider = system_status_provider
         self._console_provider = console_log_provider
         self._config_provider = config_provider
+        self._oci_provider = oci_status_provider
         self._on_schedule_change = on_schedule_change
         self._colab_lock = threading.Lock()
         self._colab_cache_ts: float = 0.0
         self._colab_cache_data: dict[str, Any] | None = None
+        self._oci_lock = threading.Lock()
+        self._oci_cache_ts: float = 0.0
+        self._oci_cache_data: dict[str, Any] | None = None
         self._launch_lock = threading.Lock()
         self._on_job_failed: Callable[[dict[str, Any]], None] | None = None
 
@@ -138,6 +144,28 @@ class SyncJobsService:
         with self._colab_lock:
             self._colab_cache_ts = time.monotonic()
             self._colab_cache_data = dict(fresh)
+        return {**fresh, "cached": False}
+
+    def get_oci_status(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Return OCI watcher health, disk, bulletin WAV queue, and live Colab progress table (60s TTL)."""
+        cfg = self._config_provider.get_config()
+        if self._oci_provider is None:
+            return {
+                "available": False,
+                "ssh_host": cfg.ssh_host,
+                "error": "OCI status provider is not configured.",
+                "cached": False,
+            }
+        ttl = 60.0
+        now = time.monotonic()
+        with self._oci_lock:
+            if not refresh and self._oci_cache_data is not None and (now - self._oci_cache_ts) < ttl:
+                return {**self._oci_cache_data, "cached": True}
+
+        fresh = self._oci_provider.fetch_oci_status(cfg)
+        with self._oci_lock:
+            self._oci_cache_ts = time.monotonic()
+            self._oci_cache_data = dict(fresh)
         return {**fresh, "cached": False}
 
     def list_jobs(self, *, limit: int = 25) -> dict[str, Any]:

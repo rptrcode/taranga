@@ -15,6 +15,10 @@ def get_colab_usage(client: TarangaApiClient, *, refresh: bool = False) -> dict[
     return client.get("/api/colab/usage", params={"refresh": str(refresh).lower()})
 
 
+def get_oci_status(client: TarangaApiClient, *, refresh: bool = False) -> dict[str, Any]:
+    return client.get("/api/sync/oci-status", params={"refresh": str(refresh).lower()})
+
+
 def list_jobs(client: TarangaApiClient, *, limit: int = 25) -> dict[str, Any]:
     return client.get("/api/jobs", params={"limit": limit})
 

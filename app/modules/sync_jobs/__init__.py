@@ -6,6 +6,7 @@ from .providers import (
     ColabCliUsageProvider,
     FileSystemConsoleLogProvider,
     FileSystemSystemStatusProvider,
+    SshOciStatusProvider,
     SubprocessSyncCommandRunner,
     build_sync_cli_command,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "ColabCliUsageProvider",
     "FileSystemConsoleLogProvider",
     "FileSystemSystemStatusProvider",
+    "SshOciStatusProvider",
     "SubprocessSyncCommandRunner",
     "SyncJobsRepository",
     "SyncJobsService",
