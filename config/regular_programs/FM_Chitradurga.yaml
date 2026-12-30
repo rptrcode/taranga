@@ -47,6 +47,14 @@ programs:
       kn: "ಆರೋಗ್ಯಬಿಂದು"
       en: "Arogya Bindu"
     cleanup_kn_prefixes: ["ಆರೋಗ್ಯ ಬಿಂದು", "ಆರೋಗ್ಯವಿಂದು"]
+  - time: "06:55-07:00"
+    title:
+      kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Sanskrit News"
+  - time: ["07:05-07:15", "12:00-12:05", "14:30-14:40", "18:40-18:50"]
+    title:
+      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
+      en: "Pradesha Samachara"
   - time: "07:15-07:30"
     days: [Monday, Tuesday, Sunday]
     title:
