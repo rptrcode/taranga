@@ -1,6 +1,11 @@
 """Modular native schedule extractor subpackage for `app/modules/pipeline/`."""
 
-from .archive_matcher import attach_archive_coverage, index_archive_files
+from .archive_matcher import (
+    attach_archive_coverage,
+    build_station_alias_map,
+    build_unscheduled_slots,
+    index_archive_files,
+)
 from .regular_slots import (
     apply_configured_regular_programs,
     detect_regular_program_clusters,
@@ -18,6 +23,8 @@ __all__ = [
     "TranscriptGroup",
     "apply_configured_regular_programs",
     "attach_archive_coverage",
+    "build_station_alias_map",
+    "build_unscheduled_slots",
     "detect_regular_program_clusters",
     "extract_station_transcript_days",
     "extract_timed_segments",

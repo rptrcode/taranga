@@ -472,6 +472,17 @@ a {
   cursor: default;
 }
 
+.program-card.is-unscheduled {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--border) 80%, var(--muted));
+  opacity: 0.92;
+}
+
+.program-card.is-unscheduled.is-playing {
+  border-style: solid;
+  opacity: 1;
+}
+
 /* ---------- Distinct Card-Level Theme Designs ---------- */
 
 /* 1. Vivid: full-bleed topic-colored gradient card (classic Taranga look) */
@@ -513,6 +524,7 @@ a {
 :root[data-carousel-theme="vivid"] .topic-badge,
 :root[data-carousel-theme="vivid"] .clips-badge,
 :root[data-carousel-theme="vivid"] .no-audio-badge,
+:root[data-carousel-theme="vivid"] .unscheduled-badge,
 :root[data-carousel-theme="vivid"] .tag-pill {
   background: rgba(15, 23, 42, 0.24);
   border-color: rgba(255, 255, 255, 0.24);
@@ -678,7 +690,8 @@ a {
 }
 
 .clips-badge,
-.no-audio-badge {
+.no-audio-badge,
+.unscheduled-badge {
   font-size: 0.7rem;
   font-weight: 700;
   padding: 0.14rem 0.48rem;

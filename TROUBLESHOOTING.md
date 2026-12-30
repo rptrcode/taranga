@@ -2,6 +2,18 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Recorded Archive Files Missing From Schedule (Bulletin-Less Stations Like `FM_Amrutvarshini` and Partial-Day Gaps)
+
+- **Symptoms:** Stations without schedule bulletins (such as `FM_Amrutvarshini`) show `"No schedule available"` (`days: {}`) even though `.m4a` recordings exist in `fm_archive`, and partially-transcribed days hide recordings that fall in unscheduled time gaps.
+- **Root Cause:**
+  1. `config/stations.yaml` defines `FM_Amrutvarshini` whereas Shravana/archive folders use `Amrutvarshini`; `index_archive_files()` (`app/modules/pipeline/extractor/archive_matcher.py`) indexed by raw folder name without alias mapping, so `extract_stage.py` found zero files for `FM_Amrutvarshini`.
+  2. `extract_stage.py` only generated fallback slots when `if not slots:` (completely empty day), so any recording outside existing slot windows on partially-scheduled days was silently dropped.
+- **Fix ([`config/stations.yaml`](config/stations.yaml), [`config/ui_strings.yaml`](config/ui_strings.yaml), [`app/modules/pipeline/extractor/archive_matcher.py`](app/modules/pipeline/extractor/archive_matcher.py), [`app/modules/pipeline/extract_stage.py`](app/modules/pipeline/extract_stage.py), [`app/modules/pipeline/extractor/regular_slots.py`](app/modules/pipeline/extractor/regular_slots.py), [`app/modules/schedules/service.py`](app/modules/schedules/service.py), [`app/modules/sync_jobs/health.py`](app/modules/sync_jobs/health.py), [`frontend/src/modules/schedules/SchedulesPanel.tsx`](frontend/src/modules/schedules/SchedulesPanel.tsx), [`frontend/src/styles/app.css`](frontend/src/styles/app.css), [`app/cli/modules/schedules/view.py`](app/cli/modules/schedules/view.py)):**
+  - Added `archive_aliases: [Amrutvarshini]` in `config/stations.yaml` and wired `build_station_alias_map()` into `index_archive_files()` and `sync_jobs/health.py`.
+  - Updated `attach_archive_coverage()` to return unmatched recordings and added `build_unscheduled_slots()` to group unmatched files by clock hour into compact `unscheduled: True` slots inline in chronological order (excluded from Regular Programs clustering and keyword search).
+  - Rendered `unscheduled` cards with dashed muted styling and localized `Unscheduled` / `ವೇಳಾಪಟ್ಟಿ ಇಲ್ಲ` badges in Web UI, and `[unscheduled]` tags in the CLI.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/pipeline/test_extract_stage.py tests/modules/schedules/ tests/modules/sync_jobs/test_service.py tests/cli/test_cli.py tests/test_documentation.py`, `npm --prefix frontend test -- --run`, and `npm --prefix frontend run build`, then run `extract --apply` and confirm `web/data/FM_Amrutvarshini.json` populates hourly playable slots.
+
 ## Pipeline State Diagram Shows Empty Substage Circles and No Live Upload/Station Details
 
 - **Symptoms:** In **Sync & Health → Pipeline State**, active jobs show empty `○` substage nodes (e.g., `Provision & Upload`) with only static description text instead of live file upload counts, stations being processed, or per-stage log metrics, and `Extract & Maintain` can appear before `Prep WAVs` / `Colab GPU`.

@@ -14,11 +14,12 @@ from app.core.exceptions import ValidationError
 from .extractor import (
     apply_configured_regular_programs,
     attach_archive_coverage,
+    build_station_alias_map,
+    build_unscheduled_slots,
     detect_regular_program_clusters,
     extract_station_transcript_days,
     index_archive_files,
     load_station_regular_programs,
-    period_from_minutes,
 )
 from .models import BulletinWindow, ExtractResult
 
@@ -51,8 +52,14 @@ def extract_schedules(
 
     stations_raw = load_yaml_mapping(station_config_path).get("stations")
     stations_cfg = stations_raw if isinstance(stations_raw, dict) else {}
+    station_aliases = build_station_alias_map(stations_cfg)
+    ui_strings = load_yaml_mapping(station_config_path.parent / "ui_strings.yaml")
+    kn_strings = ui_strings.get("kn") if isinstance(ui_strings.get("kn"), dict) else {}
+    en_strings = ui_strings.get("en") if isinstance(ui_strings.get("en"), dict) else {}
+    unsched_title_kn = str(kn_strings.get("unscheduled_recording_title") or "ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ")
+    unsched_title_en = str(en_strings.get("unscheduled_recording_title") or "Recorded Broadcast")
     aliases = _load_heading_aliases(program_headings_path)
-    archive_index = index_archive_files(archive_dir)
+    archive_index = index_archive_files(archive_dir, station_aliases=station_aliases)
 
     allowed = set(stations_filter) if stations_filter else None
     data_dir = resolved_web / "data"
@@ -91,32 +98,23 @@ def extract_schedules(
         configured_regulars = load_station_regular_programs(regular_programs_dir, station_id)
         apply_configured_regular_programs(days_map, configured_regulars)
 
-        # Attach archive coverage; only fall back to `Broadcast (HH:MM)` if a day has neither
-        # parsed bulletin slots nor configured regular-program slots.
+        # Attach archive coverage to scheduled slots, and group any remaining unmatched
+        # recordings (full-day for bulletin-less stations, or partial-day schedule gaps)
+        # into clean hourly `unscheduled: True` slots.
         for iso_day, recordings in sorted(archive_by_day.items()):
             day_obj = days_map[iso_day]
             slots = day_obj["slots"]
-            if not slots:
-                for chunk_min, rel_path in recordings:
-                    c_min = chunk_min if chunk_min is not None else 0
-                    hhmm = f"{c_min // 60:02d}:{c_min % 60:02d}"
-                    slots.append({
-                        "time": hhmm,
-                        "period": period_from_minutes(c_min),
-                        "time_kn": "",
-                        "program": {"kn": f"ಪ್ರಸಾರ ({hhmm})", "en": f"Broadcast ({hhmm})", "rom": ""},
-                        "title_unverified": True,
-                        "expected_from_schedule": False,
-                        "sources": [],
-                        "has_conflict": False,
-                        "conflicts": [],
-                        "archived": True,
-                        "archive_coverage": "full",
-                        "archive_files": [rel_path],
-                    })
+            unmatched = attach_archive_coverage(slots, recordings, chunk_duration_min=chunk_duration_min)
+            if unmatched:
+                slots.extend(
+                    build_unscheduled_slots(
+                        unmatched,
+                        chunk_duration_min=chunk_duration_min,
+                        title_kn=unsched_title_kn,
+                        title_en=unsched_title_en,
+                    )
+                )
                 slots.sort(key=lambda s: s["time"])
-            else:
-                attach_archive_coverage(slots, recordings, chunk_duration_min=chunk_duration_min)
 
         days_map = dict(sorted(days_map.items()))
         regular_clusters = detect_regular_program_clusters(days_map)

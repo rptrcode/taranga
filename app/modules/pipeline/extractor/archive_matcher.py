@@ -12,12 +12,34 @@ from ..models import (
     parse_chunk_time_minutes,
     parse_date_dir,
 )
-from .time_parser import hhmm_to_minutes
+from .time_parser import hhmm_to_minutes, minutes_to_hhmm, period_from_minutes
 
 
-def index_archive_files(archive_dir: Path) -> dict[str, dict[str, list[tuple[int | None, str]]]]:
+def build_station_alias_map(stations_cfg: dict[str, Any] | None) -> dict[str, str]:
+    """Build `{archive_folder_alias: canonical_station_id}` from `config/stations.yaml`."""
+    aliases: dict[str, str] = {}
+    if not isinstance(stations_cfg, dict):
+        return aliases
+    for station_id, meta in stations_cfg.items():
+        if not isinstance(station_id, str) or not isinstance(meta, dict):
+            continue
+        raw_aliases = meta.get("archive_aliases")
+        if isinstance(raw_aliases, list):
+            for raw in raw_aliases:
+                clean = str(raw or "").strip()
+                if clean:
+                    aliases[clean] = station_id
+    return aliases
+
+
+def index_archive_files(
+    archive_dir: Path,
+    *,
+    station_aliases: dict[str, str] | None = None,
+) -> dict[str, dict[str, list[tuple[int | None, str]]]]:
     """Index archive audio files by `station_id -> iso_date -> [(chunk_min, rel_path)]`."""
     index: dict[str, dict[str, list[tuple[int | None, str]]]] = {}
+    alias_map = station_aliases or {}
     root = Path(archive_dir)
     if not root.is_dir():
         return index
@@ -37,8 +59,9 @@ def index_archive_files(archive_dir: Path) -> dict[str, dict[str, list[tuple[int
                 break
         if rec_date is None or not station_id:
             continue
+        canonical_id = alias_map.get(station_id, station_id)
         chunk_min = parse_chunk_time_minutes(path.name)
-        index.setdefault(station_id, {}).setdefault(rec_date.isoformat(), []).append((chunk_min, rel.as_posix()))
+        index.setdefault(canonical_id, {}).setdefault(rec_date.isoformat(), []).append((chunk_min, rel.as_posix()))
 
     for by_day in index.values():
         for recs in by_day.values():
@@ -67,13 +90,14 @@ def attach_archive_coverage(
     recordings: list[tuple[int | None, str]],
     *,
     chunk_duration_min: int = 15,
-) -> None:
-    """Attach `archive_files`, `archived`, and `archive_coverage` (`full`/`partial`/`missing`) to slots."""
+) -> list[tuple[int | None, str]]:
+    """Attach `archive_files`, `archived`, and `archive_coverage` to slots; return unmatched recordings."""
     if not slots:
-        return
+        return list(recordings)
     slots.sort(key=lambda s: s["time"])
     dur = max(1, chunk_duration_min)
     slot_mins = [hhmm_to_minutes(str(s.get("time") or "")) for s in slots]
+    matched_any: set[str] = set()
 
     for idx, slot in enumerate(slots):
         start_m = slot_mins[idx]
@@ -107,6 +131,7 @@ def attach_archive_coverage(
             ov_e = min(end_m, c_end)
             if ov_e > ov_s:
                 matched_files.append(rel_path)
+                matched_any.add(rel_path)
                 overlaps.append((ov_s, ov_e))
 
         unique_files = sorted(set(matched_files))
@@ -121,3 +146,55 @@ def attach_archive_coverage(
         slot["archive_files"] = unique_files
         slot["archived"] = bool(unique_files)
         slot["archive_coverage"] = coverage
+
+    return [item for item in recordings if item[1] not in matched_any]
+
+
+def build_unscheduled_slots(
+    recordings: list[tuple[int | None, str]],
+    *,
+    chunk_duration_min: int = 15,
+    title_kn: str = "ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ",
+    title_en: str = "Recorded Broadcast",
+) -> list[dict[str, Any]]:
+    """Group unmatched recordings by clock hour into compact synthetic `unscheduled: True` slots."""
+    if not recordings:
+        return []
+    dur = max(1, chunk_duration_min)
+    buckets: dict[int, list[tuple[int, str]]] = {}
+    for chunk_min, rel_path in recordings:
+        c_min = chunk_min if chunk_min is not None else 0
+        hour_bucket = c_min // 60
+        buckets.setdefault(hour_bucket, []).append((c_min, rel_path))
+
+    synthetic: list[dict[str, Any]] = []
+    for hour_bucket in sorted(buckets.keys()):
+        items = sorted(buckets[hour_bucket], key=lambda item: (item[0], item[1]))
+        start_min = items[0][0]
+        end_min = max(
+            c_min + parse_chunk_duration_minutes(rel_path, default_min=dur)
+            for c_min, rel_path in items
+        )
+        end_min = min(end_min, 24 * 60)
+        start_hhmm = minutes_to_hhmm(start_min)
+        end_hhmm = f"{end_min // 60:02d}:{end_min % 60:02d}"
+        files = sorted({rel_path for _, rel_path in items})
+        synthetic.append({
+            "time": start_hhmm,
+            "end_time": end_hhmm,
+            "period": period_from_minutes(start_min),
+            "time_kn": "",
+            "program": {"kn": title_kn, "en": title_en, "rom": ""},
+            "heading": {"kn": title_kn, "en": title_en, "rom": ""},
+            "subheading": {"kn": "", "en": "", "rom": ""},
+            "unscheduled": True,
+            "title_unverified": True,
+            "expected_from_schedule": False,
+            "sources": [],
+            "has_conflict": False,
+            "conflicts": [],
+            "archived": True,
+            "archive_coverage": "full",
+            "archive_files": files,
+        })
+    return synthetic

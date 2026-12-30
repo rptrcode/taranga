@@ -208,7 +208,7 @@ def collect_station_health(
                             en_title = (
                                 str(prog.get("en", "")) if isinstance(prog, dict) else str(sl.get("program_en") or prog or "")
                             )
-                            if en_title.strip().startswith("Broadcast ("):
+                            if sl.get("unscheduled") or en_title.strip().startswith("Broadcast ("):
                                 placeholder_slots += 1
                         playable_coverage_pct = (
                             round((playable / latest_day_slots) * 100) if latest_day_slots > 0 else 0
@@ -270,27 +270,41 @@ def collect_station_health(
                 "category": "transcription",
                 "message": f"{st_id}: {untranscribed_days} recent recorded day(s) awaiting transcription",
             })
-        if placeholder_slots > 0:
+        if has_bulletins and placeholder_slots > 0:
             alerts.append({
                 "level": "warn",
                 "station_id": st_id,
                 "category": "schedule",
-                "message": f"{st_id}: {placeholder_slots} 'Broadcast (HH:MM)' placeholder slot(s) on {latest_sched_date}",
+                "message": f"{st_id}: {placeholder_slots} unscheduled/placeholder slot(s) on {latest_sched_date}",
             })
 
     return rows, alerts
 
 
-_SHRAVANA_STATION_ALIASES: dict[str, str] = {
-    "Amrutvarshini": "FM_Amrutvarshini",
-}
+_STATIONS_YAML_PATH = Path(__file__).resolve().parents[3] / "config" / "stations.yaml"
 _CAPTURE_STALLED_AGE_SEC = 120
 _FFMPEG_ARCHIVE_RE = re.compile(r"fm_archive/[^/\s]+/([^/\s]+)/")
 
 
+def _load_capture_station_aliases() -> dict[str, str]:
+    raw_stations = load_yaml_mapping(_STATIONS_YAML_PATH).get("stations")
+    aliases: dict[str, str] = {}
+    if isinstance(raw_stations, dict):
+        for st_id, meta in raw_stations.items():
+            if not isinstance(st_id, str) or not isinstance(meta, dict):
+                continue
+            raw_list = meta.get("archive_aliases")
+            if isinstance(raw_list, list):
+                for alias in raw_list:
+                    clean = str(alias or "").strip()
+                    if clean:
+                        aliases[clean] = st_id
+    return aliases
+
+
 def _normalize_capture_station(raw: str) -> str:
     clean = raw.strip()
-    return _SHRAVANA_STATION_ALIASES.get(clean, clean)
+    return _load_capture_station_aliases().get(clean, clean)
 
 
 class SshOciStatusProvider:

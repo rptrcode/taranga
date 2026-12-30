@@ -393,6 +393,82 @@ class ExtractStageTests(unittest.TestCase):
         self.assertEqual(by_time["20:30"]["heading"], {"kn": "ಆಯುಷ್ವಾಣಿ", "en": "Ayushvani"})
         self.assertEqual(by_time["20:30"]["configured_program_tag"], "ಆಯುಷ್ವಾಣಿ")
 
+    def test_extract_aliases_and_hourly_unscheduled_slots_for_empty_and_partial_days(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transcripts = root / "transcripts"
+            archive = root / "archive"
+            web_dir = root / "web"
+            cfg_dir = root / "config"
+            cfg_dir.mkdir(parents=True)
+
+            # Bulletin-less station using archive folder alias `Amrutvarshini` -> `FM_Amrutvarshini`
+            amrut_day = archive / "Week53" / "281226_Monday" / "Amrutvarshini"
+            amrut_day.mkdir(parents=True)
+            for fname in ("0600_281226.m4a", "0615_281226.m4a", "0630_281226.m4a", "0700_281226_60m.m4a"):
+                (amrut_day / fname).write_bytes(b"audio")
+
+            # Scheduled station with a morning slot and unmatched afternoon recordings
+            mys_tx = transcripts / "AIR_Mysuru"
+            mys_tx.mkdir(parents=True)
+            (mys_tx / "281226_combined_clean_kannada.txt").write_text("0600 ಕಾರ್ಯಕ್ರಮಗಳು\n", encoding="utf-8")
+            (mys_tx / "281226_combined_english.txt").write_text("0600 Schedule\n", encoding="utf-8")
+            mys_day = archive / "Week53" / "281226_Monday" / "AIR_Mysuru"
+            mys_day.mkdir(parents=True)
+            for fname in ("0600_281226.m4a", "1400_281226.m4a", "1415_281226.m4a", "1500_281226.m4a"):
+                (mys_day / fname).write_bytes(b"audio")
+
+            stations_yaml = cfg_dir / "stations.yaml"
+            stations_yaml.write_text(
+                "stations:\n"
+                "  FM_Amrutvarshini:\n"
+                "    display_name: Amrutvarshini\n"
+                "    name_kn: ಅಮೃತವರ್ಷಿಣಿ\n"
+                "    archive_aliases:\n"
+                "      - Amrutvarshini\n"
+                "  AIR_Mysuru:\n"
+                "    display_name: Mysuru\n"
+                "    name_kn: ಮೈಸೂರು\n",
+                encoding="utf-8",
+            )
+            headings_yaml = cfg_dir / "program_headings.yaml"
+            headings_yaml.write_text("headings: []\n", encoding="utf-8")
+            ui_strings_yaml = cfg_dir / "ui_strings.yaml"
+            ui_strings_yaml.write_text(
+                "kn:\n  unscheduled_recording_title: ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ\n"
+                "en:\n  unscheduled_recording_title: Recorded Broadcast\n",
+                encoding="utf-8",
+            )
+
+            res = extract_schedules(
+                transcripts_dir=transcripts,
+                archive_dir=archive,
+                output_web_dir=web_dir,
+                station_config_path=stations_yaml,
+                program_headings_path=headings_yaml,
+                readonly_legacy_prefix=root / "legacy_ro",
+                apply=True,
+            )
+            self.assertEqual(set(res.stations_written), {"FM_Amrutvarshini", "AIR_Mysuru"})
+
+            amrut_payload = json.loads((web_dir / "data" / "FM_Amrutvarshini.json").read_text(encoding="utf-8"))
+            self.assertEqual(amrut_payload["regular_programs"], [])
+            amrut_slots = amrut_payload["days"]["2026-12-28"]["slots"]
+            self.assertEqual([(s["time"], s["end_time"]) for s in amrut_slots], [("06:00", "06:45"), ("07:00", "08:00")])
+            self.assertTrue(all(s["unscheduled"] for s in amrut_slots))
+            self.assertEqual(len(amrut_slots[0]["archive_files"]), 3)
+            self.assertEqual(len(amrut_slots[1]["archive_files"]), 1)
+
+            mys_payload = json.loads((web_dir / "data" / "AIR_Mysuru.json").read_text(encoding="utf-8"))
+            mys_slots = mys_payload["days"]["2026-12-28"]["slots"]
+            self.assertEqual(
+                [(s["time"], bool(s.get("unscheduled"))) for s in mys_slots],
+                [("06:00", False), ("14:00", True), ("15:00", True)],
+            )
+            self.assertEqual(mys_slots[1]["end_time"], "14:30")
+            self.assertEqual(len(mys_slots[1]["archive_files"]), 2)
+            self.assertEqual(mys_slots[2]["end_time"], "15:15")
+
 
 if __name__ == "__main__":
     unittest.main()

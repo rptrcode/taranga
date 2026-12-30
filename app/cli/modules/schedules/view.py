@@ -52,7 +52,8 @@ def render_schedule(
             t_start = str(slot.get("time") or "")
             t_end = str(slot.get("end_time") or "")
             t_label = f"{t_start}-{t_end}" if t_end else t_start
-            click.echo(f"  {t_label}  {display}")
+            unsched_tag = " [unscheduled]" if slot.get("unscheduled") else ""
+            click.echo(f"  {t_label}  {display}{unsched_tag}")
 
 
 def render_catalog(payload: dict[str, Any], *, as_json: bool = False) -> None:

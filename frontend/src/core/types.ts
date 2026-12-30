@@ -58,6 +58,7 @@ export interface ScheduleSlot {
   recordings?: Array<string | ArchiveFileRef>;
   is_regular?: boolean;
   regular_id?: string;
+  unscheduled?: boolean;
   source?: string;
   [key: string]: unknown;
 }

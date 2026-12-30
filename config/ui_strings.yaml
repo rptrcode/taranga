@@ -151,6 +151,8 @@ kn:
   live_bookmark_saved: ನೇರ ಕ್ಷಣ ಉಳಿಸಲಾಗಿದೆ — ಸಿಂಕ್ ನಂತರ ರೆಕಾರ್ಡಿಂಗ್ ಸೇರುತ್ತದೆ
   live_bookmark_exists: ಈಗಾಗಲೇ ಮೆಚ್ಚಿನವುಗಳಲ್ಲಿ ಇದೆ
   pending_recording_toast: ರೆಕಾರ್ಡಿಂಗ್ ಇನ್ನೂ ಸಿಂಕ್ ಆಗಿಲ್ಲ — ನಂತರ ಪ್ರಯತ್ನಿಸಿ.
+  unscheduled_recording_title: ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ
+  unscheduled_badge: ವೇಳಾಪಟ್ಟಿ ಇಲ್ಲ
 
 en:
   brand_title: Taranga
@@ -300,3 +302,5 @@ en:
   live_bookmark_saved: Live moment saved — will auto-link to recording after sync
   live_bookmark_exists: Already saved in Favorites
   pending_recording_toast: Recording not synced yet — check back after sync.
+  unscheduled_recording_title: Recorded Broadcast
+  unscheduled_badge: Unscheduled

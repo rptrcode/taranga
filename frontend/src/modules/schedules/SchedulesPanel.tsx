@@ -195,6 +195,8 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
               }
             };
 
+            const isUnscheduled = Boolean(slot.unscheduled);
+
             return (
               <article
                 key={cardKey}
@@ -202,7 +204,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                   if (isFocusedSlot) focusedCardRef.current = el;
                   if (isNowSlot) liveCardRef.current = el;
                 }}
-                className={`program-card${isCurrentSlot ? " is-playing" : ""}${isLiveNow ? " is-live-now" : ""}${!hasRecording ? " is-unrecorded" : ""}`}
+                className={`program-card${isCurrentSlot ? " is-playing" : ""}${isLiveNow ? " is-live-now" : ""}${!hasRecording ? " is-unrecorded" : ""}${isUnscheduled ? " is-unscheduled" : ""}`}
                 data-topic={topic?.id || "default"}
                 style={cardStyle}
                 role={hasRecording ? "button" : undefined}
@@ -255,6 +257,11 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                       </span>
                     )}
                     {!hasRecording && <span className="no-audio-badge">No audio</span>}
+                    {isUnscheduled && (
+                      <span className="unscheduled-badge">
+                        {translateUi(uiStrings, "unscheduled_badge", lang, "Unscheduled")}
+                      </span>
+                    )}
 
                     <div className="card-icon-actions" onClick={(e) => e.stopPropagation()}>
                       <button

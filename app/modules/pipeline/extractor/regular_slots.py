@@ -347,7 +347,7 @@ def detect_regular_program_clusters(
             kn = str(prog.get("kn") or "").strip()
             en = str(prog.get("en") or "").strip()
             rom = str(prog.get("rom") or "").strip()
-            if not hhmm or en.startswith("Broadcast ("):
+            if not hhmm or slot.get("unscheduled") or en.startswith("Broadcast ("):
                 continue
             label_key = (str(slot.get("configured_program_tag") or kn or en)).split()[0].lower()
             if not label_key:

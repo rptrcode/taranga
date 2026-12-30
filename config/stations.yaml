@@ -74,6 +74,8 @@ stations:
     icon_kn: ಅ
     icon_svg: /static/icons/cities/amrutvarshini.svg
     live_stream_url: https://airhlspush.pc.cdn.bitgravity.com/httppush/hlspbaudio028/hlspbaudio028_Auto.m3u8
+    archive_aliases:
+      - Amrutvarshini
   AIR_Hospet:
     display_name: Hospet
     name_kn: ಹೊಸಪೇಟೆ

@@ -226,7 +226,7 @@ class SchedulesService:
                     continue
                 slots = day.get("slots") if isinstance(day.get("slots"), list) else []
                 for slot in slots:
-                    if not isinstance(slot, dict):
+                    if not isinstance(slot, dict) or slot.get("unscheduled"):
                         continue
                     files = slot.get("archive_files")
                     archive_files = [str(f) for f in files] if isinstance(files, list) else []
