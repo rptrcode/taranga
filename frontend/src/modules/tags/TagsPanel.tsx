@@ -67,7 +67,7 @@ export const TagsPanel: React.FC = () => {
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
   const [stationFilter, setStationFilter] = useState("");
   const prevStationRef = useRef(activeStationId);
-  const [recordedOnly, setRecordedOnly] = useState(false);
+  const [recordedOnly, setRecordedOnly] = useState(true);
   const [visibleCount, setVisibleCount] = useState(TAGS_PAGE_SIZE);
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [ruleTag, setRuleTag] = useState("");
@@ -149,23 +149,23 @@ export const TagsPanel: React.FC = () => {
   const stationCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of programs) {
-      if ((!isAdmin || recordedOnly) && (!p.archive_files || p.archive_files.length === 0)) continue;
+      if (recordedOnly && (!p.archive_files || p.archive_files.length === 0)) continue;
       counts.set(p.station_id, (counts.get(p.station_id) || 0) + 1);
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  }, [programs, recordedOnly, isAdmin]);
+  }, [programs, recordedOnly]);
 
   const filteredPrograms = useMemo(() => {
     return programs.filter((p) => {
-      if ((!isAdmin || recordedOnly) && (!p.archive_files || p.archive_files.length === 0)) return false;
+      if (recordedOnly && (!p.archive_files || p.archive_files.length === 0)) return false;
       if (stationFilter && p.station_id !== stationFilter) return false;
       return true;
     });
-  }, [programs, recordedOnly, stationFilter, isAdmin]);
+  }, [programs, recordedOnly, stationFilter]);
 
   const displayedPrograms = filteredPrograms.slice(0, visibleCount);
   const remainingCount = Math.max(0, filteredPrograms.length - displayedPrograms.length);
-  const totalMatchingStationPool = recordedOnly || !isAdmin
+  const totalMatchingStationPool = recordedOnly
     ? programs.filter((p) => (p.archive_files || []).length > 0).length
     : programs.length;
 

@@ -375,6 +375,7 @@ describe("App shell", () => {
             time: "10:00",
             program: { kn: "ಆರೋಗ್ಯ ಕಾರ್ಯಕ್ರಮ", en: "Health Program" },
             tags: ["health"],
+            recorded_days_count: 2,
           },
         ],
       });
@@ -384,21 +385,35 @@ describe("App shell", () => {
     expect(screen.queryByText("Chintana")).not.toBeInTheDocument();
   });
 
-  it("hides unrecorded episode tiles from guests", async () => {
+  it("defaults Regulars to recorded-only and lets users toggle unrecorded episodes on/off", async () => {
     mockFetchForApp();
     render(<App />);
     await screen.findByText("Devotional Songs");
     fireEvent.click(screen.getByRole("button", { name: /Regulars/i }));
     await screen.findByText("Chintana");
+    const recToggle = screen.getByRole("button", { name: /Recorded only/i });
+    expect(recToggle).toHaveAttribute("aria-pressed", "true");
+
     const chintanaCard = screen.getByText("Chintana").closest(".regular-program-card");
     expect(chintanaCard).not.toBeNull();
     fireEvent.click(chintanaCard!.querySelector(".regular-expand-btn")!);
 
     expect(chintanaCard!.querySelectorAll(".regular-subtile")).toHaveLength(1);
     expect(chintanaCard!.querySelector(".no-audio-badge")).not.toBeInTheDocument();
+
+    // Toggle Recorded only OFF to reveal unrecorded episodes
+    fireEvent.click(recToggle);
+    expect(recToggle).toHaveAttribute("aria-pressed", "false");
+    expect(chintanaCard!.querySelectorAll(".regular-subtile")).toHaveLength(2);
+    expect(chintanaCard!.querySelector(".no-audio-badge")).toBeInTheDocument();
+
+    // Toggle Recorded only back ON
+    fireEvent.click(recToggle);
+    expect(recToggle).toHaveAttribute("aria-pressed", "true");
+    expect(chintanaCard!.querySelectorAll(".regular-subtile")).toHaveLength(1);
   });
 
-  it("filters tagged programs by recorded-only and opens topic tree in Tags view", async () => {
+  it("defaults Tags view to recorded-only, toggles on/off, and opens topic tree", async () => {
     mockFetchForApp();
     render(<App />);
     await screen.findByText("Devotional Songs");
@@ -415,10 +430,20 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /Vanitha Vihara/ })).toBeInTheDocument();
     expect(await screen.findAllByText("Regional News")).toHaveLength(1);
     expect(screen.getByText("Morning regional bulletin")).toBeInTheDocument();
-    expect(screen.getByText("Regional News")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Recorded only/i }));
-    expect(screen.getAllByText("Regional News")).toHaveLength(1);
+    const recBtn = screen.getByRole("button", { name: /Recorded only/i });
+    expect(recBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Pradesha Samachara")).not.toBeInTheDocument();
+
+    // Toggle Recorded only OFF to show unrecorded tagged programs too
+    fireEvent.click(recBtn);
+    expect(recBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Pradesha Samachara")).toBeInTheDocument();
+
+    // Toggle back ON
+    fireEvent.click(recBtn);
+    expect(recBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Pradesha Samachara")).not.toBeInTheDocument();
 
     // Open Topic -> Tags tree via breadcrumb and expand Music branch
     fireEvent.click(screen.getByRole("button", { name: /Health/ }));

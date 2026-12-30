@@ -35,7 +35,8 @@ class TestTarangaCliFrontend(unittest.TestCase):
                         "2026-04-10": {
                             "slots": [
                                 {"time": "06:30", "program": {"kn": "ಚಿಂತನ", "en": "Chintana"},
-                                 "subheading": {"kn": "ಇಂದಿನ ಚಿಂತನೆ", "en": "Thought for Today"}},
+                                 "subheading": {"kn": "ಇಂದಿನ ಚಿಂತನೆ", "en": "Thought for Today"},
+                                 "archive_files": ["mysuru/sample.mp3"]},
                             ]
                         }
                     }

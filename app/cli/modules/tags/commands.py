@@ -34,11 +34,19 @@ def tags_list(ctx: dict) -> None:
 
 @tags_group.command("programs")
 @click.option("--tag", default="", help="Filter by topic tag name.")
+@click.option(
+    "--recorded-only/--include-unrecorded",
+    default=True,
+    help="Show only programs with available recordings (default: on).",
+)
 @click.pass_obj
-def tags_programs(ctx: dict, tag: str) -> None:
+def tags_programs(ctx: dict, tag: str, recorded_only: bool) -> None:
     """List programs carrying a topic tag."""
     try:
         data = TagsCliApi(ctx["client"]).list_programs(tag=tag)
+        if recorded_only and isinstance(data, dict) and isinstance(data.get("programs"), list):
+            filtered = [p for p in data["programs"] if isinstance(p, dict) and (p.get("archive_files") or [])]
+            data = {**data, "programs": filtered, "count": len(filtered)}
         render_tagged_programs(data, as_json=ctx["as_json"])
     except CliApiError as exc:
         raise click.ClickException(str(exc)) from exc

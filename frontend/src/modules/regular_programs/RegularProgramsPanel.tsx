@@ -8,7 +8,6 @@ import { InlinePicker, TopicTreeBranch } from "../../core/TopicTree";
 import type { RegularProgramEpisode, RegularProgramGroup, StationScheduleData } from "../../core/types";
 import { resolveCarouselTopic, translateUi } from "../../core/uiHelpers";
 import { useFavoritesStore } from "../favorites/favoritesStore";
-import { useAuthStore } from "../auth/authStore";
 import { ClipDots } from "../player/ClipDots";
 import { InlineTilePlayer } from "../player/InlineTilePlayer";
 import { usePlayerStore } from "../player/playerStore";
@@ -113,8 +112,26 @@ function resolveGroupEpisodes(
   });
 }
 
+function groupHasRecording(
+  grp: RegularProgramGroup,
+  stationData: StationScheduleData | undefined,
+  lang: "kn" | "en",
+): boolean {
+  if (grp.episodes && grp.episodes.length > 0) {
+    return grp.episodes.some((ep) => (ep.archive_files?.length ?? 0) > 0);
+  }
+  if (typeof grp.recorded_days_count === "number") {
+    return grp.recorded_days_count > 0;
+  }
+  if (Array.isArray(grp.recorded_dates)) {
+    return grp.recorded_dates.length > 0;
+  }
+  return resolveGroupEpisodes(grp, stationData, lang, grp.time || grp.slot_time || "").some(
+    (ep) => ep.recordings.length > 0,
+  );
+}
+
 export const RegularProgramsPanel: React.FC = () => {
-  const isAdmin = useAuthStore((s) => s.authenticated);
   const groups = useRegularProgramsStore((s) => s.groups);
   const loading = useRegularProgramsStore((s) => s.loading);
   const error = useRegularProgramsStore((s) => s.error);
@@ -142,6 +159,7 @@ export const RegularProgramsPanel: React.FC = () => {
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showAllMap, setShowAllMap] = useState<Record<string, boolean>>({});
+  const [recordedOnly, setRecordedOnly] = useState(true);
   const [freqFilter, setFreqFilter] = useState<FrequencyFilter>("all");
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
   const [selectedTopicId, setSelectedTopicId] = useState(DEFAULT_TOPIC_SELECTION);
@@ -164,20 +182,27 @@ export const RegularProgramsPanel: React.FC = () => {
     () => (activeStationId ? groups.filter((g) => !g.station_id || g.station_id === activeStationId) : groups),
     [activeStationId, groups],
   );
+  const recordingFilteredGroups = useMemo(() => {
+    if (!recordedOnly) return stationGroups;
+    return stationGroups.filter((grp) => {
+      const grpStationId = grp.station_id || activeStationId;
+      return groupHasRecording(grp, scheduleCache[grpStationId], lang);
+    });
+  }, [stationGroups, recordedOnly, activeStationId, scheduleCache, lang]);
   const stationLabel = activeStationId ? getStationLabel(activeStationId, lang) : "";
 
   const counts = useMemo(() => {
     let daily = 0;
     let weekly = 0;
-    for (const grp of stationGroups) {
+    for (const grp of recordingFilteredGroups) {
       if (isDailyGroup(grp)) daily += 1;
       else weekly += 1;
     }
-    return { all: stationGroups.length, daily, weekly };
-  }, [stationGroups]);
+    return { all: recordingFilteredGroups.length, daily, weekly };
+  }, [recordingFilteredGroups]);
 
   const baseFilteredGroups = useMemo(() => {
-    return stationGroups.filter((grp) => {
+    return recordingFilteredGroups.filter((grp) => {
       const daily = isDailyGroup(grp);
       if (freqFilter === "daily" && !daily) return false;
       if (freqFilter === "weekly" && daily) return false;
@@ -185,7 +210,7 @@ export const RegularProgramsPanel: React.FC = () => {
       if (periodFilter !== "all" && getSlotPeriod(slotTime) !== periodFilter) return false;
       return true;
     });
-  }, [stationGroups, freqFilter, periodFilter]);
+  }, [recordingFilteredGroups, freqFilter, periodFilter]);
 
   const resolveGroupTopic = (grp: RegularProgramGroup) => {
     const slotTime = grp.time || grp.slot_time || "";
@@ -224,7 +249,8 @@ export const RegularProgramsPanel: React.FC = () => {
     return topicBuckets.filter((b) => b.id === selectedTopicFilterId);
   }, [topicBuckets, selectedTopicFilterId]);
 
-  const hasActiveFilters = freqFilter !== "all" || periodFilter !== "all" || selectedTopicFilterId !== "";
+  const hasActiveFilters =
+    freqFilter !== "all" || periodFilter !== "all" || selectedTopicFilterId !== "" || !recordedOnly;
 
   return (
     <section id="regular-programs-panel" className="canvas-panel">
@@ -273,6 +299,14 @@ export const RegularProgramsPanel: React.FC = () => {
             <div className="regulars-toolbar-actions">
               <button
                 type="button"
+                className={`regulars-chip tags-recorded-btn${recordedOnly ? " is-active" : ""}`}
+                aria-pressed={recordedOnly}
+                onClick={() => setRecordedOnly((v) => !v)}
+              >
+                {translateUi(uiStrings, "recorded_only", lang, "Recorded only")}
+              </button>
+              <button
+                type="button"
                 className={`regulars-chip${timeFiltersOpen || periodFilter !== "all" ? " is-active" : ""}`}
                 aria-expanded={timeFiltersOpen || periodFilter !== "all"}
                 onClick={() => setTimeFiltersOpen((v) => !v)}
@@ -286,6 +320,7 @@ export const RegularProgramsPanel: React.FC = () => {
                   className="btn btn-sm regulars-reset-btn"
                   aria-label="Reset filters"
                   onClick={() => {
+                    setRecordedOnly(true);
                     setFreqFilter("all");
                     setPeriodFilter("all");
                     setSelectedTopicId("");
@@ -385,7 +420,7 @@ export const RegularProgramsPanel: React.FC = () => {
           const isOpen = openKey === key;
           const stationData = scheduleCache[grpStationId];
           const resolvedEpisodes = resolveGroupEpisodes(grp, stationData, lang, title);
-          const allEpisodes = isAdmin ? resolvedEpisodes : resolvedEpisodes.filter((ep) => ep.recordings.length > 0);
+          const allEpisodes = recordedOnly ? resolvedEpisodes.filter((ep) => ep.recordings.length > 0) : resolvedEpisodes;
           const latestPlayable = allEpisodes.find((ep) => ep.recordings.length > 0);
           const episodeCount =
             allEpisodes.length || grp.recorded_days_count || grp.days_count || (grp.dates?.length ?? 0);
