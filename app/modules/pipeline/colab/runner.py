@@ -28,8 +28,11 @@ from .batcher import (
 )
 from .lease import (
     ColabSessionLease,
+    append_session_audit_log,
     clear_session_lease,
+    extract_colab_endpoint,
     is_lease_protecting_session,
+    parse_colab_sessions_endpoints,
     parse_colab_status_sessions,
     read_session_lease,
     touch_session_lease,
@@ -146,10 +149,20 @@ class ColabCliStageRunner:
                 else (Path(default_root) / "logs" / "colab_lease.json" if default_root else None)
             )
         )
+        self._session_log_path = (
+            self._progress_path.with_name("colab_sessions.log")
+            if self._progress_path is not None
+            else (
+                self._lease_path.with_name("colab_sessions.log")
+                if self._lease_path is not None
+                else (Path(default_root) / "logs" / "colab_sessions.log" if default_root else None)
+            )
+        )
         self._tracker: ColabProgressTracker | None = None
         self._lifecycle_lock = threading.Lock()
         self._active_proc: subprocess.Popen[str] | None = None
         self._active_session: str | None = None
+        self._active_endpoint: str | None = None
         self._active_colab_exe: str | None = None
         self._last_lease_touch: float = 0.0
 
@@ -382,9 +395,20 @@ class ColabCliStageRunner:
             combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
             lowered = combined.lower()
             if proc.returncode == 0 or any(hint in lowered for hint in _ALREADY_STOPPED_HINTS):
+                endpoint = self._active_endpoint if session_name == self._active_session else None
                 clear_session_lease(self._lease_path, session_name=session_name)
+                append_session_audit_log(
+                    self._session_log_path,
+                    event="stop",
+                    session_name=session_name,
+                    endpoint=endpoint,
+                    detail=reason or None,
+                )
+                if session_name == self._active_session:
+                    self._active_endpoint = None
                 suffix = f" ({reason})" if reason else ""
-                self._emit(f"[colab] Stopped session '{session_name}'{suffix}.")
+                ep_suffix = f" endpoint={endpoint}" if endpoint else ""
+                self._emit(f"[colab] Stopped session '{session_name}'{ep_suffix}{suffix}.")
                 return True
             last_detail = combined[:240] or f"exit {proc.returncode}"
             if attempt < attempts:
@@ -489,6 +513,18 @@ class ColabCliStageRunner:
                 stopped.append(sess.session_name)
         return stopped
 
+    def _list_server_endpoints(self, colab_exe: str, *, timeout_sec: float = 30.0) -> set[str]:
+        """Query `colab sessions` for active server-side VM endpoint IDs (best-effort)."""
+        proc = self._invoke_cmd(
+            [colab_exe, "sessions"],
+            label="colab sessions",
+            stream=False,
+            timeout_sec=min(30.0, timeout_sec),
+        )
+        if proc.returncode != 0:
+            return set()
+        return parse_colab_sessions_endpoints(f"{proc.stdout or ''}\n{proc.stderr or ''}")
+
     def _provision_gpu(
         self,
         colab_exe: str,
@@ -506,17 +542,69 @@ class ColabCliStageRunner:
         for idx, cand in enumerate(gpu_candidates):
             self._emit(f"[colab] Provisioning {cand} runtime (session={session_name})...")
             for attempt in range(retries + 1):
+                before_endpoints = self._list_server_endpoints(colab_exe, timeout_sec=stop_timeout_sec)
+                append_session_audit_log(
+                    self._session_log_path,
+                    event="provision_start",
+                    session_name=session_name,
+                    gpu=cand,
+                    detail=f"attempt={attempt + 1}/{retries + 1}",
+                )
                 try:
-                    self._run_checked(
+                    proc = self._run_checked(
                         [colab_exe, "new", "-s", session_name, "--gpu", cand],
                         label=f"provision {cand}",
                         stream=True,
                         heartbeat_interval_sec=heartbeat_interval_sec,
                         timeout_sec=cmd_timeout_sec,
                     )
+                    endpoint = extract_colab_endpoint(f"{proc.stdout or ''}\n{proc.stderr or ''}")
+                    if not endpoint:
+                        after_endpoints = self._list_server_endpoints(colab_exe, timeout_sec=stop_timeout_sec)
+                        new_endpoints = sorted(after_endpoints - before_endpoints)
+                        if len(new_endpoints) == 1:
+                            endpoint = new_endpoints[0]
+                    with self._lifecycle_lock:
+                        self._active_endpoint = endpoint
+                    if endpoint and self._tracker is not None:
+                        self._tracker.set_endpoint(endpoint)
+                    if endpoint:
+                        lease = read_session_lease(self._lease_path)
+                        if lease is not None and lease.session_name == session_name:
+                            write_session_lease(
+                                self._lease_path,
+                                ColabSessionLease(
+                                    session_name=lease.session_name,
+                                    owner_pid=lease.owner_pid,
+                                    started_at=lease.started_at,
+                                    last_activity_at=time.time(),
+                                    max_runtime_sec=lease.max_runtime_sec,
+                                    endpoint=endpoint,
+                                ),
+                            )
+                    self._emit(
+                        f"[colab] Session READY: session={session_name} "
+                        f"endpoint={endpoint or '-'} gpu={cand} pid={os.getpid()}"
+                    )
+                    append_session_audit_log(
+                        self._session_log_path,
+                        event="provision_ready",
+                        session_name=session_name,
+                        endpoint=endpoint,
+                        gpu=cand,
+                    )
                     return cand
                 except ServiceUnavailableError as exc:
                     last_err = exc
+                    failed_ep = extract_colab_endpoint(str(exc))
+                    append_session_audit_log(
+                        self._session_log_path,
+                        event="provision_failed",
+                        session_name=session_name,
+                        endpoint=failed_ep,
+                        gpu=cand,
+                        detail=str(exc)[:180],
+                    )
                     # Defensive cleanup in case `colab new` allocated a VM before timing out/erroring.
                     self._stop_session(
                         colab_exe,
@@ -525,6 +613,19 @@ class ColabCliStageRunner:
                         timeout_sec=stop_timeout_sec,
                         reason="cleanup after failed provision",
                     )
+                    after_endpoints = self._list_server_endpoints(colab_exe, timeout_sec=stop_timeout_sec)
+                    leaked_endpoints = sorted(after_endpoints - before_endpoints)
+                    for leaked_ep in leaked_endpoints:
+                        self._emit(
+                            f"[colab] Detected leaked untracked VM '{leaked_ep}' after failed provision; stopping..."
+                        )
+                        self._stop_session(
+                            colab_exe,
+                            leaked_ep,
+                            retries=min(2, stop_retries),
+                            timeout_sec=stop_timeout_sec,
+                            reason="cleanup leaked untracked VM after failed provision",
+                        )
                     if attempt < retries:
                         self._emit(
                             f"[colab] {cand} unavailable; retry {attempt + 1}/{retries} in {retry_wait_sec}s..."

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.syndication import load_syndicated_catalog
+
 from .interfaces import (
     RegularCatalogProviderProtocol,
     RegularScheduleProviderProtocol,
@@ -349,13 +351,27 @@ class RegularProgramsService:
             corpus
         )
 
+        catalog = load_syndicated_catalog()
+        # Index all stations carrying each (syndicated_id, time) across the full corpus.
+        syn_stations_by_key: dict[tuple[str, str], set[str]] = {}
+        for st_id, st_items in items_by_station.items():
+            for item in st_items:
+                prog = item.get("program") or {}
+                syn_id = catalog.resolve_id(
+                    title_kn=str(prog.get("kn") or ""),
+                    title_en=str(prog.get("en") or ""),
+                )
+                if syn_id:
+                    syn_stations_by_key.setdefault((syn_id, item["time"]), set()).add(st_id)
+
         target_stations = (
             [station_id.strip()]
             if station_id and station_id.strip()
             else sorted(items_by_station.keys())
         )
+        single_station_mode = bool(station_id and station_id.strip())
 
-        items: list[dict[str, Any]] = []
+        raw_items: list[dict[str, Any]] = []
         for st_id in target_stations:
             for item in items_by_station.get(st_id, []):
                 tags = (
@@ -363,7 +379,79 @@ class RegularProgramsService:
                     if hidden
                     else list(item["tags"])
                 )
-                items.append({**item, "tags": tags})
+                prog = item.get("program") or {}
+                syn_id = catalog.resolve_id(
+                    title_kn=str(prog.get("kn") or ""),
+                    title_en=str(prog.get("en") or ""),
+                )
+                siblings = sorted(
+                    syn_stations_by_key.get((syn_id, item["time"]), {st_id}) if syn_id else set(),
+                    key=lambda s: catalog.station_rank(syn_id, s) if syn_id else (0, s),
+                )
+                raw_items.append(
+                    {
+                        **item,
+                        "tags": tags,
+                        "syndicated_id": syn_id,
+                        "syndicated_stations": siblings if len(siblings) > 1 else [],
+                    }
+                )
+
+        if single_station_mode:
+            items = raw_items
+        else:
+            # Deduplicate syndicated programs across stations by (syndicated_id, time).
+            deduped: list[dict[str, Any]] = []
+            syn_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for item in raw_items:
+                syn_id = item.get("syndicated_id")
+                if syn_id:
+                    syn_groups.setdefault((syn_id, item["time"]), []).append(item)
+                else:
+                    deduped.append(item)
+
+            weekday_order = {w: i for i, w in enumerate(_WEEKDAY_ORDER)}
+            for (syn_id, _clock), group in syn_groups.items():
+                group.sort(
+                    key=lambda it: (
+                        0 if it.get("recorded_days_count", 0) > 0 else 1,
+                        catalog.station_rank(syn_id, it["station_id"]),
+                        -int(it.get("recorded_days_count", 0)),
+                    )
+                )
+                primary = dict(group[0])
+                all_dates = sorted({d for it in group for d in (it.get("dates") or [])}, reverse=True)
+                rec_dates = sorted({d for it in group for d in (it.get("recorded_dates") or [])}, reverse=True)
+                merged_weekdays = sorted(
+                    {w for it in group for w in (it.get("weekdays") or [])},
+                    key=lambda w: weekday_order.get(w, 99),
+                )
+                merged_tags_map: dict[str, str] = {}
+                for it in group:
+                    for t in it.get("tags") or []:
+                        merged_tags_map.setdefault(t.lower(), t)
+                siblings = sorted(
+                    {it["station_id"] for it in group},
+                    key=lambda s: catalog.station_rank(syn_id, s),
+                )
+                spec = catalog.specs_by_id.get(syn_id)
+                if spec and (spec.title_kn or spec.title_en):
+                    prog = dict(primary.get("program") or {})
+                    if spec.title_kn:
+                        prog["kn"] = spec.title_kn
+                    if spec.title_en:
+                        prog["en"] = spec.title_en
+                    primary["program"] = prog
+                primary["dates"] = all_dates
+                primary["days_count"] = len(all_dates)
+                primary["recorded_dates"] = rec_dates
+                primary["recorded_days_count"] = len(rec_dates)
+                primary["weekdays"] = merged_weekdays
+                primary["tags"] = list(merged_tags_map.values())
+                primary["syndicated_id"] = syn_id
+                primary["syndicated_stations"] = siblings if len(siblings) > 1 else []
+                deduped.append(primary)
+            items = deduped
 
         items.sort(
             key=lambda item: (

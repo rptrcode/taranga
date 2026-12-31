@@ -577,6 +577,7 @@ class FileSystemScheduleCorpusProvider:
                             if isinstance(slot.get("subheading"), dict)
                             else {},
                             archive_files=list(slot.get("archive_files") or []),
+                            syndicated_id=str(slot.get("syndicated_id") or "").strip(),
                         )
                     )
 

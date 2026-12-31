@@ -217,6 +217,26 @@ function formatShortIsoDate(isoDate?: string | null): string {
   return isoDate;
 }
 
+function formatEpochTimestamp(epoch?: number | null): string {
+  if (typeof epoch !== "number" || !Number.isFinite(epoch) || epoch <= 0) return "—";
+  return formatTimestamp(new Date(epoch * 1000).toISOString());
+}
+
+function formatElapsedSince(epoch?: number | null): string {
+  if (typeof epoch !== "number" || !Number.isFinite(epoch) || epoch <= 0) return "—";
+  return `${formatDurationShort(Math.max(0, Date.now() / 1000 - epoch))} ago`;
+}
+
+function getColabBatchLabel(activity: string[]): string | null {
+  const batchLine = [...activity].reverse().find((line) => /\[colab\].*\bBatch\s+\d+\/\d+/i.test(line));
+  const match = batchLine?.match(/\bBatch\s+(\d+)\/(\d+)/i);
+  if (!match) return null;
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  const next = current < total ? ` · next ${current + 1}/${total}` : " · final batch";
+  return `${current}/${total} active${next}`;
+}
+
 export const SyncJobsPanel: React.FC = () => {
   const systemStatus = useSyncJobsStore((s) => s.systemStatus);
   const colabUsage = useSyncJobsStore((s) => s.colabUsage);
@@ -288,6 +308,18 @@ export const SyncJobsPanel: React.FC = () => {
     void loadAll();
     return () => closeStream();
   }, [loadAll, closeStream]);
+
+  useEffect(() => {
+    if (activeTab !== "health") return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        void refreshOciStatus(true, { silent: true });
+      }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, refreshOciStatus]);
 
   const displayedLogText = useMemo(
     () => (compactLogs ? compactLogLines(liveLogText) : liveLogText),
@@ -366,6 +398,11 @@ export const SyncJobsPanel: React.FC = () => {
     }
     return map;
   }, [ociStatus]);
+
+  const latestBatchActivity = [...(ociStatus?.colab_activity || [])]
+    .reverse()
+    .find((line) => /\bBatch\s+\d+\/\d+|\[BATCH->\]|\[HEARTBT\]/i.test(line));
+  const batchLabel = getColabBatchLabel(ociStatus?.colab_activity || []);
 
   const combinedAlerts = useMemo(() => {
     const list = [...localAlerts];
@@ -825,22 +862,99 @@ export const SyncJobsPanel: React.FC = () => {
                 <div>
                   <h3>Live OCI Colab Progress</h3>
                   <p className="sync-section-sub">
-                    Station/stage summary table from <code>logs/colab_progress.txt</code> on OCI.
+                    Active watcher run, queued bulletin audio, live stage activity, and OCI pipeline settings.
                   </p>
                 </div>
                 {ociStatus?.checked_at && (
-                  <span className="sync-mini-chip">Checked {formatTimestamp(ociStatus.checked_at)}</span>
+                  <span className="sync-mini-chip">Updated {formatTimestamp(ociStatus.checked_at)} · refreshes every 30s</span>
                 )}
               </div>
+              {ociStatus?.available && (
+                <>
+                  <div className="sync-kpi-meta">
+                    <span>
+                      Session: <strong>{ociStatus.colab_session?.session_name || "No active Colab lease"}</strong>
+                    </span>
+                    {ociStatus.colab_session?.started_at && (
+                      <span>Started {formatEpochTimestamp(ociStatus.colab_session.started_at)}</span>
+                    )}
+                    {ociStatus.colab_session?.last_activity_at && (
+                      <span>Last activity {formatElapsedSince(ociStatus.colab_session.last_activity_at)}</span>
+                    )}
+                  </div>
+                  {latestBatchActivity && (
+                    <div className="sync-banner is-info" role="status">
+                      <strong>{batchLabel ? `Batch ${batchLabel}` : "Current stage activity"}</strong>
+                      <pre className="sync-colab-progress-pre">{latestBatchActivity}</pre>
+                    </div>
+                  )}
+                  <div className="sync-health-detail-grid">
+                    <div>
+                      <h4>Pending WAV queue</h4>
+                      <p className="sync-section-sub">
+                        {ociStatus.pending_wavs?.total ?? 0} pending · ordered by station and filename
+                      </p>
+                      {ociStatus.pending_wav_sample?.length ? (
+                        <pre className="sync-colab-progress-pre">{ociStatus.pending_wav_sample.slice(0, 12).join("\n")}</pre>
+                      ) : (
+                        <p className="sync-empty-state">No WAVs currently queued.</p>
+                      )}
+                    </div>
+                    <div>
+                      <h4>OCI pipeline settings</h4>
+                      <div className="sync-chip-list">
+                        {typeof ociStatus.pipeline_config?.watcher?.debounce_sec === "number" && (
+                          <span className="sync-mini-chip">Debounce {ociStatus.pipeline_config.watcher.debounce_sec}s</span>
+                        )}
+                        {typeof ociStatus.pipeline_config?.watcher?.retry_interval_sec === "number" && (
+                          <span className="sync-mini-chip">Retry {formatDurationShort(ociStatus.pipeline_config.watcher.retry_interval_sec)}</span>
+                        )}
+                        {typeof ociStatus.pipeline_config?.watcher?.reconcile_interval_sec === "number" && (
+                          <span className="sync-mini-chip">Reconcile {formatDurationShort(ociStatus.pipeline_config.watcher.reconcile_interval_sec)}</span>
+                        )}
+                        {ociStatus.pipeline_config?.colab?.default_gpu && (
+                          <span className="sync-mini-chip">GPU {ociStatus.pipeline_config.colab.default_gpu}</span>
+                        )}
+                        {typeof ociStatus.pipeline_config?.colab?.max_batch_wavs === "number" && (
+                          <span className="sync-mini-chip">Up to {ociStatus.pipeline_config.colab.max_batch_wavs} WAVs/batch</span>
+                        )}
+                        {typeof ociStatus.pipeline_config?.colab?.batch_days === "number" && (
+                          <span className="sync-mini-chip">{ociStatus.pipeline_config.colab.batch_days}-day batch window</span>
+                        )}
+                        {ociStatus.pipeline_config?.today_live_sync?.interval_minutes && (
+                          <span className="sync-mini-chip">
+                            Local transcript sync every {ociStatus.pipeline_config.today_live_sync.interval_minutes}m
+                            {ociStatus.pipeline_config.today_live_sync.window_start_hhmm && ociStatus.pipeline_config.today_live_sync.window_end_hhmm
+                              ? ` · ${ociStatus.pipeline_config.today_live_sync.window_start_hhmm}–${ociStatus.pipeline_config.today_live_sync.window_end_hhmm} IST`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                      {ociStatus.pipeline_config?.pending_wavs_dir && (
+                        <p className="sync-section-sub">Queue path: <code>{ociStatus.pipeline_config.pending_wavs_dir}</code></p>
+                      )}
+                    </div>
+                  </div>
+                  {ociStatus.colab_activity?.length ? (
+                    <div className="sync-colab-live-activity">
+                      <h4>Recent watcher and Colab activity</h4>
+                      <pre className="sync-colab-progress-pre">{ociStatus.colab_activity.slice(-14).join("\n")}</pre>
+                    </div>
+                  ) : null}
+                </>
+              )}
               {ociStatus?.colab_progress ? (
-                <pre className="sync-colab-progress-pre">{ociStatus.colab_progress}</pre>
-              ) : (
+                <details className="sync-colab-summary-details">
+                  <summary>Station and stage summary</summary>
+                  <pre className="sync-colab-progress-pre">{ociStatus.colab_progress}</pre>
+                </details>
+              ) : !ociStatus?.colab_activity?.length ? (
                 <p className="sync-empty-state">
                   {ociStatus?.available
                     ? "No active or recent Colab progress table on OCI."
                     : "OCI offline — click Refresh OCI to fetch live progress."}
                 </p>
-              )}
+              ) : null}
             </div>
           </>
         )}

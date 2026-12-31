@@ -404,6 +404,13 @@ export const TagsPanel: React.FC = () => {
                     {formatShortDate(prog.schedule_date, lang)} · {prog.slot_time}
                   </span>
                   <span className="clips-badge">{getStationLabel(prog.station_id, lang)}</span>
+                  {Array.isArray((prog as unknown as Record<string, unknown>).syndicated_stations) &&
+                    ((prog as unknown as Record<string, unknown>).syndicated_stations as string[]).length > 1 && (
+                      <span className="clips-badge">
+                        {((prog as unknown as Record<string, unknown>).syndicated_stations as string[]).length}{" "}
+                        {translateUi(uiStrings, "stations_label", lang, "stations")}
+                      </span>
+                    )}
                   <ClipDots
                     count={recs.length}
                     activeIndex={playerCurrentIndex}

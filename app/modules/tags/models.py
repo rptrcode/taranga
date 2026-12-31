@@ -214,6 +214,7 @@ class ScheduleBroadcast:
     heading: dict[str, str] = field(default_factory=dict)
     subheading: dict[str, str] = field(default_factory=dict)
     archive_files: list[dict[str, Any]] = field(default_factory=list)
+    syndicated_id: str = ""
 
     @property
     def key(self) -> str:

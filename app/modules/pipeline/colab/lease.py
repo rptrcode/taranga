@@ -16,6 +16,58 @@ _SESSION_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 _SESSION_TS_RE = re.compile(r"(\d{8}-\d{6})$")
+_COLAB_ENDPOINT_RE = re.compile(
+    r"\b((?:gpu|tpu|cpu)-[a-z0-9]+(?:-[a-z0-9]+){2,})\b",
+    re.IGNORECASE,
+)
+
+
+def extract_colab_endpoint(text: str | None) -> str | None:
+    """Extract a server-assigned Colab VM endpoint ID (e.g. `gpu-t4-s-...`) from CLI output."""
+    if not text:
+        return None
+    m = _COLAB_ENDPOINT_RE.search(text)
+    return m.group(1) if m else None
+
+
+def parse_colab_sessions_endpoints(output: str | None) -> set[str]:
+    """Extract all server-assigned Colab VM endpoint IDs from `colab sessions` output."""
+    if not output:
+        return set()
+    return {m.group(1) for m in _COLAB_ENDPOINT_RE.finditer(output)}
+
+
+def append_session_audit_log(
+    path: Path | None,
+    *,
+    event: str,
+    session_name: str,
+    endpoint: str | None = None,
+    gpu: str | None = None,
+    owner_pid: int | None = None,
+    detail: str | None = None,
+) -> None:
+    """Append a durable one-line audit entry to `logs/colab_sessions.log` (best-effort)."""
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        pid_val = owner_pid if owner_pid is not None else os.getpid()
+        parts = [
+            now_str,
+            f"event={event}",
+            f"session={session_name}",
+            f"endpoint={endpoint or '-'}",
+            f"gpu={gpu or '-'}",
+            f"pid={pid_val}",
+        ]
+        if detail:
+            parts.append(f"detail={detail.replace(chr(10), ' ').strip()}")
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(" | ".join(parts) + "\n")
+    except OSError:
+        pass
 
 
 @dataclass(frozen=True)
@@ -27,15 +79,19 @@ class ColabSessionLease:
     started_at: float
     last_activity_at: float
     max_runtime_sec: float = 10800.0
+    endpoint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "session_name": self.session_name,
             "owner_pid": self.owner_pid,
             "started_at": self.started_at,
             "last_activity_at": self.last_activity_at,
             "max_runtime_sec": self.max_runtime_sec,
         }
+        if self.endpoint:
+            data["endpoint"] = self.endpoint
+        return data
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ColabSessionLease | None:
@@ -49,12 +105,14 @@ class ColabSessionLease:
             max_runtime_sec = max(0.0, float(raw.get("max_runtime_sec") or 10800.0))
         except (TypeError, ValueError):
             return None
+        endpoint_raw = str(raw.get("endpoint") or "").strip() or None
         return cls(
             session_name=name,
             owner_pid=owner_pid,
             started_at=started_at,
             last_activity_at=last_activity_at,
             max_runtime_sec=max_runtime_sec,
+            endpoint=endpoint_raw,
         )
 
 

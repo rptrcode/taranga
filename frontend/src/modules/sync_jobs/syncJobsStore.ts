@@ -89,7 +89,7 @@ interface SyncJobsState {
   checkSystemStatus: () => Promise<void>;
   fetchPublicCaptureStatus: () => Promise<void>;
   refreshColab: () => Promise<void>;
-  refreshOciStatus: (forceRefresh?: boolean) => Promise<void>;
+  refreshOciStatus: (forceRefresh?: boolean, opts?: { silent?: boolean }) => Promise<void>;
   restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => Promise<"restarted" | "armed" | "failed">;
   cancelArmedRestart: () => Promise<void>;
   startSync: (payload: Record<string, unknown>) => Promise<void>;
@@ -191,8 +191,9 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
     }
   },
 
-  refreshOciStatus: async (forceRefresh = true) => {
-    set({ refreshingOci: true, errorText: "" });
+  refreshOciStatus: async (forceRefresh = true, opts) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) set({ refreshingOci: true, errorText: "" });
     try {
       const oci = await syncJobsApi.getOciStatus(forceRefresh);
       const nextPublic = oci.available
@@ -207,14 +208,18 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
       set({
         ociStatus: oci,
         publicCapture: nextPublic,
-        refreshingOci: false,
-        statusText: oci.available ? "OCI watcher & Shravana capture status refreshed." : oci.error || "OCI status unavailable.",
+        ...(silent ? {} : {
+          refreshingOci: false,
+          statusText: oci.available ? "OCI watcher & Shravana capture status refreshed." : oci.error || "OCI status unavailable.",
+        }),
       });
     } catch (err) {
-      set({
-        refreshingOci: false,
-        errorText: err instanceof Error ? err.message : "Failed to refresh OCI status",
-      });
+      if (!silent) {
+        set({
+          refreshingOci: false,
+          errorText: err instanceof Error ? err.message : "Failed to refresh OCI status",
+        });
+      }
     }
   },
 

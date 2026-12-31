@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from app.core.exceptions import NotFoundError, ValidationError
+from app.core.syndication import load_syndicated_catalog
 
 from .interfaces import (
     RegularProgramsProviderProtocol,
@@ -100,11 +101,28 @@ class TagsService:
         )
 
         manual_by_program: dict[str, dict[str, str]] = defaultdict(dict)
-        recorded_keys: set[str] = {b.key for b in broadcasts if b.archive_files}
+        catalog = load_syndicated_catalog()
+        broadcast_by_key = {b.key: b for b in broadcasts}
+        dedup_key_by_program: dict[str, str] = {}
+        recorded_keys: set[str] = set()
+        for b in broadcasts:
+            syn_id = b.syndicated_id or catalog.resolve_id(
+                title_kn=b.heading.get("kn") or b.program_kn,
+                title_en=b.heading.get("en") or b.program_en,
+            )
+            dkey = f"syn:{syn_id}|{b.schedule_date}|{b.slot_time}" if syn_id else b.key
+            dedup_key_by_program[b.key] = dkey
+            if b.archive_files:
+                recorded_keys.add(dkey)
         for rec in manual_records:
             manual_by_program[rec.key].setdefault(rec.tag.lower(), rec.tag)
+            dkey = dedup_key_by_program.get(rec.key)
+            if dkey is None:
+                syn_id = catalog.resolve_id(title_kn=rec.program_kn, title_en=rec.program_en)
+                dkey = f"syn:{syn_id}|{rec.schedule_date}|{rec.slot_time}" if syn_id else rec.key
+                dedup_key_by_program[rec.key] = dkey
             if rec.archive_files:
-                recorded_keys.add(rec.key)
+                recorded_keys.add(dkey)
 
         merged_by_program: dict[str, list[str]] = {}
         filtered_auto_by_program: dict[str, list[str]] = {}
@@ -115,14 +133,15 @@ class TagsService:
 
         all_keys = set(manual_by_program.keys()) | set(auto_by_program.keys())
         for key in sorted(all_keys):
+            count_key = dedup_key_by_program.get(key, key)
             combined: dict[str, str] = {}
             for lower, label in manual_by_program.get(key, {}).items():
                 if lower in hidden:
                     continue
                 combined.setdefault(lower, label)
                 display_names.setdefault(lower, label)
-                manual_counts[lower].add(key)
-                total_counts[lower].add(key)
+                manual_counts[lower].add(count_key)
+                total_counts[lower].add(count_key)
 
             visible_auto: list[str] = []
             for label in auto_by_program.get(key, []):
@@ -132,8 +151,8 @@ class TagsService:
                 visible_auto.append(label)
                 combined.setdefault(lower, label)
                 display_names.setdefault(lower, label)
-                auto_counts[lower].add(key)
-                total_counts[lower].add(key)
+                auto_counts[lower].add(count_key)
+                total_counts[lower].add(count_key)
 
             if combined:
                 merged_by_program[key] = list(combined.values())
@@ -190,6 +209,7 @@ class TagsService:
             manual_by_key[rec.key].append(rec)
 
         programs: list[dict[str, Any]] = []
+        catalog = load_syndicated_catalog()
         filter_lower = normalized_filter.lower()
 
         for key in sorted(set(manual_by_key.keys()) | set(auto_by_program.keys()), reverse=True):
@@ -212,6 +232,14 @@ class TagsService:
                 if broadcast
                 else (sample_manual.station_name or sample_manual.station_id)
             )
+            syn_id = (
+                (broadcast.syndicated_id if broadcast else "")
+                or catalog.resolve_id(
+                    title_kn=(broadcast.heading.get("kn") if broadcast else "") or (broadcast.program_kn if broadcast else sample_manual.program_kn),
+                    title_en=(broadcast.heading.get("en") if broadcast else "") or (broadcast.program_en if broadcast else sample_manual.program_en),
+                )
+                or ""
+            )
             programs.append(
                 {
                     "key": key,
@@ -228,11 +256,51 @@ class TagsService:
                     "tags": merged_tags,
                     "manual_tags": manual_list,
                     "auto_tags": auto_list,
+                    "syndicated_id": syn_id or None,
+                    "syndicated_stations": [],
                 }
             )
 
-        programs.sort(key=lambda item: (item["schedule_date"], item["slot_time"]), reverse=True)
-        return {"tag": normalized_filter, "programs": programs}
+        # Deduplicate syndicated broadcasts sharing (syndicated_id, schedule_date, slot_time).
+        deduped_programs: list[dict[str, Any]] = []
+        syn_groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+        for item in programs:
+            syn_id = item.get("syndicated_id")
+            if syn_id:
+                syn_groups[(syn_id, item["schedule_date"], item["slot_time"])].append(item)
+            else:
+                deduped_programs.append(item)
+
+        for (syn_id, _sched_date, _slot_time), group in syn_groups.items():
+            group.sort(
+                key=lambda it: (
+                    0 if it.get("archive_files") else 1,
+                    catalog.station_rank(syn_id, it["station_id"]),
+                )
+            )
+            primary = dict(group[0])
+            siblings = sorted(
+                {it["station_id"] for it in group},
+                key=lambda s: catalog.station_rank(syn_id, s),
+            )
+            all_tags: dict[str, str] = {}
+            all_manual: dict[str, str] = {}
+            all_auto: dict[str, str] = {}
+            for it in group:
+                for t in it.get("tags") or []:
+                    all_tags.setdefault(t.lower(), t)
+                for t in it.get("manual_tags") or []:
+                    all_manual.setdefault(t.lower(), t)
+                for t in it.get("auto_tags") or []:
+                    all_auto.setdefault(t.lower(), t)
+            primary["tags"] = list(all_tags.values())
+            primary["manual_tags"] = list(all_manual.values())
+            primary["auto_tags"] = list(all_auto.values())
+            primary["syndicated_stations"] = siblings if len(siblings) > 1 else []
+            deduped_programs.append(primary)
+
+        deduped_programs.sort(key=lambda item: (item["schedule_date"], item["slot_time"]), reverse=True)
+        return {"tag": normalized_filter, "programs": deduped_programs}
 
     def add_tags(
         self,

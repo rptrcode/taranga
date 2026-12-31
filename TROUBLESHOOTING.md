@@ -2,6 +2,22 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Shravana Capture Cards Show Offline Despite Fresh Archive Files
+
+- **Symptoms:** The Sync & Health page shows Shravana and Chromium as active, recent `.m4a` files have just been written, but all station cards say `Offline` and `No ffmpeg`.
+- **Root Cause:** The OCI probe was changed to emit credential-safe `station=<id>` recorder summaries instead of full FFmpeg command lines. The capture parser still only recognized the older `fm_archive/<date>/<station>/` path format, so it discarded every active recorder.
+- **Fix ([`app/modules/sync_jobs/health.py`](app/modules/sync_jobs/health.py)):** Parse both the sanitized `station=<id>` format and the legacy archive-path format. Keep full process arguments out of status output.
+- **Prevention / Verification:** Keep a regression test for sanitized recorder summaries and run `.venv/bin/pytest -q tests/modules/sync_jobs/test_service.py`. A fresh OCI probe should show active recorder counts alongside recent file ages.
+
+## RSS Feeds (`/feeds/{station_id}.xml`) Return 0 Episodes and `HEAD` Returns `405`
+
+- **Symptoms:** Opening `/feeds/AIR_Mysuru.xml` returns a valid `<channel>` with zero `<item>` entries, podcast clients sending `HEAD` receive `405 Method Not Allowed`, and `GET /api/schedules/search` misses dict-shaped `days` payloads.
+- **Root Cause:** `build_station_rss_xml()` (`app/modules/schedules/rss_feed.py`) and `SchedulesService.search_schedules()` (`app/modules/schedules/service.py`) checked `isinstance(payload.get("days"), list)`, whereas `web/data/<station>.json` stores `days` as a dict keyed by ISO date. Additionally, `/feeds/{station_id}.xml` only registered `GET` and hardcoded `type="audio/mpeg"` for `.m4a` enclosures.
+- **Fix ([`app/modules/schedules/models.py`](app/modules/schedules/models.py), [`app/modules/schedules/rss_feed.py`](app/modules/schedules/rss_feed.py), [`app/modules/schedules/service.py`](app/modules/schedules/service.py), [`app/modules/schedules/router.py`](app/modules/schedules/router.py)):**
+  - Added shared `iter_schedule_days(payload)` in `models.py` supporting both dict-keyed and list-shaped `days`, and wired it into `rss_feed.py` and `service.py`.
+  - Inferred enclosure MIME type from file extension (`audio/mp4` for `.m4a`) and enabled `GET` + `HEAD` on `/feeds/{station_id}.xml`.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/schedules/ tests/cli/test_cli.py`, restart `taranga.service`, and confirm `curl -I http://127.0.0.1:8069/feeds/AIR_Mysuru.xml` returns `200 OK` and `GET` returns populated `<item>` entries.
+
 ## Recorded Archive Files Missing From Schedule (Bulletin-Less Stations Like `FM_Amrutvarshini` and Partial-Day Gaps)
 
 - **Symptoms:** Stations without schedule bulletins (such as `FM_Amrutvarshini`) show `"No schedule available"` (`days: {}`) even though `.m4a` recordings exist in `fm_archive`, and partially-transcribed days hide recordings that fall in unscheduled time gaps.

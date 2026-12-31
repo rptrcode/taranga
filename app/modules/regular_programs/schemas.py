@@ -22,6 +22,8 @@ class RegularProgramItemResponse(BaseModel):
     recorded_dates: list[str] = Field(default_factory=list)
     recorded_days_count: int = 0
     yaml_configured: bool = False
+    syndicated_id: str | None = None
+    syndicated_stations: list[str] = Field(default_factory=list)
 
 
 class RegularProgramTimeGroupResponse(BaseModel):

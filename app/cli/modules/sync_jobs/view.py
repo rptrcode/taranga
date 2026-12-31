@@ -79,6 +79,36 @@ def format_oci_status(data: dict[str, Any]) -> None:
     if by_station:
         parts = ", ".join(f"{item['station']}:{item['count']}" for item in by_station)
         click.echo(f"  queue_by_station: {parts}")
+    session = data.get("colab_session") or {}
+    if session:
+        click.echo(
+            f"  colab_session={session.get('session_name', 'active')} "
+            f"started_at={session.get('started_at', '-') } "
+            f"last_activity_at={session.get('last_activity_at', '-') }"
+        )
+    settings = data.get("pipeline_config") or {}
+    watcher_cfg = settings.get("watcher") or {}
+    colab_cfg = settings.get("colab") or {}
+    live_cfg = settings.get("today_live_sync") or {}
+    if settings:
+        click.echo(
+            "  configured: "
+            f"debounce={watcher_cfg.get('debounce_sec', '-')}s "
+            f"retry={watcher_cfg.get('retry_interval_sec', '-')}s "
+            f"gpu={colab_cfg.get('default_gpu', '-')} "
+            f"max_batch_wavs={colab_cfg.get('max_batch_wavs', '-')} "
+            f"local_transcript_sync={live_cfg.get('interval_minutes', '-')}m"
+        )
+    queued = data.get("pending_wav_sample") or []
+    if queued:
+        click.echo("  next_queued_wavs:")
+        for name in queued[:12]:
+            click.echo(f"    {name}")
+    activity = data.get("colab_activity") or []
+    if activity:
+        click.echo("\nRecent OCI Watcher / Colab Activity:")
+        for line in activity[-14:]:
+            click.echo(f"  {line}")
     progress = (data.get("colab_progress") or "").strip()
     if progress:
         click.echo("\nLive Colab Progress:")

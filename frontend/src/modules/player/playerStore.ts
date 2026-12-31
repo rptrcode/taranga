@@ -289,6 +289,7 @@ interface PlayerState {
   prevTrack: () => Promise<void>;
   setPlaybackRate: (rate: number) => void;
   stepPlaybackRate: (delta: -1 | 1, presets?: number[]) => void;
+  cyclePlaybackRate: (presets?: number[]) => void;
   toggleCatchupAutoplay: () => void;
   cycleSleepTimer: (presets?: number[]) => void;
   handleTrackEnded: () => void;
@@ -576,10 +577,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   stepPlaybackRate: (delta, presets = [0.8, 0.9, 1, 1.15, 1.25, 1.5]) => {
     const cur = get().playbackRate;
     const sorted = [...presets].sort((a, b) => a - b);
+    if (!sorted.length) return;
     let idx = sorted.findIndex((p) => Math.abs(p - cur) < 0.02);
     if (idx === -1) idx = sorted.findIndex((p) => p >= cur);
     if (idx === -1) idx = sorted.length - 1;
     const nextIdx = Math.max(0, Math.min(sorted.length - 1, idx + delta));
+    get().setPlaybackRate(sorted[nextIdx]);
+  },
+
+  cyclePlaybackRate: (presets = [0.8, 0.9, 1, 1.15, 1.25, 1.5]) => {
+    const cur = get().playbackRate;
+    const sorted = Array.from(new Set(presets)).sort((a, b) => a - b);
+    if (!sorted.length) return;
+    const idx = sorted.findIndex((p) => Math.abs(p - cur) < 0.02);
+    const nextIdx = idx === -1 ? 0 : (idx + 1) % sorted.length;
     get().setPlaybackRate(sorted[nextIdx]);
   },
 

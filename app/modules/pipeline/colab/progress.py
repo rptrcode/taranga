@@ -71,6 +71,7 @@ class ColabProgressTracker:
     ) -> None:
         self._session_name = session_name
         self._gpu = gpu
+        self._endpoint: str | None = None
         self._run_status = "Provisioning"
         self._progress_path = progress_path
         self._lock = threading.Lock()
@@ -90,6 +91,11 @@ class ColabProgressTracker:
             self._gpu = gpu
             if status:
                 self._run_status = status
+            self._flush_locked()
+
+    def set_endpoint(self, endpoint: str | None) -> None:
+        with self._lock:
+            self._endpoint = endpoint or None
             self._flush_locked()
 
     def set_run_status(self, status: str) -> None:
@@ -216,8 +222,9 @@ class ColabProgressTracker:
             return " | ".join(cols[i].ljust(widths[i]) for i in range(len(cols)))
 
         sep = "-+-".join("-" * w for w in widths)
+        endpoint_part = f" | Endpoint: {self._endpoint}" if self._endpoint else ""
         lines = [
-            f"Colab GPU: {self._gpu} | Session: {self._session_name} | Status: {self._run_status} | Batches: {done_cnt}/{total_cnt} | Updated: {now_str}",
+            f"Colab GPU: {self._gpu} | Session: {self._session_name}{endpoint_part} | Status: {self._run_status} | Batches: {done_cnt}/{total_cnt} | Updated: {now_str}",
             _fmt_row(headers),
             sep,
             *(_fmt_row(row) for row in table_rows),

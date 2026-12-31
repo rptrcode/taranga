@@ -76,6 +76,22 @@ Phase status records delivery history and intent. The exit checks below are acce
   - Singleton audio engine preserves HLS live streaming, Media Session controls, and Android/iOS background PWA playback; Service Worker strictly bypasses `/api/*`, `/archive/*`, `/data/*`, HLS streams, and HTTP `Range` requests.
   - Legacy `templates/base.html` and `static/js/` are retired, `tests/test_api_routes.py` passes, and `AGENTS.md`, `docs/architecture.md`, and a dedicated ADR are updated.
 
+### Phase 8 — Cross-Station Syndicated Program Linking *(In Progress)*
+- **Scope:** Canonical YAML syndication catalog (`config/syndicated_programs.yaml`) for truly relayed broadcasts (`#52` Phase 1: `syndicated_id` stamping, cross-station audio fallback + subheading enrichment during `extract`, and deduplication in Regular Programs, Tags, and Program Search — *Done*; `#53` Phase 2: cross-station admin tag propagation, Favorites/History sibling sync, `resolve_slot()` fallback, On Now live fallback, and syndicated per-program RSS feeds — *Planned*).
+- **Exit checks:**
+  - Relayed shows (e.g., `Vanita Vihara`, `Pragathi Patha`, `Pradesha Samachara`) deduplicate cleanly in all-stations Regulars, Tags, and Program Search while local shows remain strictly per-station.
+  - When a station misses a syndicated slot recording (e.g., stream outage), `extract` attaches sibling fallback audio (`fallback_station`) and displays `via <station>` in Web UI and CLI.
+  - Phase 2 extends syndication linking across admin tagging, Favorites/History, live bookmarks, and syndicated RSS feeds.
+
+---
+
+### Phase 9 — Live OCI Colab Sync Visibility *(Done)*
+- **Scope:** Extend the existing Sync & Health status contract and section with live OCI watcher/Colab session, batch activity, pending WAV queue, and safe configuration details (`#54`). Refresh the OCI snapshot every 30 seconds while the Health tab is open and expose the same fields in the HTTP-only CLI.
+- **Exit checks:**
+  - Confirm the OCI status endpoint reports the active lease, queue sample, recent stage/batch messages, and whitelisted watcher/Colab/sync settings without exposing process arguments or credential values.
+  - Verify the Sync & Health section refreshes automatically and `sync-jobs oci-status` presents the same operational details.
+  - Run sync-job tests, frontend typecheck/tests/build, and documentation checks.
+
 ---
 
 ## References

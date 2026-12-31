@@ -1,0 +1,138 @@
+# Taranga Cross-Station Syndicated Programs Catalog
+# Read live (mtime-cached, no server restart required).
+#
+# Only genuinely relayed / simultaneously broadcast programs belong here.
+# Locally produced same-name shows (e.g. Schedule, Jilla Vartha Patra, Krishi Ranga,
+# Film Songs, Bhavageethegalu, Folk Songs, Yuvavani) are intentionally omitted so
+# they remain strictly per-station.
+
+default_preferred_stations:
+  - AIR_Mysuru
+  - AIR_Dharwad
+  - AIR_Mangaluru
+  - FM_Hassan
+  - FM_Chitradurga
+  - AIR_Bijapur
+  - AIR_Bhadravati
+  - AIR_Raichur
+  - AIR_Hospet
+  - VB_Kannada
+
+programs:
+  vanita_vihara:
+    title:
+      kn: "ವನಿತಾ ವಿಹಾರ"
+      en: "Vanita Vihara"
+    aliases_en:
+      - "Vanitha Vihara"
+    preferred_stations:
+      - AIR_Mysuru
+      - AIR_Dharwad
+      - AIR_Mangaluru
+      - FM_Hassan
+      - FM_Chitradurga
+      - AIR_Bijapur
+      - AIR_Bhadravati
+
+  pragathi_patha:
+    title:
+      kn: "ಪ್ರಗತಿ ಪಥ"
+      en: "Pragathi Patha"
+    aliases_en:
+      - "Pragati Patha"
+
+  ayushvani:
+    title:
+      kn: "ಆಯುಷ್ವಾಣಿ"
+      en: "Ayushvani"
+
+  chintana:
+    title:
+      kn: "ಚಿಂತನ"
+      en: "Chintana"
+
+  jeevana_jopana:
+    title:
+      kn: "ಜೀವನ ಜೋಪಾನ"
+      en: "Jeevana Jopana"
+
+  tantrajnana_taranga:
+    title:
+      kn: "ತಂತ್ರಜ್ಞಾನ ತರಂಗ"
+      en: "Tantrajnana Taranga"
+
+  vijnanada_munnade:
+    title:
+      kn: "ವಿಜ್ಞಾನದ ಮುನ್ನಡೆ"
+      en: "Vijnanada Munnade"
+
+  avalokana:
+    title:
+      kn: "ಅವಲೋಕನ"
+      en: "Avalokana"
+
+  vanaspandana:
+    title:
+      kn: "ವನಸ್ಪಂದನ"
+      en: "Vanaspandana"
+
+  kaadu_kalisuva_paatha:
+    title:
+      kn: "ಕಾಡು ಕಲಿಸುವ ಪಾಠ"
+      en: "Kaadu Kalisuva Paatha"
+
+  reshme_siri:
+    title:
+      kn: "ರೇಷ್ಮೆ ಸಿರಿ"
+      en: "Reshme Siri"
+
+  negila_midita:
+    title:
+      kn: "ನೇಗಿಲ ಮಿಡಿತ"
+      en: "Negila Midita"
+
+  pradesha_samachara:
+    title:
+      kn: "ಪ್ರದೇಶ ಸಮಾಚಾರ"
+      en: "Pradesha Samachara"
+
+  kannada_news:
+    title:
+      kn: "ಕನ್ನಡ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Kannada News"
+    aliases_kn:
+      - "ಕನ್ನಡ ವಾರ್ತೆಗಳು"
+
+  english_news:
+    title:
+      kn: "ಇಂಗ್ಲಿಷ್ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "English News"
+    aliases_kn:
+      - "ಇಂಗ್ಲಿಷ್ ವಾರ್ತೆಗಳು"
+
+  sanskrit_news:
+    title:
+      kn: "ಸಂಸ್ಕೃತದಲ್ಲಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Sanskrit News"
+    aliases_kn:
+      - "ಸಂಸ್ಕೃತ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      - "ಸಂಸ್ಕೃತ ವಾರ್ತೆಗಳು"
+
+  hindi_news:
+    title:
+      kn: "ಹಿಂದಿ ವಾರ್ತಾ ಪ್ರಸಾರ"
+      en: "Hindi News"
+    aliases_kn:
+      - "ಹಿಂದಿ ವಾರ್ತೆಗಳು"
+
+  spotlight:
+    title:
+      kn: "ಸ್ಪಾಟ್‌ಲೈಟ್"
+      en: "Spotlight"
+    aliases_en:
+      - "Spotlight from Delhi"
+
+  mumbai_vb_hindi:
+    title:
+      kn: "ಮುಂಬೈ ವಿವಿಧ ಭಾರತಿ ಹಿಂದಿ ಕಾರ್ಯಕ್ರಮಗಳು"
+      en: "Mumbai Vividh Bharati Hindi Programs"

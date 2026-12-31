@@ -365,6 +365,11 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__DISK__\n 180G  64G  65%\n"
             "__WAVS__\nAIR_Dharwad=3\nAIR_Mysuru=5\n"
             "__PROGRESS__\nStation      | Stage | Status\nAIR_Mysuru   | S2 EN | 50%\n"
+            "__SESSION__\n{\"session_name\": \"taranga-test\", \"started_at\": 1798558000.0}\n"
+            "__QUEUE__\nAIR_Dharwad/311226_0645.wav\nAIR_Hospet/311226_0645.wav\n"
+            "__CONFIG__\n{\"watcher\": {\"debounce_sec\": 90}, \"colab\": {\"default_gpu\": \"T4\"}}\n"
+            "__ACTIVITY__\n[colab] Batch 1/4: uploading WAV 1/1\n"
+            "[INFO] --- Stage 2: English ---\n[DEBG] [HEARTBT ] 1/2 | 50 tokens\n"
         )
         parsed = _parse_oci_probe_output("colorcode-vm", raw)
         self.assertTrue(parsed["available"])
@@ -373,6 +378,11 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertEqual(parsed["disk_used_pct"], 65.0)
         self.assertEqual(parsed["pending_wavs"]["total"], 8)
         self.assertIn("AIR_Mysuru", parsed["colab_progress"])
+        self.assertEqual(parsed["colab_session"]["session_name"], "taranga-test")
+        self.assertEqual(parsed["pending_wav_sample"][0], "AIR_Dharwad/311226_0645.wav")
+        self.assertEqual(parsed["pipeline_config"]["watcher"]["debounce_sec"], 90)
+        self.assertEqual(len(parsed["colab_activity"]), 3)
+        self.assertIn("Batch 1/4", parsed["colab_activity"][0])
 
         # Missing OCI provider falls back cleanly
         fallback = self.service.get_oci_status(refresh=False)
@@ -688,7 +698,7 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__FFMPEG__\n"
             "2335761 500 ffmpeg -i https://x/1.m3u8 ../fm_archive/291226/Amrutvarshini/%H%M_%d%m%y.m4a\n"
             "2336000 500 ffmpeg -i https://x/2.m3u8 ../fm_archive/291226/AIR_Mysuru/%H%M_%d%m%y.m4a\n"
-            "2336001 45 ffmpeg -i https://x/3.m3u8 ../fm_archive/291226/AIR_Dharwad/%H%M_%d%m%y.m4a\n"
+            "2336001 45 ffmpeg station=AIR_Dharwad\n"
             "__CAPTURE_FILES__\n"
             "FM_Amrutvarshini|1798558660.0|3670060|2100_291226.m4a\n"
             "Amrutvarshini|1798558000.0|1000000|2045_291226.m4a\n"
@@ -724,6 +734,12 @@ class SyncJobsServiceTests(unittest.TestCase):
         remote_script = captured_cmd[-1]
         self.assertNotIn("ls -1dt", remote_script)
         self.assertIn("substr(b,5,2), substr(b,3,2), substr(b,1,2)", remote_script)
+        self.assertIn("colab_lease.json", remote_script)
+        self.assertIn("max_batch_wavs", remote_script)
+        self.assertIn("journalctl -u taranga-oci-watcher.service", remote_script)
+        self.assertNotIn("ps -eo pid=,etimes=,args=", remote_script)
+        self.assertIn("ps -p \"$pid\" -o etimes=", remote_script)
+        self.assertIn("ffmpeg station=%s", remote_script)
 
 
 if __name__ == "__main__":

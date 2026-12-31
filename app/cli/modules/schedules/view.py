@@ -53,7 +53,9 @@ def render_schedule(
             t_end = str(slot.get("end_time") or "")
             t_label = f"{t_start}-{t_end}" if t_end else t_start
             unsched_tag = " [unscheduled]" if slot.get("unscheduled") else ""
-            click.echo(f"  {t_label}  {display}{unsched_tag}")
+            fallback_st = str(slot.get("fallback_station") or "").strip()
+            fallback_tag = f" [via {fallback_st}]" if fallback_st else ""
+            click.echo(f"  {t_label}  {display}{unsched_tag}{fallback_tag}")
 
 
 def render_catalog(payload: dict[str, Any], *, as_json: bool = False) -> None:
@@ -95,7 +97,9 @@ def render_search_results(data: dict[str, Any], *, as_json: bool = False) -> Non
         title = hit.get("kn") or hit.get("en") or ""
         en_part = f" | {hit['en']}" if hit.get("en") and hit.get("en") != title else ""
         rec = f" [{len(hit.get('archive_files') or [])} audio]" if hit.get("archive_files") else ""
-        click.echo(f"  {hit['date']} {hit['time']}  {hit['station_id']:<14}  {title}{en_part}{rec}")
+        syn_sts = hit.get("syndicated_stations") or []
+        syn_part = f" [{len(syn_sts)} stations]" if len(syn_sts) > 1 else ""
+        click.echo(f"  {hit['date']} {hit['time']}  {hit['station_id']:<14}  {title}{en_part}{rec}{syn_part}")
 
 
 def render_deep_link(data: dict[str, Any], *, as_json: bool = False) -> None:

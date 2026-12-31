@@ -9,7 +9,7 @@ from app.modules.auth import require_admin
 
 from .dependencies import SchedulesServiceDep
 from .models import TRANSCRIPT_SOURCE_PATTERN, TRANSCRIPT_STATION_PATTERN
-from .rss_feed import build_station_rss_xml
+from .rss_feed import build_all_stations_rss_xml, build_station_rss_xml, build_stations_opml
 from .schemas import (
     OnNowResponse,
     ProgramCatalogResponse,
@@ -273,16 +273,82 @@ def list_podcast_feeds(
         }
         for st in stations
     ]
-    return JSONResponse(content={"feeds": feeds}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        content={
+            "all_rss_kn": f"{base}/feeds/all.xml?lang=kn",
+            "all_rss_en": f"{base}/feeds/all.xml?lang=en",
+            "opml_kn": f"{base}/feeds/all.opml?lang=kn",
+            "opml_en": f"{base}/feeds/all.opml?lang=en",
+            "feeds": feeds,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
-@router.get("/feeds/{station_id}.xml", tags=["schedule"])
+@router.api_route("/feeds/all.xml", methods=["GET", "HEAD"], tags=["schedule"])
+def get_all_stations_rss_feed(
+    request: Request,
+    schedules_service: SchedulesServiceDep,
+    lang: str = Query(default="kn", pattern="^(kn|en)$"),
+    limit: int = Query(default=200, ge=1, le=500),
+    tag: str | None = Query(default=None, max_length=120),
+) -> Response:
+    """Serve a combined RSS 2.0 podcast feed across all stations (deduplicating syndicated shows)."""
+    stations = schedules_service.get_stations_manifest()
+    payloads: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for st in stations:
+        st_id = str(st.get("id") or "").strip()
+        if not st_id:
+            continue
+        try:
+            payload = schedules_service.load_normalized_schedule_json(f"{st_id}.json")
+            payloads.append((st, payload))
+        except Exception:
+            continue
+    xml_body = build_all_stations_rss_xml(
+        payloads,
+        base_url=str(request.base_url),
+        lang=lang,
+        limit=limit,
+        tag=tag,
+    )
+    return Response(
+        content=xml_body,
+        media_type="application/rss+xml; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.api_route("/feeds/all.opml", methods=["GET", "HEAD"], tags=["schedule"])
+def get_all_stations_opml(
+    request: Request,
+    schedules_service: SchedulesServiceDep,
+    lang: str = Query(default="kn", pattern="^(kn|en)$"),
+) -> Response:
+    """Serve an OPML 2.0 subscription file listing all station RSS feeds for bulk podcast import."""
+    stations = schedules_service.get_stations_manifest()
+    opml_body = build_stations_opml(
+        stations,
+        base_url=str(request.base_url),
+        lang=lang,
+    )
+    return Response(
+        content=opml_body,
+        media_type="text/x-opml; charset=utf-8",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="taranga-stations-{lang}.opml"',
+        },
+    )
+
+
+@router.api_route("/feeds/{station_id}.xml", methods=["GET", "HEAD"], tags=["schedule"])
 def get_station_rss_feed(
     station_id: str,
     request: Request,
     schedules_service: SchedulesServiceDep,
     lang: str = Query(default="kn", pattern="^(kn|en)$"),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=200, ge=1, le=500),
     tag: str | None = Query(default=None, max_length=120),
 ) -> Response:
     """Serve an RSS 2.0 podcast feed of recorded episodes for a station (optionally filtered by program/tag)."""

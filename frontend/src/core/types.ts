@@ -58,7 +58,11 @@ export interface ScheduleSlot {
   recordings?: Array<string | ArchiveFileRef>;
   is_regular?: boolean;
   regular_id?: string;
+  configured_program_tag?: string;
   unscheduled?: boolean;
+  syndicated_id?: string | null;
+  fallback_station?: string;
+  syndicated_stations?: string[];
   source?: string;
   [key: string]: unknown;
 }
@@ -175,6 +179,8 @@ export interface RegularProgramGroup {
   days_count?: number;
   recorded_days_count?: number;
   yaml_configured?: boolean;
+  syndicated_id?: string | null;
+  syndicated_stations?: string[];
   tags?: string[];
   episodes?: RegularProgramEpisode[];
   episode_count?: number;
@@ -438,7 +444,37 @@ export interface OciStatusResponse {
     total?: number;
     by_station?: Array<{ station: string; count: number }>;
   };
+  pending_wav_sample?: string[];
   colab_progress?: string | null;
+  colab_activity?: string[];
+  colab_session?: {
+    session_name?: string;
+    started_at?: number;
+    last_activity_at?: number;
+    max_runtime_sec?: number;
+  } | null;
+  pipeline_config?: {
+    watcher?: {
+      debounce_sec?: number;
+      retry_interval_sec?: number;
+      reconcile_interval_sec?: number;
+      reconcile_grace_min?: number;
+    };
+    pending_wavs_dir?: string;
+    colab?: {
+      default_gpu?: string;
+      max_batch_wavs?: number;
+      batch_days?: number;
+      max_session_runtime_sec?: number;
+    };
+    today_live_sync?: {
+      cadence?: string;
+      interval_minutes?: number;
+      window_start_hhmm?: string;
+      window_end_hhmm?: string;
+      stages?: string[];
+    };
+  } | null;
   checked_at?: string;
   cached?: boolean;
   error?: string;

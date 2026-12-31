@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { buildDeepLinkUrl, shareOrCopyDeepLink } from "../../core/deepLinks";
 import { formatShortDate, getCurrentIstHHMM, getTodayIstIso } from "../../core/dateFormat";
-import { BellIcon, ChevronDownIcon, ShareIcon, StarIcon, TagIcon } from "../../core/Icons";
+import { BellIcon, ChevronDownIcon, RepeatIcon, ShareIcon, StarIcon, TagIcon } from "../../core/Icons";
 import { filterStrictTagDescriptors } from "../../core/langFilter";
 import { useToastStore } from "../../core/toastStore";
 import { parseCardTextLimits, resolveCarouselTopic, translateUi, truncateText } from "../../core/uiHelpers";
@@ -196,6 +196,9 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
             };
 
             const isUnscheduled = Boolean(slot.unscheduled);
+            const fallbackStation = typeof slot.fallback_station === "string" ? slot.fallback_station : "";
+            const isRegularProgram =
+              !isUnscheduled && Boolean(slot.configured_program_tag || slot.is_regular || slot.regular_id);
 
             return (
               <article
@@ -260,6 +263,13 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                     {isUnscheduled && (
                       <span className="unscheduled-badge">
                         {translateUi(uiStrings, "unscheduled_badge", lang, "Unscheduled")}
+                      </span>
+                    )}
+                    {fallbackStation && (
+                      <span className="clips-badge">
+                        {lang === "kn"
+                          ? `${getStationLabel(fallbackStation, lang)} ${translateUi(uiStrings, "via_station", lang, "ಮೂಲಕ")}`
+                          : `${translateUi(uiStrings, "via_station", lang, "via")} ${getStationLabel(fallbackStation, lang)}`}
                       </span>
                     )}
 
@@ -401,6 +411,15 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
                     {topic?.displayLabel && <span className="card-topic-eyebrow">{topic.displayLabel}</span>}
                     <h3 className="program-card-title" title={titleTrunc.full}>
                       {isExpanded ? titleTrunc.full : titleTrunc.text}
+                      {isRegularProgram && (
+                        <span
+                          className="regular-program-icon"
+                          title={translateUi(uiStrings, "regular_programs", lang, "Regular Program")}
+                          aria-label={translateUi(uiStrings, "regular_programs", lang, "Regular Program")}
+                        >
+                          <RepeatIcon className="ui-icon" />
+                        </span>
+                      )}
                     </h3>
 
                     {subheading && (

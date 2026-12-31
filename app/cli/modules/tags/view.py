@@ -39,8 +39,10 @@ def render_tagged_programs(data: dict[str, Any], *, as_json: bool) -> None:
         for item in programs:
             title = item.get("program_kn") or item.get("program_en") or "(untitled)"
             tags_str = ", ".join(item.get("tags") or [])
+            syn_sts = item.get("syndicated_stations") or []
+            syn_part = f" ({len(syn_sts)} stations)" if len(syn_sts) > 1 else ""
             click.echo(
-                f"- {item['station_id']} | {item['schedule_date']} {item['slot_time']} | {title} [{tags_str}]"
+                f"- {item['station_id']} | {item['schedule_date']} {item['slot_time']} | {title}{syn_part} [{tags_str}]"
             )
 
     render_json_or(data, as_json=as_json, formatter=_fmt)

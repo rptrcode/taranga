@@ -1,7 +1,9 @@
 import React, { useEffect } from "react";
 import { AppDialog } from "../../core/AppDialog";
 import type { CanvasMode } from "../../core/types";
+import { useToastStore } from "../../core/toastStore";
 import { useAuthStore } from "../auth/authStore";
+import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSyncJobsStore } from "../sync_jobs/syncJobsStore";
 import { FONT_SIZE_LABELS, normalizeThemeStyle, THEME_STYLES, useSettingsStore } from "./settingsStore";
 import { translateUi } from "../../core/uiHelpers";
@@ -43,6 +45,8 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
   const setUsernameDialogOpen = useAuthStore((s) => s.setUsernameDialogOpen);
   const setNowPlayingDialogOpen = useAuthStore((s) => s.setNowPlayingDialogOpen);
   const publicCapture = useSyncJobsStore((s) => s.publicCapture);
+  const activeStationId = useSchedulesStore((s) => s.activeStationId);
+  const showToast = useToastStore((s) => s.showToast);
   const fetchPublicCaptureStatus = useSyncJobsStore((s) => s.fetchPublicCaptureStatus);
 
   useEffect(() => {
@@ -198,6 +202,51 @@ export const AppearanceDrawer: React.FC<AppearanceDrawerProps> = ({
                   : text("capture_offline", "Capture offline")}
               </span>
             ))}
+        </div>
+      </div>
+
+      <div className="appearance-section">
+        <span className="appearance-label">{text("podcast_feeds", "Podcast Feeds (RSS / OPML)")}</span>
+        <div className="pill-row">
+          <a
+            className="btn btn-sm"
+            href={`/feeds/all.opml?lang=${language}`}
+            download={`taranga-stations-${language}.opml`}
+          >
+            ⬇ {text("download_opml", "Download All (.opml)")}
+          </a>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              const url = `${window.location.origin}/feeds/all.xml?lang=${language}`;
+              try {
+                await navigator.clipboard.writeText(url);
+                showToast(text("rss_url_copied", "RSS feed URL copied"));
+              } catch {
+                showToast(url);
+              }
+            }}
+          >
+            📡 {text("copy_all_rss", "Copy All-Stations RSS")}
+          </button>
+          {activeStationId && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const url = `${window.location.origin}/feeds/${activeStationId}.xml?lang=${language}`;
+                try {
+                  await navigator.clipboard.writeText(url);
+                  showToast(text("rss_url_copied", "RSS feed URL copied"));
+                } catch {
+                  showToast(url);
+                }
+              }}
+            >
+              🔗 {text("copy_station_rss", "Copy Station RSS")}
+            </button>
+          )}
         </div>
       </div>
 

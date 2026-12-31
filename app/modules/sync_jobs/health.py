@@ -283,7 +283,7 @@ def collect_station_health(
 
 _STATIONS_YAML_PATH = Path(__file__).resolve().parents[3] / "config" / "stations.yaml"
 _CAPTURE_STALLED_AGE_SEC = 120
-_FFMPEG_ARCHIVE_RE = re.compile(r"fm_archive/[^/\s]+/([^/\s]+)/")
+_FFMPEG_ARCHIVE_RE = re.compile(r"(?:fm_archive/[^/\s]+/([^/\s]+)/|station=([A-Za-z0-9_-]+))")
 
 
 def _load_capture_station_aliases() -> dict[str, str]:
@@ -308,17 +308,28 @@ def _normalize_capture_station(raw: str) -> str:
 
 
 class SshOciStatusProvider:
-    """Probes OCI (`colorcode-vm`) in one fast SSH call for watcher, Shravana live capture, disk, WAVs, and Colab."""
+    """Probes OCI for watcher, live capture, disk, WAV queue, Colab, and safe runtime configuration."""
 
     def fetch_oci_status(self, config: SyncJobsConfig) -> dict[str, Any]:
         host = config.ssh_host or "colorcode-vm"
         remote_script = (
+            "project_dir=$(systemctl show -p WorkingDirectory --value taranga-oci-watcher.service 2>/dev/null); "
+            "pending_dir=$(\"$project_dir/.venv/bin/python\" -c 'import yaml,sys; "
+            "from pathlib import Path; "
+            "p=Path(sys.argv[1])/\"config/pipeline.yaml\"; "
+            "d=yaml.safe_load(p.read_text(encoding=\"utf-8\")) or {}; "
+            "print(d.get(\"remote_pull\", {}).get(\"remote_pending_wavs_dir\", \"\"))' \"$project_dir\"); "
             "echo '__NOW__'; date +%s; "
             "echo '__WATCHER__'; systemctl is-active taranga-oci-watcher.service 2>/dev/null || true; "
             "echo '__SHRAVANA__'; "
             "printf 'shravana=%s\\n' \"$(systemctl is-active shravana@opc.service 2>/dev/null || echo unknown)\"; "
             "printf 'chromium=%s\\n' \"$(systemctl is-active shravana-chromium@opc.service 2>/dev/null || echo unknown)\"; "
-            "echo '__FFMPEG__'; ps -eo pid=,etimes=,args= 2>/dev/null | awk '/ffmpeg/ && /fm_archive/ {print}'; "
+            "echo '__FFMPEG__'; "
+            "for pid in $(pgrep -x ffmpeg 2>/dev/null); do "
+            "cmd=$(tr '\\000' ' ' < /proc/$pid/cmdline 2>/dev/null) || continue; "
+            "if [[ \"$cmd\" =~ fm_archive/[^/[:space:]]+/([^/[:space:]]+)/ ]]; then "
+            "station=\"${BASH_REMATCH[1]}\"; elapsed=$(ps -p \"$pid\" -o etimes= 2>/dev/null | tr -d ' '); "
+            "printf '%s %s ffmpeg station=%s\\n' \"$pid\" \"$elapsed\" \"$station\"; fi; done; "
             "echo '__CAPTURE_FILES__'; "
             "latest_day=$(ls -1d /data/hdd/code/scraper/fm_archive/[0-9][0-9][0-9][0-9][0-9][0-9] 2>/dev/null "
             "| awk -F/ '{b=$NF; printf \"%s%s%s %s\\n\", substr(b,5,2), substr(b,3,2), substr(b,1,2), $0}' "
@@ -332,19 +343,47 @@ class SshOciStatusProvider:
             "  done; "
             "fi; "
             "echo '__DISK__'; df -BG --output=size,avail,pcent /data/hdd 2>/dev/null | tail -n 1 || true; "
-            "echo '__WAVS__'; find /data/hdd/code/scraper/bulletin_wavs -name '*.wav' 2>/dev/null "
+            "echo '__WAVS__'; find \"$pending_dir\" -name '*.wav' 2>/dev/null "
             "| awk -F/ '{st=$(NF-1); c[st]++} END {for (s in c) print s \"=\" c[s]}' | sort; "
-            "echo '__PROGRESS__'; cat /data/hdd/code/scraper/taranga/logs/colab_progress.txt 2>/dev/null || true"
+            "echo '__PROGRESS__'; cat \"$project_dir/logs/colab_progress.txt\" 2>/dev/null || true"
+            "\n"
+            "echo '__SESSION__'; "
+            "python3 -c 'import json,os,sys; p=os.path.join(sys.argv[1], \"logs/colab_lease.json\"); "
+            "d=json.load(open(p)) if os.path.isfile(p) else {}; "
+            "print(json.dumps({k:d[k] for k in (\"session_name\",\"started_at\",\"last_activity_at\",\"max_runtime_sec\") if k in d}))' \"$project_dir\"; "
+            "echo '__QUEUE__'; find \"$pending_dir\" -type f -name '*.wav' -printf '%P\\n' 2>/dev/null | sort | head -n 30; "
+            "echo '__CONFIG__'; TARANGA_PROJECT_DIR=\"$project_dir\" \"$project_dir/.venv/bin/python\" - <<'PY'\n"
+            "import json, yaml\n"
+            "import os\n"
+            "from pathlib import Path\n"
+            "root = Path(os.environ['TARANGA_PROJECT_DIR']) / 'config'\n"
+            "def read(name):\n"
+            "    with (root / name).open(encoding='utf-8') as fh: return yaml.safe_load(fh) or {}\n"
+            "pipe, oci, sync = read('pipeline.yaml'), read('oci.yaml'), read('sync_jobs.yaml')\n"
+            "watcher = pipe.get('watcher', {})\n"
+            "colab = oci.get('colab', {})\n"
+            "today = sync.get('today_live_sync', {})\n"
+            "print(json.dumps({'watcher': {k: watcher.get(k) for k in ('debounce_sec','retry_interval_sec','reconcile_interval_sec','reconcile_grace_min')}, 'pending_wavs_dir': pipe.get('remote_pull', {}).get('remote_pending_wavs_dir'), 'colab': {k: colab.get(k) for k in ('default_gpu','max_batch_wavs','batch_days','max_session_runtime_sec')}, 'today_live_sync': {k: today.get(k) for k in ('cadence','interval_minutes','window_start_hhmm','window_end_hhmm','stages')}}))\n"
+            "PY\n"
+            "echo '__ACTIVITY__'; "
+            "journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o cat 2>/dev/null "
+            "| grep -E '\\[colab\\].*Batch [0-9]+/[0-9]+' | tail -n 1; "
+            "journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o cat 2>/dev/null "
+            "| grep -E '\\[watch\\]|\\[colab\\].*uploading WAV|\\[(INFO|DEBG)\\].*(Stage [1-4]|stage[1-4]-|done-|S[1-4]/|BATCH->|HEARTBT)' "
+            "| tail -n 24"
         )
-        cmd = [
-            "ssh",
+        ssh_config = Path.home() / ".ssh" / "config"
+        cmd = ["ssh"]
+        if ssh_config.is_file():
+            cmd.extend(["-F", str(ssh_config)])
+        cmd.extend([
             "-o",
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
             host,
             remote_script,
-        ]
+        ])
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -367,6 +406,10 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "DISK": [],
         "WAVS": [],
         "PROGRESS": [],
+        "SESSION": [],
+        "QUEUE": [],
+        "CONFIG": [],
+        "ACTIVITY": [],
     }
     cur: str | None = None
     for raw_line in stdout.splitlines():
@@ -410,7 +453,7 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         match = _FFMPEG_ARCHIVE_RE.search(parts[2])
         if not match:
             continue
-        st_id = _normalize_capture_station(match.group(1))
+        st_id = _normalize_capture_station(match.group(1) or match.group(2))
         try:
             pid = int(parts[0])
             uptime = max(0, int(parts[1]))
@@ -518,6 +561,26 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
             total_wavs += cnt
 
     progress_text = "\n".join(sections["PROGRESS"]).strip() or None
+    session: dict[str, Any] | None = None
+    session_text = "\n".join(sections["SESSION"]).strip()
+    if session_text:
+        try:
+            candidate = json.loads(session_text)
+            if isinstance(candidate, dict) and candidate:
+                session = candidate
+        except ValueError:
+            _LOG.warning("Ignoring malformed OCI Colab lease status")
+
+    config: dict[str, Any] | None = None
+    config_text = "\n".join(sections["CONFIG"]).strip()
+    if config_text:
+        try:
+            candidate = json.loads(config_text)
+            if isinstance(candidate, dict):
+                config = candidate
+        except ValueError:
+            _LOG.warning("Ignoring malformed OCI pipeline configuration summary")
+
     return {
         "available": True,
         "ssh_host": host,
@@ -538,7 +601,11 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "disk_free_gb": disk_free_gb,
         "disk_used_pct": disk_used_pct,
         "pending_wavs": {"total": total_wavs, "by_station": by_station},
+        "pending_wav_sample": [line.strip() for line in sections["QUEUE"] if line.strip()][:30],
         "colab_progress": progress_text,
+        "colab_session": session,
+        "pipeline_config": config,
+        "colab_activity": [line.strip() for line in sections["ACTIVITY"] if line.strip()][-26:],
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
 

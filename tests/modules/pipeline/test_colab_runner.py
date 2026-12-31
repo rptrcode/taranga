@@ -811,3 +811,108 @@ def test_provision_failure_still_stops_session_and_clears_lease(tmp_path: Path) 
             pass
     assert any(c[1] == "stop" for c in commands), "colab stop must run even when provision fails"
     assert not lease_path.exists(), "lease file must be cleared after stop"
+
+
+def test_colab_endpoint_extraction_progress_and_audit_log(tmp_path: Path) -> None:
+    """Endpoint IDs must be parsed, persisted in lease/progress, and appended to colab_sessions.log."""
+    from app.modules.pipeline.colab.lease import (
+        ColabSessionLease,
+        append_session_audit_log,
+        extract_colab_endpoint,
+    )
+    from app.modules.pipeline.colab.progress import ColabProgressTracker
+
+    ep = extract_colab_endpoint("[?] gpu-t4-s-usw1b1-1wfo7bj8sxvq2 | Hardware: T4 | Variant: GPU")
+    assert ep == "gpu-t4-s-usw1b1-1wfo7bj8sxvq2"
+    assert extract_colab_endpoint("no endpoint here") is None
+
+    lease = ColabSessionLease(
+        session_name="taranga-20261230-185229",
+        owner_pid=1234,
+        started_at=100.0,
+        last_activity_at=100.0,
+        endpoint=ep,
+    )
+    restored = ColabSessionLease.from_dict(lease.to_dict())
+    assert restored is not None
+    assert restored.endpoint == ep
+
+    progress_path = tmp_path / "colab_progress.txt"
+    tracker = ColabProgressTracker([], session_name="taranga-20261230-185229", gpu="T4", progress_path=progress_path)
+    tracker.set_endpoint(ep)
+    assert f"Endpoint: {ep}" in progress_path.read_text(encoding="utf-8")
+
+    audit_path = tmp_path / "colab_sessions.log"
+    append_session_audit_log(
+        audit_path,
+        event="provision_ready",
+        session_name="taranga-20261230-185229",
+        endpoint=ep,
+        gpu="T4",
+        owner_pid=1234,
+    )
+    log_text = audit_path.read_text(encoding="utf-8")
+    assert "event=provision_ready" in log_text
+    assert "session=taranga-20261230-185229" in log_text
+    assert f"endpoint={ep}" in log_text
+    assert "pid=1234" in log_text
+
+
+def test_failed_provision_stops_only_newly_leaked_untracked_endpoint(tmp_path: Path) -> None:
+    """If `colab new` fails after assigning a VM, stop only newly appeared `[?]` endpoints, never pre-existing ones."""
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text("colab:\n  default_gpu: T4\n  provision_retries: 0\n  stop_retries: 1\n", encoding="utf-8")
+    stations_yaml = tmp_path / "stations.yaml"
+    stations_yaml.write_text("stations: {}\n", encoding="utf-8")
+    headings_yaml = tmp_path / "headings.yaml"
+    headings_yaml.write_text("common_program_headings: {}\n", encoding="utf-8")
+
+    sessions_calls = 0
+    stop_targets: list[str] = []
+
+    def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        nonlocal sessions_calls
+        _ = input_text
+        if cmd[1] == "sessions":
+            sessions_calls += 1
+            if sessions_calls == 1:
+                return subprocess.CompletedProcess(
+                    cmd, 0, "[?] gpu-t4-s-other-999999 | Hardware: T4 | Variant: GPU\n", ""
+                )
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "[?] gpu-t4-s-other-999999 | Hardware: T4 | Variant: GPU\n"
+                "[?] gpu-t4-s-leaked-abc123 | Hardware: T4 | Variant: GPU\n",
+                "",
+            )
+        if cmd[1] == "new":
+            return subprocess.CompletedProcess(cmd, 124, "", "timed out waiting for kernel")
+        if cmd[1] == "stop":
+            stop_targets.append(cmd[-1])
+            return subprocess.CompletedProcess(cmd, 0, "Session terminated.", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=stations_yaml,
+        program_headings_path=headings_yaml,
+        cmd_runner=fake_cmd,
+        sleep_fn=lambda _s: None,
+        progress_path=tmp_path / "logs" / "colab_progress.txt",
+    )
+    try:
+        runner._provision_gpu(
+            "/usr/bin/colab",
+            ["T4"],
+            session_name="taranga-20261231-000000",
+            retries=0,
+            retry_wait_sec=0,
+            heartbeat_interval_sec=0,
+        )
+        raise AssertionError("Expected ServiceUnavailableError")
+    except Exception:
+        pass
+
+    assert "gpu-t4-s-leaked-abc123" in stop_targets, "newly leaked untracked VM must be stopped"
+    assert "gpu-t4-s-other-999999" not in stop_targets, "pre-existing unrelated VM must NOT be stopped"

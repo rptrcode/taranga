@@ -54,6 +54,8 @@ class ScheduleSearchHitResponse(BaseModel):
     rom: str = ""
     configured_program_tag: str = ""
     archive_files: list[str] = Field(default_factory=list)
+    syndicated_id: str | None = None
+    syndicated_stations: list[str] = Field(default_factory=list)
 
 
 class ScheduleSearchResponse(BaseModel):

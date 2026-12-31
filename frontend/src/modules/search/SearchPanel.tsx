@@ -420,6 +420,11 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                       <span className="topic-badge">
                         {getStationLabel(hitStationId, lang)} · {formatShortDate(hitDate, lang)}
                       </span>
+                      {Array.isArray(hit.syndicated_stations) && hit.syndicated_stations.length > 1 && (
+                        <span className="clips-badge">
+                          {hit.syndicated_stations.length} {translateUi(uiStrings, "stations_label", lang, "stations")}
+                        </span>
+                      )}
                     </div>
                     <div className="card-icon-actions" onClick={(e) => e.stopPropagation()}>
                       <button

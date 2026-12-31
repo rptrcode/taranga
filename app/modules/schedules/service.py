@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.core.exceptions import NotFoundError, ValidationError
+from app.core.syndication import load_syndicated_catalog
 
 from .interfaces import ProgramCatalogProvider, ScheduleDataRepository, TranscriptRepository
 from .title_normalizer import normalize_schedule_payload
@@ -25,6 +26,7 @@ from .models import (
     TRANSCRIPT_SOURCE_PATTERN,
     TRANSCRIPT_STATION_PATTERN,
     TranscriptBulletin,
+    iter_schedule_days,
 )
 
 _STATION_RE = re.compile(TRANSCRIPT_STATION_PATTERN)
@@ -217,14 +219,7 @@ class SchedulesService:
             except (NotFoundError, OSError, ValueError):
                 continue
 
-            days = payload.get("days") if isinstance(payload.get("days"), list) else []
-            for day in days:
-                if not isinstance(day, dict):
-                    continue
-                date_str = str(day.get("date") or "").strip()
-                if not date_str:
-                    continue
-                slots = day.get("slots") if isinstance(day.get("slots"), list) else []
+            for date_str, slots in iter_schedule_days(payload):
                 for slot in slots:
                     if not isinstance(slot, dict) or slot.get("unscheduled"):
                         continue
@@ -240,6 +235,7 @@ class SchedulesService:
                     haystack = f"{kn}\n{en}\n{rom}\n{tag}".lower()
                     if needle not in haystack:
                         continue
+                    syn_id = str(slot.get("syndicated_id") or "").strip() or None
                     hits.append(
                         {
                             "station_id": st_id,
@@ -252,11 +248,44 @@ class SchedulesService:
                             "rom": rom,
                             "configured_program_tag": tag,
                             "archive_files": archive_files,
+                            "syndicated_id": syn_id,
+                            "syndicated_stations": [],
                         }
                     )
 
-        hits.sort(key=lambda h: (h["date"], h["time"]), reverse=True)
-        return hits[:max_results]
+        # Deduplicate syndicated hits across stations by (syndicated_id, date, time).
+        catalog = load_syndicated_catalog()
+        deduped_hits: list[dict[str, Any]] = []
+        syn_groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for h in hits:
+            syn_id = h.get("syndicated_id") or catalog.resolve_id(
+                title_kn=h.get("kn", ""),
+                title_en=h.get("en", ""),
+                configured_tag=h.get("configured_program_tag", ""),
+            )
+            if syn_id:
+                h["syndicated_id"] = syn_id
+                syn_groups.setdefault((syn_id, h["date"], h["time"]), []).append(h)
+            else:
+                deduped_hits.append(h)
+
+        for (syn_id, _d, _t), group in syn_groups.items():
+            group.sort(
+                key=lambda item: (
+                    0 if item.get("archive_files") else 1,
+                    catalog.station_rank(syn_id, item["station_id"]),
+                )
+            )
+            primary = dict(group[0])
+            siblings = sorted(
+                {item["station_id"] for item in group},
+                key=lambda s: catalog.station_rank(syn_id, s),
+            )
+            primary["syndicated_stations"] = siblings if len(siblings) > 1 else []
+            deduped_hits.append(primary)
+
+        deduped_hits.sort(key=lambda h: (h["date"], h["time"]), reverse=True)
+        return deduped_hits[:max_results]
 
     def get_on_now(
         self,

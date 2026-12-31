@@ -153,6 +153,13 @@ kn:
   pending_recording_toast: ರೆಕಾರ್ಡಿಂಗ್ ಇನ್ನೂ ಸಿಂಕ್ ಆಗಿಲ್ಲ — ನಂತರ ಪ್ರಯತ್ನಿಸಿ.
   unscheduled_recording_title: ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ
   unscheduled_badge: ವೇಳಾಪಟ್ಟಿ ಇಲ್ಲ
+  via_station: ಮೂಲಕ
+  stations_label: ನಿಲ್ದಾಣಗಳು
+  podcast_feeds: ಪಾಡ್‌ಕಾಸ್ಟ್ ಫೀಡ್‌ಗಳು (RSS / OPML)
+  download_opml: ಎಲ್ಲಾ ನಿಲ್ದಾಣಗಳು (.opml)
+  copy_all_rss: ಎಲ್ಲಾ ನಿಲ್ದಾಣಗಳ RSS ನಕಲಿಸಿ
+  copy_station_rss: ಈ ನಿಲ್ದಾಣದ RSS ನಕಲಿಸಿ
+  rss_url_copied: RSS ಲಿಂಕ್ ನಕಲಿಸಲಾಗಿದೆ
 
 en:
   brand_title: Taranga
@@ -304,3 +311,10 @@ en:
   pending_recording_toast: Recording not synced yet — check back after sync.
   unscheduled_recording_title: Recorded Broadcast
   unscheduled_badge: Unscheduled
+  via_station: via
+  stations_label: stations
+  podcast_feeds: Podcast Feeds (RSS / OPML)
+  download_opml: Download All (.opml)
+  copy_all_rss: Copy All-Stations RSS
+  copy_station_rss: Copy Station RSS
+  rss_url_copied: RSS feed URL copied

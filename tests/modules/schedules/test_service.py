@@ -343,6 +343,100 @@ class TestSchedulesService(unittest.TestCase):
             self.assertEqual([r["time"] for r in res["results"]], ["09:05", "18:15"])
             self.assertEqual(res["results"][0]["filename"], "271126_combined_english.txt")
 
+    def test_rss_feed_and_search_handle_dict_shaped_days(self) -> None:
+        from app.modules.schedules.rss_feed import build_station_rss_xml
+
+        payload = {
+            "station": {"id": "AIR_Mysuru", "name": "Mysuru", "name_kn": "ಮೈಸೂರು"},
+            "days": {
+                "2026-12-28": {
+                    "date": "2026-12-28",
+                    "slots": [
+                        {
+                            "time": "12:05",
+                            "program": {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"},
+                            "archive_files": ["Week53/281226_Monday/AIR_Mysuru/1200_281226_60m.m4a"],
+                        }
+                    ],
+                }
+            },
+        }
+        xml_text = build_station_rss_xml(payload, base_url="https://taranga.siritech.cc", lang="kn")
+        self.assertIn("<item>", xml_text)
+        self.assertIn("ವನಿತಾ ವಿಹಾರ (2026-12-28 12:05)", xml_text)
+        self.assertIn('type="audio/mp4"', xml_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "web" / "data").mkdir(parents=True)
+            (root / "config").mkdir(parents=True)
+            (root / "config" / "stations.yaml").write_text(
+                yaml.safe_dump({"stations": {"AIR_Mysuru": {"display_name": "Mysuru", "name_kn": "ಮೈಸೂರು"}}}),
+                encoding="utf-8",
+            )
+            (root / "web" / "data" / "AIR_Mysuru.json").write_text(
+                '{"days": {"2026-12-28": {"date": "2026-12-28", "slots": ['
+                '{"time": "12:05", "program": {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"}, '
+                '"archive_files": ["1200_281226_60m.m4a"]}]}}}',
+                encoding="utf-8",
+            )
+            svc = self._build_service(root)
+            hits = svc.search_schedules("Vanita Vihara", recorded_only=True)
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0]["date"], "2026-12-28")
+            self.assertEqual(hits[0]["time"], "12:05")
+
+    def test_all_stations_rss_deduplicates_syndicated_and_opml_lists_all(self) -> None:
+        from app.modules.schedules.rss_feed import build_all_stations_rss_xml, build_stations_opml
+
+        st_mys = {"id": "AIR_Mysuru", "name": "Mysuru", "name_kn": "ಮೈಸೂರು"}
+        st_dwr = {"id": "AIR_Dharwad", "name": "Dharwad", "name_kn": "ಧಾರವಾಡ"}
+        p_mys = {
+            "days": {
+                "2026-12-28": {
+                    "slots": [
+                        {
+                            "time": "12:05",
+                            "syndicated_id": "vanita_vihara",
+                            "program": {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"},
+                            "archive_files": ["AIR_Mysuru/1200_281226_60m.m4a"],
+                        }
+                    ]
+                }
+            }
+        }
+        p_dwr = {
+            "days": {
+                "2026-12-28": {
+                    "slots": [
+                        {
+                            "time": "12:05",
+                            "syndicated_id": "vanita_vihara",
+                            "program": {"kn": "ವನಿತಾ ವಿಹಾರ", "en": "Vanita Vihara"},
+                            "archive_files": ["AIR_Dharwad/1200_281226_60m.m4a"],
+                        },
+                        {
+                            "time": "18:30",
+                            "program": {"kn": "ಜಿಲ್ಲಾ ವಾರ್ತಾ ಪತ್ರ", "en": "Jilla Vartha Patra"},
+                            "archive_files": ["AIR_Dharwad/1800_281226_60m.m4a"],
+                        },
+                    ]
+                }
+            }
+        }
+        xml_text = build_all_stations_rss_xml(
+            [(st_mys, p_mys), (st_dwr, p_dwr)],
+            base_url="https://taranga.siritech.cc",
+            lang="en",
+        )
+        self.assertEqual(xml_text.count("<item>"), 2)
+        self.assertIn("2 stations", xml_text)
+        self.assertIn("Jilla Vartha Patra", xml_text)
+
+        opml_text = build_stations_opml([st_mys, st_dwr], base_url="https://taranga.siritech.cc", lang="kn")
+        self.assertIn('xmlUrl="https://taranga.siritech.cc/feeds/AIR_Mysuru.xml?lang=kn"', opml_text)
+        self.assertIn('xmlUrl="https://taranga.siritech.cc/feeds/AIR_Dharwad.xml?lang=kn"', opml_text)
+
 
 if __name__ == "__main__":
     unittest.main()

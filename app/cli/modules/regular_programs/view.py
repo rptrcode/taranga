@@ -35,4 +35,6 @@ def render_regular_programs(data: dict[str, Any], *, as_json: bool) -> None:
             else:
                 days_part = ""
             days_count = item.get("days_count", 0)
-            click.echo(f"  - {item.get('station_id')} | {title} ({days_count} airings){days_part}{tags_part}")
+            syn_sts = item.get("syndicated_stations") or []
+            syn_part = f" [{len(syn_sts)} stations]" if len(syn_sts) > 1 else ""
+            click.echo(f"  - {item.get('station_id')} | {title} ({days_count} airings){syn_part}{days_part}{tags_part}")

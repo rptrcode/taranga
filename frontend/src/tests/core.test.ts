@@ -101,6 +101,10 @@ describe("core utilities", () => {
 
     usePlayerStore.getState().setPlaybackRate(1.25);
     expect(usePlayerStore.getState().playbackRate).toBe(1.25);
+    usePlayerStore.getState().cyclePlaybackRate([0.8, 0.9, 1, 1.15, 1.25, 1.5]);
+    expect(usePlayerStore.getState().playbackRate).toBe(1.5);
+    usePlayerStore.getState().cyclePlaybackRate([0.8, 0.9, 1, 1.15, 1.25, 1.5]);
+    expect(usePlayerStore.getState().playbackRate).toBe(0.8);
     usePlayerStore.getState().setPlaybackRate(1);
   });
 

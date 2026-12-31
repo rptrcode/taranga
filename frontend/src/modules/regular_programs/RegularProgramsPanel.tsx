@@ -524,6 +524,15 @@ export const RegularProgramsPanel: React.FC = () => {
                       <span>
                         {episodeCount} {translateUi(uiStrings, "episodes_label", lang, "episodes")}
                       </span>
+                      {Array.isArray(grp.syndicated_stations) && grp.syndicated_stations.length > 1 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {grp.syndicated_stations.length}{" "}
+                            {translateUi(uiStrings, "stations_label", lang, "stations")}
+                          </span>
+                        </>
+                      )}
                       {!groupByTopic && groupTopic?.displayLabel && (
                         <>
                           <span aria-hidden="true">·</span>

@@ -469,6 +469,80 @@ class ExtractStageTests(unittest.TestCase):
             self.assertEqual(len(mys_slots[1]["archive_files"]), 2)
             self.assertEqual(mys_slots[2]["end_time"], "15:15")
 
+    def test_extract_syndicated_audio_fallback_and_subheading_enrichment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transcripts = root / "transcripts"
+            archive = root / "archive"
+            web_dir = root / "web"
+            cfg_dir = root / "config"
+            cfg_dir.mkdir(parents=True)
+
+            # Mysuru has Vanitha Vihara at 12:05 with NO local audio and NO subheading
+            mys_tx = transcripts / "AIR_Mysuru"
+            mys_tx.mkdir(parents=True)
+            (mys_tx / "281226_combined_clean_kannada.txt").write_text("1205 ವನಿತಾ ವಿಹಾರ\n", encoding="utf-8")
+            (mys_tx / "281226_combined_english.txt").write_text("1205 Vanitha Vihara\n", encoding="utf-8")
+
+            # Dharwad has Vanita Vihara at 12:05 WITH local audio AND a rich subheading
+            dwr_tx = transcripts / "AIR_Dharwad"
+            dwr_tx.mkdir(parents=True)
+            (dwr_tx / "281226_combined_clean_kannada.txt").write_text("1205 ವನಿತಾ ವಿಹಾರ: ಆರೋಗ್ಯಕರ ಆಹಾರ\n", encoding="utf-8")
+            (dwr_tx / "281226_combined_english.txt").write_text("1205 Vanita Vihara: Healthy Nutrition\n", encoding="utf-8")
+            dwr_day = archive / "Week53" / "281226_Monday" / "AIR_Dharwad"
+            dwr_day.mkdir(parents=True)
+            (dwr_day / "1200_281226_60m.m4a").write_bytes(b"audio")
+
+            stations_yaml = cfg_dir / "stations.yaml"
+            stations_yaml.write_text(
+                "stations:\n"
+                "  AIR_Mysuru:\n    display_name: Mysuru\n    name_kn: ಮೈಸೂರು\n"
+                "  AIR_Dharwad:\n    display_name: Dharwad\n    name_kn: ಧಾರವಾಡ\n",
+                encoding="utf-8",
+            )
+            headings_yaml = cfg_dir / "program_headings.yaml"
+            headings_yaml.write_text("headings: []\n", encoding="utf-8")
+            (cfg_dir / "syndicated_programs.yaml").write_text(
+                "default_preferred_stations: [AIR_Mysuru, AIR_Dharwad]\n"
+                "programs:\n"
+                "  vanita_vihara:\n"
+                "    title: { kn: 'ವನಿತಾ ವಿಹಾರ', en: 'Vanita Vihara' }\n"
+                "    aliases_en: ['Vanitha Vihara']\n",
+                encoding="utf-8",
+            )
+            reg_dir = cfg_dir / "regular_programs"
+            reg_dir.mkdir()
+            (reg_dir / "AIR_Mysuru.yaml").write_text(
+                "station_id: AIR_Mysuru\nprograms:\n"
+                "  - time: '12:05-12:35'\n    title: { kn: 'ವನಿತಾ ವಿಹಾರ', en: 'Vanitha Vihara' }\n",
+                encoding="utf-8",
+            )
+            (reg_dir / "AIR_Dharwad.yaml").write_text(
+                "station_id: AIR_Dharwad\nprograms:\n"
+                "  - time: '12:05-12:35'\n    title: { kn: 'ವನಿತಾ ವಿಹಾರ', en: 'Vanita Vihara' }\n",
+                encoding="utf-8",
+            )
+
+            extract_schedules(
+                transcripts_dir=transcripts,
+                archive_dir=archive,
+                output_web_dir=web_dir,
+                station_config_path=stations_yaml,
+                program_headings_path=headings_yaml,
+                regular_programs_dir=reg_dir,
+                readonly_legacy_prefix=root / "legacy_ro",
+                apply=True,
+            )
+
+            mys_payload = json.loads((web_dir / "data" / "AIR_Mysuru.json").read_text(encoding="utf-8"))
+            mys_slot = mys_payload["days"]["2026-12-28"]["slots"][0]
+            self.assertEqual(mys_slot["syndicated_id"], "vanita_vihara")
+            self.assertEqual(mys_slot["fallback_station"], "AIR_Dharwad")
+            self.assertTrue(mys_slot["archived"])
+            self.assertEqual(mys_slot["archive_files"], ["Week53/281226_Monday/AIR_Dharwad/1200_281226_60m.m4a"])
+            self.assertIn("ಆರೋಗ್ಯಕರ ಆಹಾರ", mys_slot["subheading"]["kn"])
+            self.assertIn("Healthy Nutrition", mys_slot["subheading"]["en"])
+
 
 if __name__ == "__main__":
     unittest.main()

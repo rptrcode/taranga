@@ -10,6 +10,7 @@ from typing import Any
 
 from app.core.config import load_yaml_mapping
 from app.core.exceptions import ValidationError
+from app.core.syndication import SyndicatedCatalog, load_syndicated_catalog
 
 from .extractor import (
     apply_configured_regular_programs,
@@ -58,6 +59,7 @@ def extract_schedules(
     en_strings = ui_strings.get("en") if isinstance(ui_strings.get("en"), dict) else {}
     unsched_title_kn = str(kn_strings.get("unscheduled_recording_title") or "ಧ್ವನಿಮುದ್ರಿತ ಕಾರ್ಯಕ್ರಮ")
     unsched_title_en = str(en_strings.get("unscheduled_recording_title") or "Recorded Broadcast")
+    syndicated_catalog = load_syndicated_catalog(station_config_path.parent / "syndicated_programs.yaml")
     aliases = _load_heading_aliases(program_headings_path)
     archive_index = index_archive_files(archive_dir, station_aliases=station_aliases)
 
@@ -69,6 +71,8 @@ def extract_schedules(
     total_slots = 0
     generated_at = datetime.now(timezone.utc).isoformat()
 
+    # Pass 1: Extract each station's schedule days, attach local archive coverage, and stamp syndicated_id.
+    built_stations: list[tuple[str, dict[str, Any], dict[str, dict[str, Any]], int]] = []
     for station_id, meta in stations_cfg.items():
         if not isinstance(station_id, str) or not isinstance(meta, dict):
             continue
@@ -116,7 +120,17 @@ def extract_schedules(
                 )
                 slots.sort(key=lambda s: s["time"])
 
+        _stamp_syndicated_ids(days_map, syndicated_catalog)
         days_map = dict(sorted(days_map.items()))
+        built_stations.append((station_id, meta, days_map, files_processed))
+
+    # Pass 2: Cross-station subheading enrichment and audio fallback for syndicated broadcasts.
+    _apply_syndicated_cross_station_enrichment(
+        [(st_id, days_map) for st_id, _meta, days_map, _fp in built_stations],
+        syndicated_catalog,
+    )
+
+    for station_id, meta, days_map, files_processed in built_stations:
         regular_clusters = detect_regular_program_clusters(days_map)
         day_count = len(days_map)
         slot_count = sum(len(d.get("slots") or []) for d in days_map.values())
@@ -167,6 +181,96 @@ def extract_schedules(
         total_days=total_days,
         total_slots=total_slots,
     )
+
+
+def _stamp_syndicated_ids(
+    days_map: dict[str, dict[str, Any]],
+    catalog: SyndicatedCatalog,
+) -> None:
+    if not catalog.key_to_id:
+        return
+    for day_obj in days_map.values():
+        for slot in day_obj.get("slots") or []:
+            if not isinstance(slot, dict) or slot.get("unscheduled"):
+                continue
+            heading = slot.get("heading") if isinstance(slot.get("heading"), dict) else {}
+            prog = slot.get("program") if isinstance(slot.get("program"), dict) else {}
+            syn_id = catalog.resolve_id(
+                title_kn=str(heading.get("kn") or prog.get("kn") or ""),
+                title_en=str(heading.get("en") or prog.get("en") or ""),
+                configured_tag=str(slot.get("configured_program_tag") or ""),
+            )
+            if syn_id:
+                slot["syndicated_id"] = syn_id
+
+
+def _apply_syndicated_cross_station_enrichment(
+    station_days: list[tuple[str, dict[str, dict[str, Any]]]],
+    catalog: SyndicatedCatalog,
+) -> None:
+    """Enrich missing subheadings and attach fallback audio across sibling syndicated slots."""
+    if len(station_days) < 2 or not catalog.key_to_id:
+        return
+
+    grouped: dict[tuple[str, str, str], list[tuple[str, dict[str, Any]]]] = {}
+    for station_id, days_map in station_days:
+        for iso_day, day_obj in days_map.items():
+            for slot in day_obj.get("slots") or []:
+                syn_id = slot.get("syndicated_id") if isinstance(slot, dict) else None
+                t = str(slot.get("time") or "").strip() if isinstance(slot, dict) else ""
+                if syn_id and t:
+                    grouped.setdefault((str(syn_id), iso_day, t), []).append((station_id, slot))
+
+    for (syn_id, _iso_day, _t), siblings in grouped.items():
+        if len(siblings) < 2:
+            continue
+
+        # 1. Pick richest non-empty subheading per language from siblings.
+        best_sub: dict[str, str] = {"kn": "", "en": ""}
+        for _st_id, sl in siblings:
+            sub = sl.get("subheading") if isinstance(sl.get("subheading"), dict) else {}
+            for lang in ("kn", "en"):
+                val = str(sub.get(lang) or "").strip()
+                if len(val) > len(best_sub[lang]):
+                    best_sub[lang] = val
+
+        if best_sub["kn"] or best_sub["en"]:
+            for _st_id, sl in siblings:
+                sub = sl.get("subheading") if isinstance(sl.get("subheading"), dict) else {}
+                updated = False
+                new_sub = dict(sub)
+                for lang in ("kn", "en"):
+                    if not str(new_sub.get(lang) or "").strip() and best_sub[lang]:
+                        new_sub[lang] = best_sub[lang]
+                        updated = True
+                if updated:
+                    sl["subheading"] = new_sub
+
+        # 2. Pick best healthy sibling recording for any sibling missing local audio.
+        donors = [
+            (st_id, sl)
+            for st_id, sl in siblings
+            if sl.get("archive_files") and not sl.get("fallback_station")
+        ]
+        if not donors:
+            continue
+        donors.sort(
+            key=lambda pair: (
+                0 if pair[1].get("archive_coverage") == "full" else 1,
+                catalog.station_rank(syn_id, pair[0]),
+            )
+        )
+        donor_station, donor_slot = donors[0]
+        donor_files = list(donor_slot.get("archive_files") or [])
+        donor_cov = str(donor_slot.get("archive_coverage") or "full")
+
+        for st_id, sl in siblings:
+            if st_id == donor_station or sl.get("archive_files"):
+                continue
+            sl["archive_files"] = list(donor_files)
+            sl["archived"] = True
+            sl["archive_coverage"] = donor_cov
+            sl["fallback_station"] = donor_station
 
 
 def _load_heading_aliases(program_headings_path: Path) -> dict[str, str]:

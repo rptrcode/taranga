@@ -103,3 +103,30 @@ def parse_time_to_minutes(time_str: str | None) -> int | None:
     if 0 <= hours <= 23 and 0 <= minutes <= 59:
         return hours * 60 + minutes
     return None
+
+
+def iter_schedule_days(payload: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Normalize both dict-keyed (`days: {iso: {slots}}`) and list-shaped (`days: [{date, slots}]`) schedules."""
+    raw_days = payload.get("days")
+    out: list[tuple[str, list[dict[str, Any]]]] = []
+    if isinstance(raw_days, dict):
+        for iso_key, entry in raw_days.items():
+            if isinstance(entry, dict):
+                date_str = str(entry.get("date") or iso_key).strip()
+                slots = entry.get("slots") if isinstance(entry.get("slots"), list) else []
+            elif isinstance(entry, list):
+                date_str = str(iso_key).strip()
+                slots = entry
+            else:
+                continue
+            if date_str:
+                out.append((date_str, [s for s in slots if isinstance(s, dict)]))
+    elif isinstance(raw_days, list):
+        for entry in raw_days:
+            if not isinstance(entry, dict):
+                continue
+            date_str = str(entry.get("date") or "").strip()
+            slots = entry.get("slots") if isinstance(entry.get("slots"), list) else []
+            if date_str:
+                out.append((date_str, [s for s in slots if isinstance(s, dict)]))
+    return out

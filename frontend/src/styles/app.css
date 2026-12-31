@@ -483,6 +483,25 @@ a {
   opacity: 1;
 }
 
+.regular-program-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.14em;
+  margin-inline-start: 0.35rem;
+  color: var(--topic-accent, var(--accent));
+  opacity: 0.82;
+}
+
+.regular-program-icon .ui-icon {
+  width: 0.92em;
+  height: 0.92em;
+}
+
+:root[data-carousel-theme="vivid"] .regular-program-icon {
+  color: rgba(255, 255, 255, 0.92);
+}
+
 /* ---------- Distinct Card-Level Theme Designs ---------- */
 
 /* 1. Vivid: full-bleed topic-colored gradient card (classic Taranga look) */
@@ -3606,6 +3625,35 @@ a {
   overflow-x: auto;
   white-space: pre;
   color: var(--text-strong);
+}
+
+.sync-health-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+}
+
+.sync-health-detail-grid > div {
+  min-width: 0;
+}
+
+.sync-health-detail-grid h4,
+.sync-colab-live-activity h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.86rem;
+}
+
+.sync-colab-summary-details summary {
+  cursor: pointer;
+  margin: 0.4rem 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+@media (min-width: 760px) {
+  .sync-health-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ---------- Pipeline Stage & Substage State Diagram ---------- */

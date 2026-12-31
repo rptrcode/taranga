@@ -29,7 +29,7 @@ export const InlineTilePlayer: React.FC = () => {
   const stopAll = usePlayerStore((s) => s.stopAll);
   const seekBy = usePlayerStore((s) => s.seekBy);
   const seekTo = usePlayerStore((s) => s.seekTo);
-  const stepPlaybackRate = usePlayerStore((s) => s.stepPlaybackRate);
+  const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const toggleCatchupAutoplay = usePlayerStore((s) => s.toggleCatchupAutoplay);
   const cycleSleepTimer = usePlayerStore((s) => s.cycleSleepTimer);
 
@@ -90,7 +90,7 @@ export const InlineTilePlayer: React.FC = () => {
           <button
             type="button"
             className="inline-ctrl-btn"
-            onClick={() => stepPlaybackRate(1, speedPresets)}
+            onClick={() => cyclePlaybackRate(speedPresets)}
             title="Playback speed"
           >
             {playbackRate.toFixed(playbackRate % 1 === 0 ? 0 : 2).replace(/0$/, "")}×
