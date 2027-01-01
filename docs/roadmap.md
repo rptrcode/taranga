@@ -63,10 +63,11 @@ Phase status records delivery history and intent. The exit checks below are acce
   - Authorized Telegram `chat_id`s can query active listeners and latest schedules without opening the Web UI.
 
 ### Phase 6 — Advanced Audio Intelligence & Storage Deduplication *(Planned)*
-- **Scope:** Program-boundary offset detection (`#46`) and cross-station acoustic archive deduplication with reference-counted Trash handling (`#23`).
+- **Scope:** Program-boundary offset detection (`#46`), cross-station acoustic archive deduplication with reference-counted Trash handling (`#23`), and exploratory Carnatic announcement-to-song discovery for long recordings.
 - **Exit checks:**
   - Offset suggestions improve playback start accuracy without mutating original archive recordings.
   - Deduplication dry-run reports accurately identify cross-station relays, and deleting one station slot never breaks another station's audio link.
+  - A Colab evaluation on long archive recordings produces timestamped Kannada/English announcement transcripts and pairs likely song introductions with the following Carnatic music interval. Report transcription and pairing accuracy against a manually reviewed sample before deciding whether to integrate it into schedule processing.
 
 ### Phase 7 — React + TypeScript + Vite PWA Frontend Modernization *(Done)*
 - **Scope:** Big-bang migration of the Web/PWA frontend from Vanilla ES Modules to React + TypeScript + Vite PWA (`vite-plugin-pwa`), using **Zustand** for domain and high-frequency audio state and **reusing existing CSS** (`base.css`, `carousel.css`, `mobile.css`) for 8-theme and mobile carousel parity (`#51`).
