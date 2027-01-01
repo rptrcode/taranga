@@ -61,7 +61,12 @@ export const OnNowPanel: React.FC = () => {
           </button>
         </div>
       </div>
-      {error && <div className="sync-banner is-error">{error}</div>}
+      {error && (
+        <div className="app-banner is-error sync-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss On Now error" onClick={() => useOnNowStore.setState({ error: "" })}>×</button>
+        </div>
+      )}
       <div id="on-now-grid" className="on-now-grid">
         {entries.map((entry) => {
           const stMeta = getStationById(entry.station_id) || {

@@ -368,14 +368,152 @@ a {
 .offline-banner {
   max-width: 1280px;
   margin: 0.75rem auto 0;
-  padding: 0.65rem 1rem;
-  border-radius: var(--radius);
-  background: var(--warm-soft);
-  border: 1px solid rgba(245, 158, 11, 0.4);
-  color: var(--warm);
-  font-weight: 600;
-  font-size: 0.88rem;
   text-align: center;
+}
+
+.app-banner {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.app-banner.is-info {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.app-banner.is-warn {
+  background: var(--warm-soft);
+  border-color: color-mix(in srgb, var(--warm) 42%, var(--border));
+  color: var(--text-strong);
+}
+
+.app-banner.is-error {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--border));
+  color: var(--danger);
+}
+
+.app-banner.is-success {
+  background: color-mix(in srgb, var(--success, #0f766e) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--success, #0f766e) 42%, var(--border));
+  color: var(--text-strong);
+}
+
+.app-banner-close {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app-banner-close:hover,
+.app-banner-close:focus-visible {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.live-sync-banner {
+  position: sticky;
+  top: var(--app-header-height, 8rem);
+  z-index: 41;
+  max-width: 1280px;
+  margin: 0 auto;
+  background: var(--surface-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.live-sync-banner.app-banner--live {
+  border-color: var(--border);
+}
+
+.global-ops-banner-sticky {
+  position: sticky;
+  top: var(--app-header-height, 8rem);
+  z-index: 41;
+  max-width: 1280px;
+  margin: 0 auto;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.global-ops-banner {
+  max-width: 1280px;
+  margin: 0.5rem auto 0;
+}
+
+.live-sync-banner-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+  font-size: 0.78rem;
+}
+
+.live-sync-banner-copy strong { color: var(--warm); }
+.live-sync-stage, .live-sync-eta {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-sync-progress-wrap {
+  display: grid;
+  flex: 0 0 min(34%, 15rem);
+  gap: 0.2rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.live-sync-progress-track {
+  height: 0.35rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.live-sync-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 220ms ease;
+}
+
+.live-sync-progress-track.is-indeterminate > span {
+  width: 35%;
+  animation: live-sync-indeterminate 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes live-sync-indeterminate {
+  from { transform: translateX(-35%); }
+  to { transform: translateX(220%); }
+}
+
+@media (max-width: 600px) {
+  .app-banner { align-items: flex-start; padding: 0.55rem 0.7rem; }
+  .live-sync-banner { padding: 0.45rem 0.65rem; }
+  .live-sync-progress-wrap { flex-basis: 5rem; align-self: center; }
 }
 
 /* ---------- Responsive Program Card Grid ---------- */
@@ -1885,26 +2023,9 @@ a {
   color: var(--text-muted);
 }
 
-.sync-banner {
-  padding: 0.7rem 0.95rem;
-  border-radius: var(--radius);
-  font-size: 0.86rem;
-  font-weight: 600;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-strong);
-}
-
-.sync-banner.is-info {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--text-strong);
-}
-
-.sync-banner.is-error {
-  background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 48%, transparent);
-  color: var(--danger);
+.sync-banner,
+.status-banner {
+  margin: 0;
 }
 
 /* ---------- Sync, Colab Quota & Background Jobs ---------- */
@@ -3896,30 +4017,7 @@ a {
   }
 }
 
-/* ---------- Global Ops Banners (Admin Restart Pending & PWA Update) ---------- */
-.global-ops-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 0.85rem;
-  padding: 0.5rem 0.9rem;
-  font-size: 0.82rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-strong);
-}
-
-.global-ops-banner.is-warn {
-  background: rgba(245, 158, 11, 0.12);
-  border-bottom-color: rgba(245, 158, 11, 0.42);
-}
-
-.global-ops-banner.is-info {
-  background: rgba(59, 130, 246, 0.12);
-  border-bottom-color: rgba(59, 130, 246, 0.38);
-}
-
+/* ---------- Global Ops Banner Actions ---------- */
 .global-ops-actions {
   display: inline-flex;
   align-items: center;

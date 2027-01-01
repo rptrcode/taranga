@@ -46,8 +46,9 @@ export const AdminSettingsPanel: React.FC = () => {
         </div>
       </div>
       {status && (
-        <div className="sync-banner is-info" role="status">
-          {status}
+        <div className="app-banner is-info sync-banner" role="status">
+          <span>{status}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss settings notice" onClick={() => setStatus("")}>×</button>
         </div>
       )}
       <form

@@ -119,8 +119,9 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ onOpenTagModal }
   return (
     <div id="schedule-body" className="schedule-body">
       {error && (
-        <div className="status-banner is-error" role="alert">
+        <div className="app-banner is-error status-banner" role="alert">
           {error}
+          <button type="button" className="app-banner-close" aria-label="Dismiss schedule error" onClick={() => useSchedulesStore.setState({ error: "" })}>×</button>
         </div>
       )}
 
