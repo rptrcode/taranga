@@ -14,6 +14,7 @@ from app.core.exceptions import (
 from app.modules.auth.repository import (
     FileSystemArchivePathValidator,
     ListenerNameRepository,
+    RememberTokenRepository,
 )
 from app.modules.auth.service import AuthService, PresenceService
 
@@ -86,20 +87,50 @@ class TestAuthService(unittest.TestCase):
         self.assertTrue(svc.is_authenticated(token))
 
     def test_remember_token_rotates_and_can_be_revoked(self) -> None:
-        clock = _FakeClock()
-        svc = AuthService("correct-pass", session_ttl_seconds=60, remember_ttl_seconds=120, clock=clock)
-        session, remember = svc.login("correct-pass", remember=True)
-        self.assertIsNotNone(remember)
-        self.assertTrue(svc.is_authenticated(session))
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = _FakeClock()
+            store = RememberTokenRepository(Path(tmp) / "admin_remember_tokens.json")
+            svc = AuthService(
+                "correct-pass",
+                session_ttl_seconds=60,
+                remember_ttl_seconds=120,
+                clock=clock,
+                wall_clock=clock,
+                remember_token_store=store,
+            )
+            session, remember = svc.login("correct-pass", remember=True)
+            self.assertIsNotNone(remember)
+            self.assertTrue(svc.is_authenticated(session))
 
-        resumed = svc.resume_remembered_session(remember)
-        self.assertIsNotNone(resumed)
-        resumed_session, rotated_remember = resumed
-        self.assertTrue(svc.is_authenticated(resumed_session))
-        self.assertIsNone(svc.resume_remembered_session(remember))
+            resumed = svc.resume_remembered_session(remember)
+            self.assertIsNotNone(resumed)
+            resumed_session, rotated_remember = resumed
+            self.assertTrue(svc.is_authenticated(resumed_session))
+            self.assertIsNone(svc.resume_remembered_session(remember))
 
-        svc.logout(resumed_session, rotated_remember)
-        self.assertIsNone(svc.resume_remembered_session(rotated_remember))
+            svc.logout(resumed_session, rotated_remember)
+            self.assertIsNone(svc.resume_remembered_session(rotated_remember))
+
+    def test_remember_token_survives_auth_service_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "admin_remember_tokens.json"
+            clock = _FakeClock()
+            first_service = AuthService(
+                "correct-pass",
+                wall_clock=clock,
+                remember_token_store=RememberTokenRepository(state_path),
+            )
+            _, remember = first_service.login("correct-pass", remember=True)
+            self.assertIsNotNone(remember)
+
+            restarted_service = AuthService(
+                "correct-pass",
+                wall_clock=clock,
+                remember_token_store=RememberTokenRepository(state_path),
+            )
+            resumed = restarted_service.resume_remembered_session(remember)
+            self.assertIsNotNone(resumed)
+            self.assertTrue(restarted_service.is_authenticated(resumed[0]))
 
 
 class TestPresenceServiceAndRepository(unittest.TestCase):

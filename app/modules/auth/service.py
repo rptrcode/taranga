@@ -22,6 +22,7 @@ from app.core.exceptions import (
 from .interfaces import (
     ArchivePathValidatorProtocol,
     ListenerNameRepositoryProtocol,
+    RememberTokenStoreProtocol,
     StationIdsProviderProtocol,
 )
 from .models import (
@@ -47,8 +48,29 @@ PRESENCE_TTL_SECONDS = 150.0
 _LEGACY_STATION_NAME_RE = re.compile(r"^(?P<station>(?:AIR|FM|VB)_[A-Za-z0-9]+)_.*")
 
 
+class _MemoryRememberTokenStore:
+    """Ephemeral remember-token store used when a persistence adapter is not supplied."""
+
+    def __init__(self) -> None:
+        self._tokens: dict[str, float] = {}
+
+    def add(self, token_hash: str, expires_at: float, now: float) -> None:
+        self._tokens = {key: expiry for key, expiry in self._tokens.items() if expiry > now}
+        self._tokens[token_hash] = expires_at
+
+    def rotate(self, token_hash: str, replacement_hash: str, now: float) -> float | None:
+        expiry = self._tokens.pop(token_hash, None)
+        if expiry is None or expiry <= now:
+            return None
+        self._tokens[replacement_hash] = expiry
+        return expiry
+
+    def revoke(self, token_hash: str) -> None:
+        self._tokens.pop(token_hash, None)
+
+
 class AuthService:
-    """Manages admin password verification, rate limiting, and in-memory opaque sessions."""
+    """Manage admin password verification, rate limiting, and opaque sessions."""
 
     def __init__(
         self,
@@ -57,6 +79,8 @@ class AuthService:
         session_ttl_seconds: int = SESSION_TTL_SECONDS,
         remember_ttl_seconds: int = REMEMBER_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
+        remember_token_store: RememberTokenStoreProtocol | None = None,
     ) -> None:
         self._password_digest = (
             sha256(admin_password.encode("utf-8")).digest() if admin_password else None
@@ -64,8 +88,9 @@ class AuthService:
         self._session_ttl_seconds = session_ttl_seconds
         self._remember_ttl_seconds = remember_ttl_seconds
         self._clock = clock
+        self._wall_clock = wall_clock
+        self._remember_token_store = remember_token_store or _MemoryRememberTokenStore()
         self._sessions: dict[str, float] = {}
-        self._remember_tokens: dict[str, float] = {}
         self._failed_logins: deque[float] = deque()
         self._lock = threading.Lock()
 
@@ -131,13 +156,20 @@ class AuthService:
             if previous_token:
                 self._sessions.pop(previous_token, None)
             if previous_remember_token:
-                self._remember_tokens.pop(sha256(previous_remember_token.encode("utf-8")).hexdigest(), None)
+                self._remember_token_store.revoke(
+                    sha256(previous_remember_token.encode("utf-8")).hexdigest()
+                )
             token = token_urlsafe(32)
             self._sessions[token] = now + self._session_ttl_seconds
             remember_token = None
             if remember:
                 remember_token = token_urlsafe(32)
-                self._remember_tokens[sha256(remember_token.encode("utf-8")).hexdigest()] = now + self._remember_ttl_seconds
+                issued_at = self._wall_clock()
+                self._remember_token_store.add(
+                    sha256(remember_token.encode("utf-8")).hexdigest(),
+                    issued_at + self._remember_ttl_seconds,
+                    issued_at,
+                )
             return token, remember_token
 
     def resume_remembered_session(self, remember_token: str | None) -> tuple[str, str] | None:
@@ -145,16 +177,18 @@ class AuthService:
         if not remember_token:
             return None
         token_hash = sha256(remember_token.encode("utf-8")).hexdigest()
-        now = self._clock()
+        now = self._wall_clock()
         with self._lock:
-            self._purge_expired_locked(now)
-            expiry = self._remember_tokens.pop(token_hash, 0.0)
-            if expiry <= now:
-                return None
             replacement = token_urlsafe(32)
-            self._remember_tokens[sha256(replacement.encode("utf-8")).hexdigest()] = expiry
+            expiry = self._remember_token_store.rotate(
+                token_hash,
+                sha256(replacement.encode("utf-8")).hexdigest(),
+                now,
+            )
+            if expiry is None:
+                return None
             session = token_urlsafe(32)
-            self._sessions[session] = now + self._session_ttl_seconds
+            self._sessions[session] = self._clock() + self._session_ttl_seconds
             return session, replacement
 
     def logout(self, token: str | None, remember_token: str | None = None) -> None:
@@ -163,17 +197,14 @@ class AuthService:
             if token:
                 self._sessions.pop(token, None)
             if remember_token:
-                self._remember_tokens.pop(sha256(remember_token.encode("utf-8")).hexdigest(), None)
+                self._remember_token_store.revoke(
+                    sha256(remember_token.encode("utf-8")).hexdigest()
+                )
 
     def _purge_expired_locked(self, now: float) -> None:
         expired = [tok for tok, expiry in self._sessions.items() if expiry <= now]
         for tok in expired:
             del self._sessions[tok]
-        expired_remember_tokens = [
-            token_hash for token_hash, expiry in self._remember_tokens.items() if expiry <= now
-        ]
-        for token_hash in expired_remember_tokens:
-            del self._remember_tokens[token_hash]
 
 
 class PresenceService:

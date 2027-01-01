@@ -95,8 +95,8 @@ class TestTarangaApiRoutes(unittest.TestCase):
         (transcript_dir / "2026-04-10_0600_clean_kannada.txt").write_text("ಶುಭೋದಯ", encoding="utf-8")
         (transcript_dir / "2026-04-10_0600_english.txt").write_text("Good morning", encoding="utf-8")
 
-        config = AppConfig.from_env(base_dir=self.root)
-        app = create_app(config=config, admin_password="test-secret-password")
+        self.config = AppConfig.from_env(base_dir=self.root)
+        app = create_app(config=self.config, admin_password="test-secret-password")
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
@@ -251,6 +251,23 @@ class TestTarangaApiRoutes(unittest.TestCase):
         logout = self.client.delete("/api/admin/session")
         self.assertFalse(logout.json()["authenticated"])
         self.assertFalse(self.client.get("/api/admin/session").json()["authenticated"])
+
+    def test_remembered_admin_browser_resumes_after_api_restart(self) -> None:
+        login = self.client.post(
+            "/api/admin/session",
+            json={"password": "test-secret-password", "remember": True},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.client.cookies.delete("taranga_admin_session")
+
+        restarted_client = TestClient(
+            create_app(config=self.config, admin_password="test-secret-password")
+        )
+        restarted_client.cookies.update(self.client.cookies)
+        resumed = restarted_client.get("/api/admin/session")
+        self.assertEqual(resumed.status_code, 200)
+        self.assertTrue(resumed.json()["authenticated"])
+        self.assertIn("taranga_admin_session", restarted_client.cookies)
 
     def test_presence_username_tracking_and_validation(self) -> None:
         # Missing both username and browser_id is rejected

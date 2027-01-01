@@ -158,7 +158,7 @@ The backend follows a strict **layered modular monolith** pattern inside [`app/m
 | Store | Path | Owned Tables / Files | Rationale |
 | --- | --- | --- | --- |
 | **SQLite WAL** | `web/tags.db` | `program_tags`, `tag_rules`, `tag_exclusions`, `favorites`, `program_reminders`, `transcript_index_files`, `transcript_segments`, `transcript_fts` (FTS5) | Relational queries, transactional integrity, and full-text search over Kannada/English transcripts. |
-| **Atomic JSON State** | `web/state/` | `sync_state.json`, `user_settings.json`, `listener_names.json`, `glossary_cache.json`, `audio_maintenance_state.json` | Eliminates SQLite WAL churn for small mutable runtime state (see [ADR 004](./adr/004-json-runtime-state-store.md)). |
+| **Atomic JSON State** | `web/state/` | `sync_state.json`, `user_settings.json`, `listener_names.json`, `admin_remember_tokens.json`, `glossary_cache.json`, `audio_maintenance_state.json` | Eliminates SQLite WAL churn for small mutable runtime state (see [ADR 004](./adr/004-json-runtime-state-store.md)). |
 | **Generated Schedule Data** | `web/data/` | `stations.json`, `<station_id>.json` | Pre-extracted static JSON schedules consumed quickly by API and UI. |
 | **Media & Transcripts** | `fm_archive/`, `transcripts/`, `web/pending_wavs/`, `web/logs/` | `.mp3` / `.m4a` recordings, `*_combined_clean_kannada.txt`, queued WAVs, rotated job logs | Direct filesystem storage for large binary audio and pipeline artifacts. |
 
@@ -171,7 +171,7 @@ The backend follows a strict **layered modular monolith** pattern inside [`app/m
   - Verifies `TARANGA_ADMIN_PASSWORD` using SHA-256 + constant-time `hmac.compare_digest`.
   - Enforces a shared sliding-window login throttle (10 failed attempts / 60 s, returning `429` with `Retry-After`) so reverse proxies cannot bypass rate limiting.
   - Issues opaque `token_urlsafe` session tokens stored in memory (8-hour monotonic TTL) delivered via the `taranga_admin_session` cookie; admin responses set `Cache-Control: no-store`.
-  - Supports an optional 30-day “Remember this browser” credential in the HttpOnly, SameSite=Strict `taranga_admin_remember` cookie. The opaque credential is stored only as a SHA-256 digest, rotates into a fresh session on `/api/admin/session`, and is revoked by login without remembering or explicit logout. Remember credentials share the auth service's in-memory state, so service restarts revoke all remembered browsers.
+  - Supports an optional 30-day “Remember this browser” credential in the HttpOnly, SameSite=Strict `taranga_admin_remember` cookie. The opaque credential is stored only as a SHA-256 digest with an absolute expiry in `web/state/admin_remember_tokens.json`, rotates into a fresh 8-hour session on `/api/admin/session`, and is revoked by login without remembering or explicit logout. Remember credentials survive API process restarts, while active session tokens remain in memory.
 - **CSRF / Same-Origin Guard (`require_same_origin`):** All state-mutating admin and presence endpoints validate `Origin` against the request `Host` and reject `Sec-Fetch-Site: cross-site | same-site`.
 - **Filesystem & Log Safety:**
   - `resolve_archive_file()` canonicalizes paths with `.resolve().is_relative_to(archive_dir)` and rejects leading `/`, null bytes, and missing files before streaming `/archive/{rel_path}` or `/archive/download/{rel_path}`.

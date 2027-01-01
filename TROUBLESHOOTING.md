@@ -2,6 +2,14 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## Admin Sign-In Is Lost After Reload or Service Restart
+
+- **Symptoms:** The admin sign-in dialog returns after refreshing the page or restarting the API, even though **Remember this browser for 30 days** was selected at login.
+- **Root Cause:** The browser keeps the HttpOnly remember cookie, but the server must retain its digest to validate and rotate that cookie. Previously, remember-token digests existed only in process memory and disappeared when the API restarted.
+- **Fix (`app/modules/auth/`, `app/main.py`):** Persist only remember-token SHA-256 digests and expiry timestamps in `web/state/admin_remember_tokens.json`. The frontend checks `/api/admin/session` during startup and receives a new 8-hour session when the remembered credential is valid.
+- **Caveat:** Existing remember cookies issued before this fix cannot be recovered after their server-side state was lost. Sign in once more with **Remember this browser for 30 days** enabled. The runtime file is created automatically and must remain in the host's state directory.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/auth/test_service.py tests/test_api_routes.py tests/test_documentation.py`. Sign in with remember enabled, restart the API, and confirm the next page load reports an authenticated admin session. Explicit logout must revoke remembered access.
+
 ## App Status Banners Have Different Styling and Hide Operation Results
 
 - **Symptoms:** Service restart, UI update, offline, and sync notices look unrelated. Successful reloads leave only a transient toast or no visible summary, and some notices cannot be dismissed.

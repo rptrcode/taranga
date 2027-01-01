@@ -12,6 +12,22 @@ class ListenerNameRepositoryProtocol(Protocol):
         """Return all saved display names keyed by browser_id."""
         ...
 
+
+class RememberTokenStoreProtocol(Protocol):
+    """Persistence boundary for hashed, expiring admin remember credentials."""
+
+    def add(self, token_hash: str, expires_at: float, now: float) -> None:
+        """Store a new token digest and remove expired entries."""
+        ...
+
+    def rotate(self, token_hash: str, replacement_hash: str, now: float) -> float | None:
+        """Atomically replace a valid digest and return its original expiry."""
+        ...
+
+    def revoke(self, token_hash: str) -> None:
+        """Remove a token digest if it exists."""
+        ...
+
     def set_name(self, browser_id: str, display_name: str) -> None:
         """Save a display name or remove it when blank."""
         ...

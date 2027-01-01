@@ -6,6 +6,7 @@ from .dependencies import AuthServiceDep, require_admin, require_same_origin
 from .repository import (
     FileSystemArchivePathValidator,
     ListenerNameRepository,
+    RememberTokenRepository,
     YamlStationIdsProvider,
 )
 from .router import router
@@ -18,6 +19,7 @@ __all__ = [
     "FileSystemArchivePathValidator",
     "ListenerNameRepository",
     "PresenceService",
+    "RememberTokenRepository",
     "YamlStationIdsProvider",
     "require_admin",
     "require_same_origin",

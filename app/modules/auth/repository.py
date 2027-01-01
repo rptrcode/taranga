@@ -13,6 +13,59 @@ from app.core.json_store import JsonFileStore
 _SUPPORTED_AUDIO_EXTENSIONS = {".mp3", ".m4a"}
 
 
+class RememberTokenRepository:
+    """Persist only hashed admin remember credentials in atomic runtime state."""
+
+    def __init__(self, state_path: Path) -> None:
+        self._store = JsonFileStore(Path(state_path), default_factory=lambda: {"tokens": {}})
+
+    def add(self, token_hash: str, expires_at: float, now: float) -> None:
+        """Store a new token digest and prune expired credentials."""
+
+        def update(state: dict[str, Any]) -> None:
+            tokens = state.get("tokens")
+            if not isinstance(tokens, dict):
+                tokens = {}
+                state["tokens"] = tokens
+            for key, expiry in list(tokens.items()):
+                if not isinstance(expiry, (int, float)) or expiry <= now:
+                    tokens.pop(key, None)
+            tokens[token_hash] = expires_at
+
+        self._store.mutate(update)
+
+    def rotate(self, token_hash: str, replacement_hash: str, now: float) -> float | None:
+        """Atomically consume a valid digest and store its rotated replacement."""
+        result: float | None = None
+
+        def update(state: dict[str, Any]) -> None:
+            nonlocal result
+            tokens = state.get("tokens")
+            if not isinstance(tokens, dict):
+                tokens = {}
+                state["tokens"] = tokens
+            raw_expiry = tokens.pop(token_hash, None)
+            if isinstance(raw_expiry, (int, float)) and raw_expiry > now:
+                result = float(raw_expiry)
+                tokens[replacement_hash] = result
+            for key, expiry in list(tokens.items()):
+                if not isinstance(expiry, (int, float)) or expiry <= now:
+                    tokens.pop(key, None)
+
+        self._store.mutate(update)
+        return result
+
+    def revoke(self, token_hash: str) -> None:
+        """Remove a token digest if it exists."""
+
+        def update(state: dict[str, Any]) -> None:
+            tokens = state.get("tokens")
+            if isinstance(tokens, dict):
+                tokens.pop(token_hash, None)
+
+        self._store.mutate(update)
+
+
 class ListenerNameRepository:
     """Thread-safe JSON persistence for admin-assigned browser display names (`listener_names.json`)."""
 

@@ -21,6 +21,7 @@ from app.modules.auth import (
     AuthService,
     FileSystemArchivePathValidator,
     ListenerNameRepository,
+    RememberTokenRepository,
     PresenceService,
     YamlStationIdsProvider,
     router as auth_router,
@@ -131,7 +132,12 @@ def create_app(
     configured_password = (
         os.environ.get("TARANGA_ADMIN_PASSWORD", "") if admin_password is None else admin_password
     )
-    auth_service = AuthService(configured_password or None)
+    auth_service = AuthService(
+        configured_password or None,
+        remember_token_store=RememberTokenRepository(
+            resolved_config.state_dir / "admin_remember_tokens.json"
+        ),
+    )
     presence_service = PresenceService(
         listener_names=ListenerNameRepository(resolved_config.state_dir / "listener_names.json"),
         archive_validator=FileSystemArchivePathValidator(resolved_config.archive_dir),
