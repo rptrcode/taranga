@@ -45,6 +45,53 @@ class KannadaSpellingTests(unittest.TestCase):
         self.assertIn("ಬಾನುಲಿ ಸರಣಿ", cleaned)
         self.assertIn("ಶ್ರೋತೃಗಳ ಮೆಚ್ಚಿನ ಚಿತ್ರಗೀತೆಗಳು", cleaned)
 
+    def test_cross_station_schedule_variants_are_normalized(self) -> None:
+        rules = load_kannada_spelling_rules(PROJECT_ROOT / "config" / "kannada_spelling.yaml")
+        raw = (
+            "ಕಲ್ಬುರ್ಗಿಯ ಕೇಂದ್ರದಿಂದ ವಿಕಸಿತ್ ಭಾರತ್ ಯೋಜನೆಯ ಮಾಹಿತಿ. "
+            "ಸಹಾಪ್ರಸಾರದಲ್ಲಿ ನಲವತ್ತೈತು ನಿಮಿಷಕ್ಕೆ ರಾಘರಂಜನಿ ಕೇಳ್ವಿರಿ. "
+            "ಬನಿತಾ ವಿಹಾರ ಮತ್ತು ಶುಭದಯ ಕರ್ನಾಟಕ ಕಾರ್ಯಕ್ರಮ."
+        )
+
+        cleaned, count = apply_kannada_spelling_fixes(raw, rules)
+
+        self.assertEqual(count, 8)
+        self.assertEqual(
+            cleaned,
+            "ಕಲಬುರಗಿಯ ಕೇಂದ್ರದಿಂದ ವಿಕಸಿತ ಭಾರತ ಯೋಜನೆಯ ಮಾಹಿತಿ. "
+            "ಸಹಪ್ರಸಾರದಲ್ಲಿ ನಲವತ್ತೈದು ನಿಮಿಷಕ್ಕೆ ರಾಗರಂಜನಿ ಕೇಳುವಿರಿ. "
+            "ವನಿತಾ ವಿಹಾರ ಮತ್ತು ಶುಭೋದಯ ಕರ್ನಾಟಕ ಕಾರ್ಯಕ್ರಮ.",
+        )
+
+    def test_compiled_matcher_prefers_longest_variant_without_chaining(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spelling_path = Path(tmp) / "kannada_spelling.yaml"
+            spelling_path.write_text(
+                "schema_version: 2\n"
+                "phrases:\n  ಬಾನುಲಿ:\n    - 'ತಪ್ಪು ರೂಪ'\n"
+                "words:\n  ವಾಹಿನಿ:\n    - ಬಾನುಲಿ\n    - ತಪ್ಪು\n",
+                encoding="utf-8",
+            )
+            rules = load_kannada_spelling_rules(spelling_path)
+
+        cleaned, count = apply_kannada_spelling_fixes("ತಪ್ಪು ರೂಪ ತಪ್ಪು", rules)
+
+        self.assertEqual(cleaned, "ಬಾನುಲಿ ವಾಹಿನಿ")
+        self.assertEqual(count, 2)
+
+    def test_duplicate_variants_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spelling_path = Path(tmp) / "kannada_spelling.yaml"
+            spelling_path.write_text(
+                "schema_version: 2\n"
+                "phrases: {}\n"
+                "words:\n  ಸರಿಯಾದುದು:\n    - ತಪ್ಪಾದುದು\n    - ತಪ್ಪಾದುದು\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "more than once"):
+                load_kannada_spelling_rules(spelling_path)
+
     def test_anti_poisoning_auto_glossary_excludes_wrong_spelling_keys(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -136,7 +183,9 @@ class KannadaSpellingTests(unittest.TestCase):
             )
             (cfg_dir / "program_headings.yaml").write_text("common_program_headings: {}\n", encoding="utf-8")
             (cfg_dir / "kannada_spelling.yaml").write_text(
-                "words:\n  ಪ್ರಯೋಜಕರು: ಪ್ರಾಯೋಜಕರು\n  ಬಾನುಳಿ: ಬಾನುಲಿ\n",
+                "schema_version: 2\n"
+                "phrases: {}\n"
+                "words:\n  ಪ್ರಾಯೋಜಕರು:\n    - ಪ್ರಯೋಜಕರು\n  ಬಾನುಲಿ:\n    - ಬಾನುಳಿ\n",
                 encoding="utf-8",
             )
             tx_dir = root / "transcripts" / "AIR_Mysuru"

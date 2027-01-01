@@ -7,7 +7,10 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
-from typing import Any, Callable
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
+
+import yaml
 
 from app.core.config import load_yaml_mapping
 
@@ -16,21 +19,67 @@ _KN_WORD_RE = re.compile(r"[\u0C80-\u0CFF]+")
 
 @dataclass(frozen=True)
 class KannadaSpellingRules:
-    """Compiled Kannada phrase & word replacement rules."""
+    """Compiled single-pass Kannada spelling replacement table."""
 
-    phrases: tuple[tuple[re.Pattern[str], str, str], ...]
-    words: tuple[tuple[re.Pattern[str], str, str], ...]
+    pattern: re.Pattern[str] | None
+    replacements: Mapping[str, str]
     wrong_words: frozenset[str]
     canonical_words: frozenset[str]
 
     @property
     def total_rules(self) -> int:
-        return len(self.phrases) + len(self.words)
+        return len(self.replacements)
 
 
-def _compile_kn_boundary_pattern(term: str) -> re.Pattern[str]:
-    """Compile a Kannada-script boundary-safe regex (avoids Python `\\b` bug on Kannada vowel signs)."""
-    return re.compile(rf"(?<![\u0C80-\u0CFF]){re.escape(term)}(?![\u0C80-\u0CFF])", re.UNICODE)
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    """Safe YAML loader that rejects duplicate mapping keys instead of silently overwriting them."""
+
+
+def _construct_unique_mapping(loader: _UniqueKeySafeLoader, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+    loader.flatten_mapping(node)
+    result: dict[Any, Any] = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            duplicate = key in result
+        except TypeError as exc:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a spelling config mapping",
+                node.start_mark,
+                "mapping keys must be scalar values",
+                key_node.start_mark,
+            ) from exc
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a spelling config mapping",
+                node.start_mark,
+                f"duplicate mapping key {key!r}",
+                key_node.start_mark,
+            )
+        result[key] = loader.construct_object(value_node, deep=deep)
+    return result
+
+
+_UniqueKeySafeLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_mapping,
+)
+
+
+def _load_spelling_config(path: Path) -> dict[str, Any]:
+    """Load and validate the versioned spelling YAML without hiding parse errors."""
+    try:
+        loaded = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeySafeLoader)
+    except (OSError, yaml.YAMLError) as exc:
+        raise ValueError(f"Invalid Kannada spelling config {path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise ValueError(f"Kannada spelling config {path} must contain a YAML mapping")
+    if loaded.get("schema_version") != 2:
+        raise ValueError(f"Kannada spelling config {path} requires schema_version: 2")
+    extra_keys = set(loaded) - {"schema_version", "phrases", "words"}
+    if extra_keys:
+        raise ValueError(f"Kannada spelling config {path} has unsupported keys: {sorted(extra_keys)}")
+    return loaded
 
 
 def load_kannada_spelling_rules(
@@ -40,22 +89,47 @@ def load_kannada_spelling_rules(
     regular_programs_dir: Path | None = None,
 ) -> KannadaSpellingRules:
     """Load canonical Kannada spelling rules from YAML plus aliases from headings/regular programs."""
-    phrases_map: dict[str, str] = {}
-    words_map: dict[str, str] = {}
+    replacements: dict[str, str] = {}
+    wrong_words: set[str] = set()
     canonical_words: set[str] = set()
 
     if spelling_yaml_path is not None and Path(spelling_yaml_path).is_file():
-        raw = load_yaml_mapping(Path(spelling_yaml_path))
-        for wrong, right in (raw.get("phrases") or {}).items():
-            w, r = str(wrong).strip(), str(right).strip()
-            if w and r and w != r:
-                phrases_map[w] = r
-                canonical_words.update(_KN_WORD_RE.findall(r))
-        for wrong, right in (raw.get("words") or {}).items():
-            w, r = str(wrong).strip(), str(right).strip()
-            if w and r and w != r:
-                words_map[w] = r
-                canonical_words.update(_KN_WORD_RE.findall(r))
+        path = Path(spelling_yaml_path)
+        raw = _load_spelling_config(path)
+        for section in ("phrases", "words"):
+            canonical_groups = raw.get(section)
+            if not isinstance(canonical_groups, dict):
+                raise ValueError(f"Kannada spelling config {path} field {section!r} must be a mapping")
+            for canonical, variants in canonical_groups.items():
+                if not isinstance(canonical, str) or not canonical.strip() or not _KN_WORD_RE.search(canonical):
+                    raise ValueError(f"Kannada spelling config {path} has an invalid canonical value in {section!r}")
+                if not isinstance(variants, list) or not variants:
+                    raise ValueError(
+                        f"Kannada spelling config {path} variants for {canonical!r} must be a non-empty list"
+                    )
+                canonical = canonical.strip()
+                canonical_words.update(_KN_WORD_RE.findall(canonical))
+                for variant in variants:
+                    if not isinstance(variant, str) or not variant.strip() or not _KN_WORD_RE.search(variant):
+                        raise ValueError(
+                            f"Kannada spelling config {path} has an invalid variant under {canonical!r}"
+                        )
+                    wrong = variant.strip()
+                    if wrong == canonical:
+                        raise ValueError(f"Kannada spelling config {path} maps {canonical!r} to itself")
+                    if wrong in replacements:
+                        previous = replacements[wrong]
+                        raise ValueError(
+                            f"Kannada spelling config {path} maps variant {wrong!r} more than once "
+                            f"({previous!r} and {canonical!r})"
+                        )
+                    if section == "words" and not _KN_WORD_RE.fullmatch(wrong):
+                        raise ValueError(
+                            f"Kannada spelling config {path} word variants must be single Kannada words: {wrong!r}"
+                        )
+                    replacements[wrong] = canonical
+                    if section == "words":
+                        wrong_words.add(wrong)
 
     if program_headings_path is not None and Path(program_headings_path).is_file():
         headings_raw = load_yaml_mapping(Path(program_headings_path))
@@ -69,11 +143,8 @@ def load_kannada_spelling_rules(
                 if isinstance(aliases, list):
                     for alias in aliases:
                         a_str = str(alias).strip()
-                        if a_str and a_str != c_str and a_str not in phrases_map and a_str not in words_map:
-                            if " " in a_str or " " in c_str:
-                                phrases_map[a_str] = c_str
-                            else:
-                                words_map[a_str] = c_str
+                        if a_str and a_str != c_str:
+                            replacements.setdefault(a_str, c_str)
 
     if regular_programs_dir is not None and Path(regular_programs_dir).is_dir():
         for rp_path in sorted(Path(regular_programs_dir).glob("*.yaml")):
@@ -86,39 +157,35 @@ def load_kannada_spelling_rules(
                 if kn_title:
                     canonical_words.update(_KN_WORD_RE.findall(kn_title))
 
-    # Apply longest phrases first so multi-word corrections take priority over single-word ones.
-    compiled_phrases = tuple(
-        (_compile_kn_boundary_pattern(w), w, r)
-        for w, r in sorted(phrases_map.items(), key=lambda kv: len(kv[0]), reverse=True)
-    )
-    compiled_words = tuple(
-        (_compile_kn_boundary_pattern(w), w, r)
-        for w, r in sorted(words_map.items(), key=lambda kv: len(kv[0]), reverse=True)
-    )
-    wrong_words = frozenset(
-        w for w in words_map.keys() if _KN_WORD_RE.fullmatch(w)
+    ordered_variants = sorted(replacements, key=len, reverse=True)
+    matcher = (
+        re.compile(
+            rf"(?<![\u0C80-\u0CFF])(?P<variant>{'|'.join(re.escape(v) for v in ordered_variants)})(?![\u0C80-\u0CFF])",
+            re.UNICODE,
+        )
+        if ordered_variants
+        else None
     )
     return KannadaSpellingRules(
-        phrases=compiled_phrases,
-        words=compiled_words,
-        wrong_words=wrong_words,
+        pattern=matcher,
+        replacements=MappingProxyType(replacements),
+        wrong_words=frozenset(wrong_words),
         canonical_words=frozenset(w for w in canonical_words if len(w) >= 3),
     )
 
 
 def apply_kannada_spelling_fixes(text: str, rules: KannadaSpellingRules) -> tuple[str, int]:
     """Apply phrase and word spelling fixes to `text`, returning `(cleaned_text, replacements_count)`."""
-    if not text or rules.total_rules == 0:
+    if not text or rules.pattern is None:
         return text, 0
     total_subs = 0
-    out = text
-    for pat, _wrong, right in rules.phrases:
-        out, n = pat.subn(right, out)
-        total_subs += n
-    for pat, _wrong, right in rules.words:
-        out, n = pat.subn(right, out)
-        total_subs += n
-    return out, total_subs
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal total_subs
+        total_subs += 1
+        return rules.replacements[match.group("variant")]
+
+    return rules.pattern.sub(replace, text), total_subs
 
 
 def clean_transcripts_spelling(

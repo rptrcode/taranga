@@ -2241,42 +2241,63 @@ def load_transcript_rules(rules_path: Path | None, logger: logging.Logger | None
 def load_kannada_spelling_map(
     spelling_path: Path | None,
     logger: logging.Logger | None = None,
-) -> list[tuple[re.Pattern[str], str]]:
-    """Load optional `kannada_spelling.yaml` into Kannada-boundary-safe `(regex, replacement)` pairs."""
+) -> tuple[re.Pattern[str] | None, dict[str, str]]:
+    """Load canonical-first spelling groups into one Kannada-boundary-safe matcher."""
     if spelling_path is None or not spelling_path.is_file():
-        return []
+        return None, {}
     try:
         import yaml
         raw = yaml.safe_load(spelling_path.read_text(encoding="utf-8")) or {}
     except Exception as exc:
         if logger is not None:
             logger.warning("Failed to parse %s: %s", spelling_path, exc)
-        return []
-    if not isinstance(raw, dict):
-        return []
-    pairs: list[tuple[re.Pattern[str], str]] = []
+        return None, {}
+    if not isinstance(raw, dict) or raw.get("schema_version") != 2:
+        if logger is not None:
+            logger.warning("Unsupported Kannada spelling config schema in %s", spelling_path)
+        return None, {}
+    replacements: dict[str, str] = {}
     for section in ("phrases", "words"):
-        mapping = raw.get(section)
-        if not isinstance(mapping, dict):
-            continue
-        for wrong, right in sorted(mapping.items(), key=lambda kv: len(str(kv[0])), reverse=True):
-            w, r = str(wrong).strip(), str(right).strip()
-            if w and r and w != r:
-                pat = re.compile(rf"(?<![\u0C80-\u0CFF]){re.escape(w)}(?![\u0C80-\u0CFF])", re.UNICODE)
-                pairs.append((pat, r))
-    if pairs and logger is not None:
-        logger.info("Loaded %d Kannada spelling rule(s) from %s", len(pairs), spelling_path)
-    return pairs
+        groups = raw.get(section)
+        if not isinstance(groups, dict):
+            if logger is not None:
+                logger.warning("Invalid %s section in %s", section, spelling_path)
+            return None, {}
+        for canonical, variants in groups.items():
+            if not isinstance(canonical, str) or not isinstance(variants, list):
+                if logger is not None:
+                    logger.warning("Invalid canonical spelling group in %s", spelling_path)
+                return None, {}
+            for variant in variants:
+                if not isinstance(variant, str) or not variant or variant in replacements:
+                    if logger is not None:
+                        logger.warning("Invalid or duplicate spelling variant %r in %s", variant, spelling_path)
+                    return None, {}
+                replacements[variant] = canonical
+    ordered_variants = sorted(replacements, key=len, reverse=True)
+    matcher = (
+        re.compile(
+            rf"(?<![\u0C80-\u0CFF])(?P<variant>{'|'.join(re.escape(v) for v in ordered_variants)})(?![\u0C80-\u0CFF])",
+            re.UNICODE,
+        )
+        if ordered_variants
+        else None
+    )
+    if matcher is not None and logger is not None:
+        logger.info("Loaded %d Kannada spelling variant(s) from %s", len(replacements), spelling_path)
+    return matcher, replacements
 
 
-def apply_kannada_spelling_map(text: str, rules: list[tuple[re.Pattern[str], str]]) -> str:
-    """Apply compiled Kannada spelling `(pattern, replacement)` rules deterministically."""
-    if not text or not rules:
+def apply_kannada_spelling_map(
+    text: str,
+    rules: tuple[re.Pattern[str] | None, dict[str, str]],
+) -> str:
+    """Apply the compiled Kannada spelling matcher in one non-cascading pass."""
+    pattern, replacements = rules
+    if not text or pattern is None:
         return text
-    out = text
-    for pat, repl in rules:
-        out = pat.sub(repl, out)
-    return out
+
+    return pattern.sub(lambda match: replacements[match.group("variant")], text)
 
 # Matches an already-normalized HHMM followed by leftover ASR duplicate minute words (e.g. '0930 ಮೂವತ್ತು ನಿಮಿಷಕ್ಕೆ').
 _LEFTOVER_DUP_MIN_RE = re.compile(
