@@ -1,4 +1,4 @@
-import type { SyncJob } from "../../core/types";
+import type { OciRunRecord, SyncJob } from "../../core/types";
 
 export interface SyncEtaEstimate {
   kind: "daily" | "manual";
@@ -41,6 +41,48 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+export interface OciRunEtaEstimate {
+  sampleCount: number;
+  totalSeconds: number;
+  remainingSeconds: number;
+}
+
+function ociRunDuration(run: OciRunRecord): number | null {
+  if (!run.started_at || !run.finished_at) return null;
+  const seconds = (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+/** Estimate an active OCI drain from completed runs with matching WAV/recombine work. */
+export function estimateOciRunEta(
+  current: OciRunRecord,
+  history: OciRunRecord[],
+  now = Date.now(),
+): OciRunEtaEstimate | null {
+  if (current.status !== "running" || !current.started_at || current.pending_wavs == null || current.recombine_targets == null) {
+    return null;
+  }
+  const pendingWavs = current.pending_wavs;
+  const recombineTargets = current.recombine_targets;
+  if (pendingWavs === 0 && recombineTargets === 0) return null;
+  const currentHasWavs = pendingWavs > 0;
+  const candidates = history.flatMap((past) => {
+    if (past.id === current.id || past.status !== "succeeded" || past.pending_wavs == null || past.recombine_targets == null) return [];
+    if ((past.pending_wavs > 0) !== currentHasWavs) return [];
+    const seconds = ociRunDuration(past);
+    if (seconds === null) return [];
+    const ratios: number[] = [];
+    if (pendingWavs > 0 && past.pending_wavs > 0) ratios.push(pendingWavs / past.pending_wavs);
+    if (recombineTargets > 0 && past.recombine_targets > 0) ratios.push(recombineTargets / past.recombine_targets);
+    return [{ seconds: seconds * (ratios.length ? median(ratios) : 1) }];
+  }).slice(0, 20);
+  if (!candidates.length) return null;
+  const totalSeconds = median(candidates.map((candidate) => candidate.seconds));
+  const startedAt = Date.parse(current.started_at);
+  const elapsed = Number.isFinite(startedAt) ? Math.max(0, (now - startedAt) / 1000) : 0;
+  return { sampleCount: candidates.length, totalSeconds, remainingSeconds: Math.max(0, totalSeconds - elapsed) };
 }
 
 function stageWorkload(job: SyncJob, stage: string): number | null {

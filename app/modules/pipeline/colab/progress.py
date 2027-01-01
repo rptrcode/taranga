@@ -8,12 +8,13 @@ throughput, and timing (`watch -n 2 cat logs/colab_progress.txt`).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 import os
 from pathlib import Path
 import re
 import threading
 import time
+
+from app.core.timezone import format_ist_timestamp, now_ist
 
 from .models import ColabBatch
 
@@ -200,7 +201,7 @@ class ColabProgressTracker:
         now_mono = time.monotonic()
         done_cnt = sum(1 for r in self._rows.values() if r.status == "OK")
         total_cnt = len(self._rows)
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = format_ist_timestamp(now_ist())
 
         headers = ("Station", "WAVs", "Stage", "Progress", "Elapsed", "Status")
         table_rows: list[tuple[str, str, str, str, str, str]] = []

@@ -9,6 +9,10 @@ interface OciActivitySectionProps {
 /** Renders live OCI watcher and Colab activity alongside local sync history. */
 export function OciActivitySection({ status, refreshing, onRefresh }: OciActivitySectionProps) {
   const activity = status?.colab_activity?.slice(-8) ?? [];
+  const runs = status?.oci_runs ?? [];
+  const pendingWavCount = status?.pending_wavs?.total ?? 0;
+  const backlogLevel = pendingWavCount > 100 ? "high" : pendingWavCount > 50 ? "warning" : "normal";
+  const backlogByDate = [...(status?.pending_wavs?.by_date ?? [])].sort((left, right) => right.date.localeCompare(left.date));
   const watcherLabel = status === null
     ? "Checking"
     : !status.available
@@ -41,17 +45,52 @@ export function OciActivitySection({ status, refreshing, onRefresh }: OciActivit
         )}
       </div>
 
+      {status?.available && backlogLevel !== "normal" && (
+        <p className={`app-banner ${backlogLevel === "high" ? "is-error" : "is-warn"}`} role="alert">
+          {backlogLevel === "high"
+            ? `High WAV backlog: ${pendingWavCount} files are waiting in OCI.`
+            : `WAV backlog warning: ${pendingWavCount} files are waiting in OCI.`}
+        </p>
+      )}
+
+      {status?.available && backlogByDate.length > 0 && (
+        <div className="sync-colab-live-activity">
+          <h4>WAV backlog by date</h4>
+          <div className="sync-job-title-row sync-oci-activity-summary">
+            {backlogByDate.map(({ date, count }) => (
+              <span className="sync-mini-chip" key={date}>{date} · {count} WAVs</span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!status?.available ? (
         <p className="sync-empty-state">
           {status?.error || "OCI status is unavailable. Refresh to check the watcher and Colab activity."}
         </p>
       ) : activity.length ? (
         <div className="sync-colab-live-activity">
-          <h4>Recent watcher and Colab activity</h4>
+          <h4>Recent watcher and Colab activity (IST)</h4>
           <pre className="sync-colab-progress-pre">{activity.join("\n")}</pre>
         </div>
       ) : (
         <p className="sync-empty-state">No recent OCI watcher or Colab activity.</p>
+      )}
+
+      {status?.available && runs.length > 0 && (
+        <div className="sync-colab-live-activity">
+          <h4>Recent OCI runs</h4>
+          {runs.map((run) => (
+            <details className="sync-oci-run" key={run.id}>
+            <summary>
+                Run #{run.id} · {run.status || "running"} · {run.started_at
+                  ? `${new Date(run.started_at).toLocaleString(undefined, { timeZone: "Asia/Kolkata" })} IST`
+                  : "time unavailable"}
+              </summary>
+              <pre className="sync-colab-progress-pre">{run.logs?.join("\n") || "No run log lines recorded."}</pre>
+            </details>
+          ))}
+        </div>
       )}
     </section>
   );

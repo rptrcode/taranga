@@ -170,8 +170,8 @@ class PipelineService:
                             st_id,
                             rec_date,
                             cmin,
+                            source_name=Path(rel).name,
                             window_count=len(windows),
-                            tolerance_min=cfg.bulletin_tolerance_minutes,
                         )
                     ):
                         protected_rel.append(rel)
@@ -246,6 +246,7 @@ class PipelineService:
         force: bool = False,
         local_today: date | None = None,
         apply: bool = False,
+        only_missing_transcripts: bool = False,
     ) -> PrepResult:
         """Convert bulletin-overlapping audio files into 16kHz mono WAVs in `pending_wavs_dir`."""
         cfg = self._config_provider.get_config()
@@ -261,6 +262,7 @@ class PipelineService:
                 last_days=last_days,
                 stations=stations or [],
                 force=force,
+                only_missing_transcripts=only_missing_transcripts,
                 local_today=local_today,
             )
         res = PrepResult(apply=apply)
@@ -301,6 +303,13 @@ class PipelineService:
                 slice_note = f" (slice={start_sec}s+{duration_sec}s)" if duration_sec else ""
                 self._emit(f"prep [{idx}/{total_candidates}] {item.station_id}/{wav_name}{slice_note}")
         return res
+
+    def prepare_pending_wavs(self, *, apply: bool = False) -> PrepResult:
+        """Prepare WAVs only when this process owns the OCI pending queue."""
+        if not self._is_oci_queue_owner():
+            self._emit("skipping prep: WAV preparation is owned by the OCI watcher")
+            return PrepResult(apply=apply)
+        return self.run_prep(apply=apply)
 
     def run_pull_transcripts(
         self,
@@ -533,7 +542,11 @@ class PipelineService:
         )
 
         if "prep" in requested:
-            if skip_prep_for_no_overlap:
+            if not self._is_oci_queue_owner():
+                reason = "WAV preparation is owned by the OCI watcher"
+                run_result.stages_skipped["prep"] = reason
+                self._emit(f"skipping prep: {reason}")
+            elif skip_prep_for_no_overlap:
                 reason = "no newly pulled files overlap configured bulletin windows"
                 run_result.stages_skipped["prep"] = reason
                 self._emit(f"skipping prep: {reason}")
@@ -553,31 +566,43 @@ class PipelineService:
                 run_result.stages_executed.append("prep")
                 self._emit(f"prep complete: {len(prep_res.created_wavs)} WAV(s) prepared")
 
+        handoff_to_oci = False
+        handed_off_wavs: list[Path] = []
+        if "prep" in requested or "colab" in requested:
+            handoff_to_oci, handed_off_wavs = self.handoff_pending_wavs_to_oci(apply=apply)
+
         if "colab" in requested:
-            # The runner checks the pending queue before provisioning a GPU.
-            # When `colab_include_past_wavs` is enabled, drain all pending WAVs (including past days
-            # left behind by earlier failed runs) while keeping pull/prep scoped to `date_mode`.
-            self._emit("stage: colab")
-            cfg = self._config_provider.get_config()
-            colab_date_mode = "all" if colab_include_past_wavs else date_mode
-            colab_dates = [] if colab_include_past_wavs else dates
-            colab_kwargs: dict[str, Any] = {
-                "pending_wavs_dir": cfg.pending_wavs_dir,
-                "transcripts_dir": self._transcripts_dir,
-                "gpu": gpu,
-                "apply": apply,
-                "allow_t4_fallback": allow_t4_fallback,
-                "batch_days": batch_days,
-                "keep_wav": keep_wav,
-                "stations": stations,
-                "date_mode": colab_date_mode,
-                "dates": colab_dates,
-                "last_days": last_days,
-                "local_today": local_today,
-            }
-            if recombine_day_keys:
-                colab_kwargs["recombine_day_keys"] = list(recombine_day_keys)
-            run_result.colab = self._colab_runner.run_colab(**colab_kwargs)
+            if handoff_to_oci:
+                run_result.colab = {
+                    "status": "queued_on_oci" if apply else "dry_run",
+                    "transferred_wavs": len(handed_off_wavs),
+                    "queue": self._config_provider.get_config().remote_pending_wavs_dir,
+                }
+                handoff_verb = "handed off" if apply else "would be handed off"
+                self._emit(f"colab delegated to OCI watcher: {len(handed_off_wavs)} WAV(s) {handoff_verb}")
+            else:
+                # OCI owns this queue. Its watcher invokes this stage after startup or a queue-arrival event.
+                self._emit("stage: colab")
+                cfg = self._config_provider.get_config()
+                colab_date_mode = "all" if colab_include_past_wavs else date_mode
+                colab_dates = [] if colab_include_past_wavs else dates
+                colab_kwargs: dict[str, Any] = {
+                    "pending_wavs_dir": cfg.pending_wavs_dir,
+                    "transcripts_dir": self._transcripts_dir,
+                    "gpu": gpu,
+                    "apply": apply,
+                    "allow_t4_fallback": allow_t4_fallback,
+                    "batch_days": batch_days,
+                    "keep_wav": keep_wav,
+                    "stations": stations,
+                    "date_mode": colab_date_mode,
+                    "dates": colab_dates,
+                    "last_days": last_days,
+                    "local_today": local_today,
+                }
+                if recombine_day_keys:
+                    colab_kwargs["recombine_day_keys"] = list(recombine_day_keys)
+                run_result.colab = self._colab_runner.run_colab(**colab_kwargs)
             run_result.stages_executed.append("colab")
             self._emit(f"colab stage status: {run_result.colab.get('status')}")
 
@@ -608,6 +633,88 @@ class PipelineService:
                 self._emit(line)
 
         return run_result
+
+    def handoff_pending_wavs_to_oci(self, *, apply: bool) -> tuple[bool, list[Path]]:
+        """Transfer host-staged WAVs to the OCI watcher queue, preserving source files on failure."""
+        cfg = self._config_provider.get_config()
+        local_queue = cfg.pending_wavs_dir.resolve()
+        remote_queue = Path(cfg.remote_pending_wavs_dir).expanduser().resolve()
+        if self._is_oci_queue_owner():
+            return False, []
+        if not local_queue.is_dir():
+            return True, []
+
+        pending = sorted(
+            path for path in local_queue.rglob("*.wav") if path.is_file() and not path.is_symlink()
+        )
+        if not pending:
+            return True, []
+
+        already_transcribed: list[Path] = []
+        transfer_candidates: list[Path] = []
+        for wav_path in pending:
+            match = re.fullmatch(r"(?P<date>\d{6})_(?P<source>.+)_16k\.wav", wav_path.name)
+            station_id = wav_path.parent.name
+            if match is None:
+                transfer_candidates.append(wav_path)
+                continue
+            try:
+                recording_date = datetime.strptime(match.group("date"), "%d%m%y").date()
+            except ValueError:
+                transfer_candidates.append(wav_path)
+                continue
+            source_name = f"{match.group('source')}.m4a"
+            chunk_start_min = parse_chunk_time_minutes(source_name)
+            if self._has_bulletin_transcript(
+                station_id,
+                recording_date,
+                chunk_start_min,
+                source_name=source_name,
+                window_count=len(cfg.windows_for_station(station_id)),
+            ):
+                already_transcribed.append(wav_path)
+            else:
+                transfer_candidates.append(wav_path)
+
+        if already_transcribed:
+            self._emit(
+                f"prep handoff: {len(already_transcribed)} WAV(s) already have matching transcripts and will be discarded"
+            )
+
+        self._emit(
+            f"substage: prep.handoff | Transferring {len(transfer_candidates)} pending WAV(s) to OCI watcher queue"
+        )
+        transferred: list[Path] = []
+        if transfer_candidates:
+            batch_size = max(1, cfg.pending_wav_transfer_batch_size)
+            batches = [
+                transfer_candidates[start : start + batch_size]
+                for start in range(0, len(transfer_candidates), batch_size)
+            ]
+            for index, batch in enumerate(batches, start=1):
+                self._emit(
+                    f"prep handoff batch {index}/{len(batches)}: transferring {len(batch)} WAV(s)"
+                )
+                transferred.extend(
+                    self._transfer.sync_pending_wavs(
+                        cfg,
+                        local_pending_wavs_dir=local_queue,
+                        wav_paths=batch,
+                        apply=apply,
+                    )
+                )
+        if apply:
+            for wav_path in already_transcribed:
+                wav_path.unlink(missing_ok=True)
+            self._emit(f"prep handoff complete: {len(transferred)} WAV(s) queued on OCI")
+        else:
+            self._emit(f"prep handoff dry-run: {len(transferred)} WAV(s) would be queued on OCI")
+        return True, transferred
+
+    def _is_oci_queue_owner(self) -> bool:
+        """Return whether this runtime's pending directory is the configured OCI-owned queue."""
+        cfg = self._config_provider.get_config()
+        return cfg.pending_wavs_dir.resolve() == Path(cfg.remote_pending_wavs_dir).expanduser().resolve()
 
     def cleanup_idle_colab_sessions(self, *, force_all_idle: bool = False) -> list[str]:
         """Stop any orphaned IDLE Taranga Colab sessions via the configured Colab runner."""
@@ -665,8 +772,8 @@ class PipelineService:
         rec_date: date,
         chunk_start_min: int | None,
         *,
+        source_name: str | None = None,
         window_count: int,
-        tolerance_min: int = 20,
     ) -> bool:
         """Return True if this specific bulletin chunk already has a transcript on disk.
 
@@ -678,8 +785,8 @@ class PipelineService:
         ddmm = rec_date.strftime("%d%m%y")
         st_dir = self._transcripts_dir / station_id
         has_combined = (st_dir / f"{ddmm}_combined_clean_kannada.txt").is_file()
-        if window_count <= 1 or chunk_start_min is None or not st_dir.is_dir():
-            return has_combined
+        if not st_dir.is_dir():
+            return False
 
         raw_times: list[int] = []
         for path in st_dir.glob(f"*{ddmm}*_kannada.txt"):
@@ -688,10 +795,31 @@ class PipelineService:
                 continue
             m = re.search(rf"(?:^|_){ddmm}_([01]\d|2[0-3])([0-5]\d)(?:_|$)", name)
             if m:
-                raw_times.append(int(m.group(1)) * 60 + int(m.group(2)))
-        if not raw_times:
-            return has_combined
-        return any(abs(t - chunk_start_min) <= tolerance_min for t in raw_times)
+                try:
+                    if path.stat().st_size > 0:
+                        raw_times.append(int(m.group(1)) * 60 + int(m.group(2)))
+                except OSError:
+                    continue
+
+        expected_raw_name = None
+        if source_name:
+            expected_raw_name = f"{ddmm}_{Path(source_name).stem}_16k_vaani_medium_kannada.txt"
+            expected_path = st_dir / expected_raw_name
+            if expected_path.is_file():
+                try:
+                    if expected_path.stat().st_size > 0:
+                        return True
+                except OSError:
+                    pass
+
+        if expected_raw_name and _manifest_has_source(st_dir / ".combined_manifest.json", expected_raw_name):
+            return True
+        if chunk_start_min is not None and chunk_start_min in raw_times:
+            return True
+        if window_count > 1:
+            # A combined file can cover the first bulletin while a new later window is still missing.
+            return False
+        return has_combined
 
     def _discover_local_bulletin_files(
         self,
@@ -702,6 +830,7 @@ class PipelineService:
         last_days: int = 2,
         stations: list[str] | None = None,
         force: bool = False,
+        only_missing_transcripts: bool = False,
         local_today: date | None = None,
     ) -> list[PulledAudioFile]:
         found: list[PulledAudioFile] = []
@@ -775,16 +904,33 @@ class PipelineService:
             if allowed_dates is not None and item.recording_date not in allowed_dates:
                 continue
             windows = cfg.windows_for_station(item.station_id)
-            if not force and self._has_bulletin_transcript(
+            if (not force or only_missing_transcripts) and self._has_bulletin_transcript(
                 item.station_id,
                 item.recording_date,
                 item.chunk_start_min,
+                source_name=item.local_path.name,
                 window_count=len(windows),
-                tolerance_min=cfg.bulletin_tolerance_minutes,
             ):
                 continue
             found.append(item)
         return found
+
+
+def _manifest_has_source(manifest_path: Path, expected_source: str) -> bool:
+    """Return whether any combined transcript manifest records this raw source transcript."""
+    if not manifest_path.is_file():
+        return False
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    expected_name = Path(expected_source).name
+    for sources in raw.values():
+        if isinstance(sources, list) and any(Path(str(source)).name == expected_name for source in sources):
+            return True
+    return False
 
 
 def _resolve_target_dates(

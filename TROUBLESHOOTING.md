@@ -2,6 +2,42 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## WAV Preparation or Colab Starts on the Host
+
+- **Symptoms:** A host command prepares WAVs or starts a local Colab session, or the OCI watcher queue stays empty while the host has pending WAV files.
+- **Root Cause:** The host pipeline previously ran `prep` and `colab` against its own `web/pending_wavs` queue, while the OCI watcher owned a separate queue.
+- **Fix (`app/modules/pipeline/service.py`, `app/modules/pipeline/repository.py`, `app/modules/pipeline/watcher.py`, and `app/pipeline/cli.py`):** Host sync skips WAV preparation and delegates Colab to OCI. Host archive pulls exclude `.wav` files. OCI watches source archive recordings, crops bulletin timings into its own queue, and starts Colab after the queue debounce. Legacy host queue handoff checks raw transcripts and `.combined_manifest.json`, drops derived WAVs with confirmed transcripts, and transfers only unprocessed candidates in batches configured by `remote_pull.pending_wav_transfer_batch_size`. The watcher ignores hidden rsync staging paths. For newly configured historical bulletin timings, run `.venv/bin/python -m app.pipeline backfill-wavs --backfill-new-bulletins` and inspect the dry run, then add `--apply` to crop missing transcripts and transfer WAVs to OCI. The backfill checks raw transcript files and `.combined_manifest.json` before preparing each candidate. The OCI Activity view shows backlog counts by date, warns above 50 WAVs, and raises a high alert above 100. Log timestamps are displayed in IST.
+- **Caveat / Verification:** The host may continue pulling non-WAV source recordings for archive playback. Completed OCI transcripts appear in host schedule extraction after a transcript pull. Each Colab processing batch is capped at 30 WAVs, with station boundaries creating additional batches. Run `.venv/bin/pytest -q tests/modules/pipeline/test_pipeline.py tests/modules/pipeline/test_colab_runner.py tests/modules/pipeline/test_bulletin_audit.py tests/test_documentation.py`; after active sync work is idle, deploy and verify OCI crop, queue, and drain behavior.
+
+## Live Sync Banners Show “Gathering Samples” or No ETA
+
+- **Symptoms:** A live host or OCI banner has no useful estimate while a run is active, even though completed job or OCI run logs are retained.
+- **Root Cause:** The OCI banner previously showed only estimates derived from live completed-WAV samples. Recombine-only runs can complete useful work without producing WAV samples, and host banners displayed a placeholder when no exact history match existed.
+- **Fix ([`frontend/src/modules/sync_jobs/etaEstimator.ts`](frontend/src/modules/sync_jobs/etaEstimator.ts), [`LiveSyncBanner.tsx`](frontend/src/modules/sync_jobs/LiveSyncBanner.tsx)):** Seed the OCI estimate from successful runs with the same WAV-versus-recombine workload class, scale by available workload counts, and reduce remaining time as the run progresses. Prefer live sample-based Colab estimates when available. Host estimates continue using matching successful sync history. Hide the ETA when there is no comparable history or live sample.
+- **Caveat / Verification:** Historical durations are approximate when stations, files, model speed, or network conditions vary. Both banners show how many historical runs informed the estimate. Run `cd frontend && npm test -- --run && npm run build` and `.venv/bin/pytest -q tests/test_documentation.py`.
+
+## Old Host or OCI Sync Logs Are Retained Too Long
+
+- **Symptoms:** Completed local, scheduled daily, or OCI run logs remain after the configured retention period.
+- **Root Cause:** Host cleanup previously ran only when a new sync launched, with a 14-day default. The OCI probe also kept only the recent tail of long run files, which dropped the start and workload entries needed for ETA matching.
+- **Fix ([`config/sync_jobs.yaml`](config/sync_jobs.yaml), [`config/pipeline.yaml`](config/pipeline.yaml)):** Host manual and scheduled daily logs now use a seven-day age limit and a weekly age/count cleanup that protects active logs. OCI run JSONL logs are pruned weekly after seven days. The host probe preserves run-start and workload events with the recent log tail.
+- **Prevention / Verification:** Check the admin Sync page for estimates based on recent matching history. Run `.venv/bin/pytest -q tests/modules/pipeline/test_pipeline.py tests/modules/sync_jobs/test_service.py tests/test_documentation.py` and `cd frontend && npm test -- --run && npm run build`.
+
+## OCI Run Logs Do Not Appear
+
+- **Symptoms:** An OCI Colab drain completes, but its run does not appear in the admin Sync page.
+- **Root Cause:** The watcher could not write its OCI-local JSONL run file, or the host SSH status probe could not read the run files.
+- **Fix:** Verify the watcher account can write its project `logs/oci_runs/` directory and that SSH from the host can read it. No allocator API, URL, or secret is used.
+- **Prevention / Verification:** Inspect `journalctl -u taranga-oci-watcher.service` for file-write errors, then refresh the admin Sync page. A successful run creates `logs/oci_runs/oci_run_<id>.jsonl` with timestamps on every displayed line. Host job IDs cycle from `1` through `999`. OCI IDs are `1001` through `1999`, with the internal counter also cycling from `1` through `999`. The oldest matching record or log is removed when an ID is reused.
+
+## Sync Banners Overflow on Mobile and Hide the Active Job ID
+
+- **Symptoms:** Long OCI progress lines can widen the page on a phone, shifting content horizontally. The global running or queued sync banner does not identify its local job.
+- **Root Cause:** Preformatted OCI progress text preserved unbroken lines, while the sticky banner's mobile children could exceed the viewport. Active job IDs were available in the UI state but were omitted from the global banner.
+- **Fix (`frontend/src/modules/sync_jobs/LiveSyncBanner.tsx`, `SyncJobsPanel.tsx`, `frontend/src/styles/app.css`):** Wrap long OCI progress text, constrain the sticky banner to the viewport, and show the job ID in live and sync-panel notices whenever a local job is known.
+- **Caveat:** OCI-only progress does not always map to a local sync job ID. In that case, the banner continues to identify the Colab session when available.
+- **Prevention / Verification:** Run `npm --prefix frontend test -- --run`, `npm --prefix frontend run build`, and `.venv/bin/pytest -q tests/test_documentation.py`. Check a running local sync banner and a long OCI activity line at 360–430px viewport width.
+
 ## Admin Sign-In Is Lost After Reload or Service Restart
 
 - **Symptoms:** The admin sign-in dialog returns after refreshing the page or restarting the API, even though **Remember this browser for 30 days** was selected at login.

@@ -9,6 +9,19 @@ describe("LiveSyncBanner", () => {
     window.localStorage.clear();
   });
 
+  it("shows the active local job ID in the live sync banner", () => {
+    useSettingsStore.setState({ lang: "en" });
+    useSyncJobsStore.setState({
+      jobs: [{ id: 318, title: "Manual sync", status: "running", current_stage: "pull" }],
+      ociStatus: { available: false, watcher_active: false },
+      loadAll: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(<LiveSyncBanner onOpenSync={vi.fn()} />);
+
+    expect(screen.getByText("Live sync in progress · Job #318")).toBeInTheDocument();
+  });
+
   it("shows OCI Colab progress when no local sync job is active", () => {
     useSettingsStore.setState({ lang: "en" });
     useSyncJobsStore.setState({
@@ -17,16 +30,53 @@ describe("LiveSyncBanner", () => {
         available: true,
         watcher_active: true,
         colab_session: { session_name: "taranga-20270101" },
-        colab_activity: ["08:55:24 [DEBG] [HEARTBT ] 1/1 (bs=2) | 886/1280 tok (3.2 tok/s) | vram=8.8G"],
+        colab_activity: ["2027-01-01T12:24:57+0530 watcher: [colab] Batch 3/3: uploading metadata (14 files, 24 KB)"],
+        oci_runs: [{ id: 1001, status: "running" }],
       },
       loadAll: vi.fn().mockResolvedValue(undefined),
     });
 
     render(<LiveSyncBanner onOpenSync={vi.fn()} />);
 
-    expect(screen.getByText("Live OCI Colab progress")).toBeInTheDocument();
-    expect(screen.getByText(/OCI · .*886\/1280 tok/)).toBeInTheDocument();
+    expect(screen.getByText("Live OCI Colab progress · Run #1001")).toBeInTheDocument();
+    expect(screen.getByText("OCI · Batch 3/3 · 12:24")).toBeInTheDocument();
+    expect(screen.queryByText(/14 files, 24 KB/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open sync page" })).toBeInTheDocument();
+  });
+
+  it("seeds the OCI banner ETA from a past run and progressively reduces it", () => {
+    useSettingsStore.setState({ lang: "en" });
+    const now = Date.now();
+    useSyncJobsStore.setState({
+      jobs: [],
+      ociStatus: {
+        available: true,
+        watcher_active: true,
+        colab_session: { session_name: "taranga-current" },
+        oci_runs: [
+          {
+            id: 1002,
+            status: "running",
+            started_at: new Date(now - 60_000).toISOString(),
+            pending_wavs: 0,
+            recombine_targets: 4,
+          },
+          {
+            id: 1001,
+            status: "succeeded",
+            started_at: new Date(now - 180_000).toISOString(),
+            finished_at: new Date(now - 60_000).toISOString(),
+            pending_wavs: 0,
+            recombine_targets: 4,
+          },
+        ],
+      },
+      loadAll: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(<LiveSyncBanner onOpenSync={vi.fn()} />);
+
+    expect(screen.getByText(/Run ~2m total · ~1m left · 1 past run/)).toBeInTheDocument();
   });
 
   it("does not render OCI progress when the watcher is unavailable", () => {

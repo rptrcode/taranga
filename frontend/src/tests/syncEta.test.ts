@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncJob } from "../core/types";
-import { estimateSyncEta } from "../modules/sync_jobs/etaEstimator";
+import { estimateOciRunEta, estimateSyncEta } from "../modules/sync_jobs/etaEstimator";
 
 function job(overrides: Partial<SyncJob>): SyncJob {
   return {
@@ -41,5 +41,49 @@ describe("sync ETA estimator", () => {
   it("returns no estimate until a comparable successful run is available", () => {
     const current = job({ id: 8, status: "running" });
     expect(estimateSyncEta(current, [job({ id: 9, status: "failed" })])).toBeNull();
+  });
+});
+
+describe("OCI run ETA estimator", () => {
+  it("seeds a recombine ETA from past runs and reduces the remaining estimate as time passes", () => {
+    const past = {
+      id: 1001,
+      status: "succeeded",
+      started_at: "2027-01-01T00:00:00Z",
+      finished_at: "2027-01-01T00:02:00Z",
+      pending_wavs: 0,
+      recombine_targets: 4,
+    };
+    const current = {
+      id: 1002,
+      status: "running",
+      started_at: "2027-01-01T00:09:00Z",
+      pending_wavs: 0,
+      recombine_targets: 4,
+    };
+
+    const estimate = estimateOciRunEta(current, [past], Date.parse("2027-01-01T00:10:00Z"));
+    expect(estimate?.sampleCount).toBe(1);
+    expect(estimate?.totalSeconds).toBe(120);
+    expect(estimate?.remainingSeconds).toBe(60);
+  });
+
+  it("does not borrow a WAV-run duration for a recombine-only run", () => {
+    const current = {
+      id: 3,
+      status: "running",
+      started_at: "2027-01-01T00:09:00Z",
+      pending_wavs: 0,
+      recombine_targets: 2,
+    };
+    const past = {
+      id: 2,
+      status: "succeeded",
+      started_at: "2027-01-01T00:00:00Z",
+      finished_at: "2027-01-01T00:10:00Z",
+      pending_wavs: 8,
+      recombine_targets: 0,
+    };
+    expect(estimateOciRunEta(current, [past])).toBeNull();
   });
 });

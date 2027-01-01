@@ -8,9 +8,10 @@ logs_dir: ./web/logs
 
 # Sync & console log rotation and secret redaction (read live without restart).
 log_retention:
-  max_age_days: 14          # prune job_*.log / cli_*.log older than N days (0 disables age limit)
+  max_age_days: 7           # prune manual and scheduled daily job logs / cli_*.log older than N days (0 disables age limit)
   max_job_logs: 40          # keep at most N newest job_*.log files
   max_console_logs: 20      # keep at most N newest cli_*.log files
+  cleanup_interval_days: 7  # run the age/count sweep weekly, including while the host is idle
   auto_prune_on_launch: true  # automatically prune old logs when a sync job launches
   redact_secrets: true      # scrub tokens, passwords & private URLs from streamed/tailed logs
 

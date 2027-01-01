@@ -12,6 +12,7 @@ import subprocess
 from typing import Any
 
 from app.core.config import load_yaml_mapping
+from app.core.timezone import format_ist_timestamp, now_ist
 
 from .models import SyncJobsConfig
 
@@ -28,6 +29,19 @@ _COLAB_HEARTBEAT_RE = re.compile(
     r"\[HEARTBT\s*\]\s*(\d+)/(\d+).*?\|\s*([\d,]+)/([\d,]+)\s*tok\s*\(([\d.]+)\s*tok/s",
     re.IGNORECASE,
 )
+_LEADING_ISO_TIMESTAMP_RE = re.compile(r"^(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)")
+
+
+def _format_oci_activity_line(line: str) -> str:
+    """Render retained OCI activity timestamps in IST while preserving the log text."""
+    match = _LEADING_ISO_TIMESTAMP_RE.match(line)
+    if match is None:
+        return line
+    try:
+        timestamp = format_ist_timestamp(match.group("timestamp"))
+    except ValueError:
+        return line
+    return f"{timestamp}{line[match.end():]}"
 
 
 def _parse_ddmmyy_date(name: str) -> date | None:
@@ -474,12 +488,22 @@ class SshOciStatusProvider:
             "echo '__DISK__'; df -BG --output=size,avail,pcent /data/hdd 2>/dev/null | tail -n 1 || true; "
             "echo '__WAVS__'; find \"$pending_dir\" -name '*.wav' 2>/dev/null "
             "| awk -F/ '{st=$(NF-1); c[st]++} END {for (s in c) print s \"=\" c[s]}' | sort; "
+            "echo '__WAV_DATES__'; find \"$pending_dir\" -type f -name '*.wav' -printf '%f\\n' 2>/dev/null "
+            "| awk 'substr($0,7,1)==\"_\" && substr($0,1,6) ~ /^[0-9][0-9][0-9][0-9][0-9][0-9]$/ {d=substr($0,1,6); c[d]++} END {for (d in c) print d \"=\" c[d]}' | sort; "
             "echo '__PROGRESS__'; cat \"$project_dir/logs/colab_progress.txt\" 2>/dev/null || true"
             "\n"
             "echo '__SESSION__'; "
             "python3 -c 'import json,os,sys; p=os.path.join(sys.argv[1], \"logs/colab_lease.json\"); "
             "d=json.load(open(p)) if os.path.isfile(p) else {}; "
             "print(json.dumps({k:d[k] for k in (\"session_name\",\"started_at\",\"last_activity_at\",\"max_runtime_sec\") if k in d}))' \"$project_dir\"; "
+            "echo '__OCI_RUNS__'; python3 -c 'import json,pathlib,sys\n"
+            "root=pathlib.Path(sys.argv[1])/\"logs/oci_runs\"\n"
+            "files=sorted(root.glob(\"oci_run_*.jsonl\"), key=lambda p: p.stat().st_mtime, reverse=True)[:12] if root.is_dir() else []\n"
+            "def select_events(events):\n"
+            " head=[e for e in events if isinstance(e,dict) and (e.get(\"event\")==\"started\" or (e.get(\"event\")==\"log\" and \"starting Colab drain for \" in e.get(\"line\",\"\")))]\n"
+            " return head + [e for e in events[-100:] if e not in head]\n"
+            "rows=[select_events([json.loads(line) for line in p.read_text(encoding=\"utf-8\").splitlines() if line.strip()]) for p in files]\n"
+            "print(json.dumps(rows))' \"$project_dir\"; "
             "echo '__QUEUE__'; find \"$pending_dir\" -type f -name '*.wav' -printf '%P\\n' 2>/dev/null | sort | head -n 30; "
             "echo '__CONFIG__'; TARANGA_PROJECT_DIR=\"$project_dir\" \"$project_dir/.venv/bin/python\" - <<'PY'\n"
             "import json, yaml\n"
@@ -495,9 +519,9 @@ class SshOciStatusProvider:
             "print(json.dumps({'watcher': {k: watcher.get(k) for k in ('debounce_sec','retry_interval_sec','reconcile_interval_sec','reconcile_grace_min')}, 'pending_wavs_dir': pipe.get('remote_pull', {}).get('remote_pending_wavs_dir'), 'colab': {k: colab.get(k) for k in ('default_gpu','max_batch_wavs','batch_days','max_session_runtime_sec')}, 'today_live_sync': {k: today.get(k) for k in ('cadence','interval_minutes','window_start_hhmm','window_end_hhmm','stages')}}))\n"
             "PY\n"
             "echo '__ACTIVITY__'; "
-            "journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o cat 2>/dev/null "
+            "TZ=Asia/Kolkata journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o short-iso 2>/dev/null "
             "| grep -E '\\[colab\\].*Batch [0-9]+/[0-9]+' | tail -n 1; "
-            "journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o cat 2>/dev/null "
+            "TZ=Asia/Kolkata journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o short-iso 2>/dev/null "
             "| grep -E '\\[watch\\]|\\[colab\\].*uploading WAV|\\[(INFO|DEBG)\\].*(Stage [1-4]|stage[1-4]-|done-|S[1-4]/|BATCH->|HEARTBT)' "
             "| tail -n 24"
         )
@@ -534,8 +558,10 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "CAPTURE_FILES": [],
         "DISK": [],
         "WAVS": [],
+        "WAV_DATES": [],
         "PROGRESS": [],
         "SESSION": [],
+        "OCI_RUNS": [],
         "QUEUE": [],
         "CONFIG": [],
         "ACTIVITY": [],
@@ -679,6 +705,18 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
 
     by_station: list[dict[str, Any]] = []
     total_wavs = 0
+    wavs_by_date: list[dict[str, Any]] = []
+    for ln in sections["WAV_DATES"]:
+        if "=" not in ln:
+            continue
+        day_key, count_str = ln.strip().split("=", 1)
+        try:
+            wav_count = int(count_str)
+            day_value = datetime.strptime(day_key, "%d%m%y").date().isoformat()
+        except ValueError:
+            continue
+        wavs_by_date.append({"date": day_value, "count": wav_count})
+
     for ln in sections["WAVS"]:
         if "=" in ln:
             st, cnt_str = ln.strip().split("=", 1)
@@ -690,7 +728,56 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
             total_wavs += cnt
 
     progress_text = "\n".join(sections["PROGRESS"]).strip() or None
-    colab_activity = [line.strip() for line in sections["ACTIVITY"] if line.strip()][-26:]
+    colab_activity = [
+        _format_oci_activity_line(line.strip())
+        for line in sections["ACTIVITY"]
+        if line.strip()
+    ][-26:]
+    oci_runs: list[dict[str, Any]] = []
+    run_text = "\n".join(sections["OCI_RUNS"]).strip()
+    if run_text:
+        try:
+            raw_runs = json.loads(run_text)
+            used_run_ids: set[int] = set()
+            for events in raw_runs if isinstance(raw_runs, list) else []:
+                if not isinstance(events, list) or not events:
+                    continue
+                first = next((event for event in events if isinstance(event, dict) and event.get("event") == "started"), {})
+                last = next((event for event in reversed(events) if isinstance(event, dict) and event.get("event") == "finished"), {})
+                if first.get("id") is not None:
+                    raw_id = int(first["id"])
+                    run_id = raw_id if 1001 <= raw_id <= 1999 else 1000 + (raw_id // 100) % 999 + 1
+                    while run_id in used_run_ids:
+                        run_id = 1000 + (run_id - 1000) % 999 + 1
+                    used_run_ids.add(run_id)
+                    lines: list[str] = []
+                    start_line = ""
+                    for event in events:
+                        if not isinstance(event, dict) or event.get("event") != "log":
+                            continue
+                        line = str(event.get("line") or "")
+                        if "starting Colab drain for " in line:
+                            start_line = line
+                        if raw_id != run_id:
+                            line = line.replace(f"#{raw_id}", f"#{run_id}")
+                        timestamp_value = event.get("at") or first.get("started_at")
+                        try:
+                            timestamp = format_ist_timestamp(str(timestamp_value)) if timestamp_value else "time unavailable"
+                        except ValueError:
+                            timestamp = "time unavailable"
+                        lines.append(f"[{timestamp}] {line}")
+                    workload = re.search(r"starting Colab drain for (\d+) pending WAV\(s\)(?: \+ (\d+) recombine target\(s\))?", start_line)
+                    oci_runs.append({
+                        "id": run_id,
+                        "started_at": first.get("started_at"),
+                        "finished_at": last.get("finished_at"),
+                        "status": last.get("status", "running"),
+                        "pending_wavs": int(workload.group(1)) if workload else None,
+                        "recombine_targets": int(workload.group(2) or 0) if workload else None,
+                        "logs": lines,
+                    })
+        except (ValueError, TypeError):
+            _LOG.warning("Ignoring invalid OCI run JSONL probe output")
     colab_live = _parse_colab_live_eta(progress_text, colab_activity)
     session: dict[str, Any] | None = None
     session_text = "\n".join(sections["SESSION"]).strip()
@@ -731,14 +818,15 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "disk_total_gb": disk_total_gb,
         "disk_free_gb": disk_free_gb,
         "disk_used_pct": disk_used_pct,
-        "pending_wavs": {"total": total_wavs, "by_station": by_station},
+        "pending_wavs": {"total": total_wavs, "by_station": by_station, "by_date": wavs_by_date},
         "pending_wav_sample": [line.strip() for line in sections["QUEUE"] if line.strip()][:30],
         "colab_progress": progress_text,
         "colab_live": colab_live,
         "colab_session": session,
         "pipeline_config": config,
         "colab_activity": colab_activity,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "oci_runs": oci_runs,
+        "checked_at": now_ist().isoformat(),
     }
 
 
@@ -749,7 +837,7 @@ def detect_service_restart_pending(
     grace_seconds: float = 1.0,
 ) -> dict[str, Any]:
     """Detect whether any Python backend source under `app_dir` is newer than the running process."""
-    started_iso = datetime.fromtimestamp(process_started_at, tz=timezone.utc).isoformat()
+    started_iso = datetime.fromtimestamp(process_started_at, tz=_IST).isoformat()
     cutoff = process_started_at + grace_seconds
     changed: list[tuple[float, str]] = []
     if app_dir.is_dir():

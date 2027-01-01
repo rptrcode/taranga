@@ -6,10 +6,11 @@ remote_pull:
   ssh_host: colorcode-vm
   remote_archive_dir: /data/hdd/code/scraper/fm_archive
   remote_transcripts_dir: /data/hdd/code/scraper/transcripts
-  remote_pending_wavs_dir: /data/hdd/code/scraper/bulletin_wavs
+  remote_pending_wavs_dir: /data/hdd/code/scraper/bulletin_wavs  # OCI-owned queue; host prep hands off WAVs here.
   ssh_connect_timeout_sec: 15
   ssh_ciphers: aes128-gcm@openssh.com,chacha20-poly1305@openssh.com
   parallel_streams: 4
+  pending_wav_transfer_batch_size: 10  # Legacy host queue handoff limit per rsync operation.
   today_min_age_min: 20  # Minimum age in minutes before today's file is eligible (>= 1).
 
 # Bulletin broadcast time windows (HH:MM-HH:MM local time) per station,
@@ -66,7 +67,7 @@ bulletin_windows:
   FM_Rainbow: []
 
 prep:
-  pending_wavs_dir: ./web/pending_wavs
+  pending_wavs_dir: ./web/pending_wavs  # Host staging queue; OCI overrides this with TARANGA_PENDING_WAVS_DIR.
   wav_sample_rate: 16000
   wav_channels: 1
   trim_to_bulletin_window: true  # Slice only the bulletin window (±margins) instead of full 15-min chunks.
@@ -79,6 +80,7 @@ watcher:
   reconcile_interval_sec: 3600  # Periodic self-heal audit (60 min) for yesterday + today missing raw/combined bulletins.
   reconcile_grace_min: 60       # Grace period after bulletin end before treating a missing transcript as a gap.
   reconcile_max_retries: 2      # Max automatic reconciliation attempts per missing/stale bulletin key.
+  run_log_retention_days: 7     # Weekly prune of completed OCI run JSONL logs older than this age.
 
 extract:
   # Read-only legacy directory guard (never write extracted JSON into legacy repo).

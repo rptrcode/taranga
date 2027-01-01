@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import tempfile
 from typing import Any, Callable
@@ -87,12 +88,28 @@ class _FakeStatusProvider:
 
 
 class SyncJobsServiceTests(unittest.TestCase):
+    def test_host_job_ids_wrap_after_999(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = SyncJobsRepository(Path(tmp) / "state.json")
+            repo._store.mutate(lambda state: state.update({"next_job_id": 999}))  # noqa: SLF001
+            first_job = repo.create_job(
+                title="first", triggered_by="manual", schedule_id=None, params={},
+                log_path="first.log", created_at="2027-02-03T10:00:00+00:00",
+            )
+            job = repo.create_job(
+                title="local", triggered_by="manual", schedule_id=None, params={},
+                log_path="job.log", created_at="2027-02-03T10:01:00+00:00",
+            )
+            self.assertEqual((first_job.id, job.id), (999, 1))
+
     def test_checked_in_config_defaults_to_t4_and_local_stages(self) -> None:
         project_root = Path(__file__).resolve().parents[3]
         cfg = YamlSyncConfigProvider(project_root / "config/sync_jobs.yaml").get_config()
         self.assertEqual(cfg.default_gpu, "T4")
         self.assertEqual(cfg.default_stages, ("pull", "pull_transcripts", "extract"))
         self.assertEqual(cfg.today_live_sync["today_min_age_min"], 20)
+        self.assertEqual(cfg.log_max_age_days, 7)
+        self.assertEqual(cfg.log_cleanup_interval_days, 7)
         self.assertEqual(cfg.today_live_sync["stages"], ["pull", "pull_transcripts", "extract"])
 
     def setUp(self) -> None:
@@ -379,6 +396,7 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__WATCHER__\nactive\n"
             "__DISK__\n 180G  64G  65%\n"
             "__WAVS__\nAIR_Dharwad=3\nAIR_Mysuru=5\n"
+            "__WAV_DATES__\n311226=4\n010127=4\n"
             "__PROGRESS__\n"
             "Colab GPU: T4 | Session: taranga-test | Status: Batch 3/5 | Batches: 2/5 | Updated: 2027-01-01 09:04:14\n"
             "Station       | WAVs | Stage       | Progress                         | Elapsed | Status\n"
@@ -389,6 +407,7 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__QUEUE__\nAIR_Dharwad/311226_0645.wav\nAIR_Hospet/311226_0645.wav\n"
             "__CONFIG__\n{\"watcher\": {\"debounce_sec\": 90}, \"colab\": {\"default_gpu\": \"T4\"}}\n"
             "__ACTIVITY__\n[colab] Batch 1/4: uploading WAV 1/1\n"
+            "2027-01-01T09:04:14+00:00 [watch] watcher ready\n"
             "[INFO] --- Stage 2: English ---\n"
             "[DEBG] [HEARTBT ] 2/2 (bs=2) | 200/1000 tok (4.0 tok/s) | vram=8.8G\n"
         )
@@ -398,12 +417,17 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertEqual(parsed["disk_free_gb"], 64.0)
         self.assertEqual(parsed["disk_used_pct"], 65.0)
         self.assertEqual(parsed["pending_wavs"]["total"], 8)
+        self.assertEqual(parsed["pending_wavs"]["by_date"], [
+            {"date": "2026-12-31", "count": 4},
+            {"date": "2027-01-01", "count": 4},
+        ])
         self.assertIn("AIR_Raichur", parsed["colab_progress"])
         self.assertEqual(parsed["colab_session"]["session_name"], "taranga-test")
         self.assertEqual(parsed["pending_wav_sample"][0], "AIR_Dharwad/311226_0645.wav")
         self.assertEqual(parsed["pipeline_config"]["watcher"]["debounce_sec"], 90)
-        self.assertEqual(len(parsed["colab_activity"]), 3)
+        self.assertEqual(len(parsed["colab_activity"]), 4)
         self.assertIn("Batch 1/4", parsed["colab_activity"][0])
+        self.assertEqual(parsed["colab_activity"][1], "2027-01-01 14:34:14 IST [watch] watcher ready")
         self.assertEqual(parsed["colab_live"]["batch"], 3)
         self.assertEqual(parsed["colab_live"]["progress_pct"], 40)
         self.assertEqual(parsed["colab_live"]["active_station"], "AIR_Mangaluru")
@@ -776,9 +800,30 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertIn("colab_lease.json", remote_script)
         self.assertIn("max_batch_wavs", remote_script)
         self.assertIn("journalctl -u taranga-oci-watcher.service", remote_script)
+        self.assertIn("--no-pager -o short-iso", remote_script)
         self.assertNotIn("ps -eo pid=,etimes=,args=", remote_script)
         self.assertIn("ps -p \"$pid\" -o etimes=", remote_script)
         self.assertIn("ffmpeg station=%s", remote_script)
+        self.assertIn("oci_run_*.jsonl", remote_script)
+        self.assertIn("def select_events(events):", remote_script)
+        self.assertIn("events[-100:]", remote_script)
+        self.assertIn("starting Colab drain for", remote_script)
+
+    def test_legacy_oci_run_ids_are_shortened_in_status_response(self) -> None:
+        from app.modules.sync_jobs.health import _parse_oci_probe_output
+
+        legacy_id = 179878576007902
+        run_events = [
+            {"event": "started", "id": legacy_id, "started_at": "2027-01-01T12:12:40+05:30"},
+            {"event": "log", "at": "2027-01-01T12:12:40.100+05:30", "line": f"[watch] starting OCI run #{legacy_id}"},
+            {"event": "finished", "id": legacy_id, "status": "succeeded", "finished_at": "2027-01-01T12:15:00+05:30"},
+        ]
+        parsed = _parse_oci_probe_output("colorcode-vm", f"__OCI_RUNS__\n{json.dumps([run_events])}\n")
+        self.assertGreaterEqual(parsed["oci_runs"][0]["id"], 1001)
+        self.assertLessEqual(parsed["oci_runs"][0]["id"], 1999)
+        self.assertTrue(parsed["oci_runs"][0]["logs"][0].startswith("[2027-01-01 12:12:40 IST] "))
+        self.assertIn(f"#{parsed['oci_runs'][0]['id']}", parsed["oci_runs"][0]["logs"][0])
+        self.assertNotIn(str(legacy_id), parsed["oci_runs"][0]["logs"][0])
 
 
 if __name__ == "__main__":

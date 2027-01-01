@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import tarfile
@@ -19,6 +20,7 @@ from app.modules.pipeline.colab import (
     parse_gpu_preferences,
     unpack_batch_results,
 )
+from app.modules.pipeline.colab.lease import parse_session_started_utc
 
 
 class ColabRunnerTests(unittest.TestCase):
@@ -31,6 +33,11 @@ class ColabRunnerTests(unittest.TestCase):
         self.assertEqual(parse_gpu_preferences("L4", allow_t4_fallback=True), ["L4", "T4"])
         self.assertEqual(parse_gpu_preferences("auto"), ["L4", "T4"])
         self.assertEqual(parse_gpu_preferences("A100,L4"), ["A100", "L4"])
+
+    def test_session_name_timestamps_use_ist_and_legacy_names_remain_readable(self) -> None:
+        expected = datetime(2027, 1, 1, 10, 0, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(parse_session_started_utc("taranga-IST-20270101-153000"), expected)
+        self.assertEqual(parse_session_started_utc("taranga-20270101-100000"), expected)
 
     def test_checked_in_config_defaults_to_t4(self) -> None:
         project_root = Path(__file__).resolve().parents[3]

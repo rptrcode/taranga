@@ -99,6 +99,7 @@ class YamlSyncConfigProvider:
             log_max_age_days=_as_non_negative_int(retention_raw.get("max_age_days"), 14),
             log_max_job_logs=_as_non_negative_int(retention_raw.get("max_job_logs"), 40),
             log_max_console_logs=_as_non_negative_int(retention_raw.get("max_console_logs"), 20),
+            log_cleanup_interval_days=max(1, _as_non_negative_int(retention_raw.get("cleanup_interval_days"), 7)),
             log_auto_prune_on_launch=bool(retention_raw.get("auto_prune_on_launch", True)),
             log_redact_secrets=bool(retention_raw.get("redact_secrets", True)),
         )
@@ -170,7 +171,7 @@ class SyncJobsRepository:
     ) -> SyncJobRecord:
         def _apply(state: dict[str, Any]) -> SyncJobRecord:
             jobs = state.setdefault("jobs", [])
-            next_id = max(int(state.get("next_job_id", 1)), _max_id(jobs) + 1)
+            next_id = _allocate_job_id(state, jobs)
             entry: dict[str, Any] = {
                 "id": next_id,
                 "title": title,
@@ -193,8 +194,9 @@ class SyncJobsRepository:
                 "started_at": None,
                 "finished_at": None,
             }
+            jobs[:] = [item for item in jobs if not isinstance(item, dict) or int(item.get("id", -1)) != next_id]
             jobs.append(entry)
-            state["next_job_id"] = next_id + 1
+            state["next_job_id"] = 1 if next_id == 999 else next_id + 1
             return _dict_to_job(entry)
 
         return self._store.mutate(_apply)
@@ -326,6 +328,32 @@ def _max_id(items: list[Any]) -> int:
             except (TypeError, ValueError):
                 pass
     return highest
+
+
+def _entry_id(item: dict[str, Any]) -> int:
+    try:
+        return int(item.get("id", -1))
+    except (TypeError, ValueError):
+        return -1
+
+
+def _allocate_job_id(state: dict[str, Any], jobs: list[Any]) -> int:
+    """Allocate a local 1–999 job ID, recycling only completed records."""
+    try:
+        candidate = int(state.get("next_job_id", 1))
+    except (TypeError, ValueError):
+        candidate = 1
+    if not 1 <= candidate <= 999:
+        candidate = 1
+
+    for offset in range(999):
+        job_id = ((candidate - 1 + offset) % 999) + 1
+        matching = [item for item in jobs if isinstance(item, dict) and _entry_id(item) == job_id]
+        if any(str(item.get("status", "")) in ACTIVE_JOB_STATUSES for item in matching):
+            continue
+        jobs[:] = [item for item in jobs if not isinstance(item, dict) or _entry_id(item) != job_id]
+        return job_id
+    raise RuntimeError("All 999 sync job IDs are occupied by active jobs")
 
 
 def _dict_to_job(row: dict[str, Any]) -> SyncJobRecord:

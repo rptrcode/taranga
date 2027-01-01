@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { SyncJob, SyncStageMetric, SyncSubstageMetric } from "../../core/types";
 import { useSettingsStore } from "../settings/settingsStore";
-import { estimateSyncEta } from "./etaEstimator";
+import { estimateOciRunEta, estimateSyncEta } from "./etaEstimator";
 import { useSyncJobsStore } from "./syncJobsStore";
 
 const STAGE_LABELS: Record<string, string> = {
@@ -68,10 +68,13 @@ function formatEta(seconds: number): string {
 
 function getLatestColabActivity(lines: string[] | undefined): string | null {
   const latest = [...(lines || [])].reverse().find((line) =>
-    /\[(?:HEARTBT|BATCH|BATCH->)\s*\].*\b\d+\/\d+|\[colab\].*\bBatch\s+\d+\/\d+/i.test(line),
+    /\[(?:HEARTBT|BATCH|BATCH->)\s*\].*\b\d+\/\d+|\bBatch\s+\d+\/\d+/i.test(line),
   );
   if (!latest) return null;
-  return latest.trim().replace(/\b((?:HF|API|ACCESS|BEARER)[_-]?TOKEN)=\S+/gi, "$1=[redacted]");
+  const batch = latest.match(/\bBatch\s+(\d+)\/(\d+)/i);
+  const time = latest.match(/(?:T|\s)(\d{2}:\d{2})(?::\d{2})?/);
+  if (!batch) return null;
+  return `Batch ${batch[1]}/${batch[2]}${time ? ` · ${time[1]}` : ""}`;
 }
 
 export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): React.JSX.Element | null {
@@ -106,10 +109,12 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
   }, [loadAll]);
 
   const liveJob = jobs.find((job) => job.status === "running") || jobs.find((job) => job.status === "queued");
-  const colabActivity = getLatestColabActivity(ociStatus?.colab_activity);
+  const colabActivityLines = ociStatus?.colab_activity || [];
+  const colabActivity = getLatestColabActivity(colabActivityLines);
   const colabSession = ociStatus?.colab_session?.session_name;
+  const ociRun = ociStatus?.oci_runs?.find((run) => run.status === "running") || ociStatus?.oci_runs?.[0];
   const hasOciColabProgress = Boolean(
-    ociStatus?.available && ociStatus.watcher_active && (colabSession || colabActivity),
+    ociStatus?.available && ociStatus.watcher_active && (colabSession || colabActivityLines.length),
   );
   const recentCompletedJob = jobs.find((job) => {
     if (job.status !== "succeeded" || !job.finished_at) return false;
@@ -139,7 +144,7 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
   const bannerKey = liveJob
     ? `job:${liveJob.id}`
     : hasOciColabProgress
-      ? `oci:${colabSession || "active"}`
+      ? `oci:${ociRun?.id ?? colabSession ?? "active"}`
       : completionJob
         ? `completed:${completionJob.id}`
         : "";
@@ -168,12 +173,20 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
   const percent = progress ? Math.round((progress.done / progress.total) * 100) : null;
   const fullSyncEta = liveJob ? estimateSyncEta(liveJob, jobs) : null;
   const colabLive = ociStatus?.colab_live;
+  const ociRunEta = ociRun && ociStatus?.oci_runs
+    ? estimateOciRunEta(ociRun, ociStatus.oci_runs)
+    : null;
+  const hasLiveColabEta = typeof colabLive?.remaining_seconds === "number"
+    && typeof colabLive.sample_files === "number"
+    && colabLive.sample_files > 0;
   const detail = liveJob?.substage_detail?.trim();
   const status = liveJob
     ? liveJob.status === "queued"
       ? (lang === "kn" ? "ಲೈವ್ ಸಿಂಕ್ ಸರದಿಯಲ್ಲಿದೆ" : "Live sync queued")
       : (lang === "kn" ? "ನೇರ ಪ್ರಸಾರ ಸಿಂಕ್ ನಡೆಯುತ್ತಿದೆ" : "Live sync in progress")
-    : (lang === "kn" ? "OCI ಕೋಲ್ಯಾಬ್ ಪ್ರಗತಿ" : "Live OCI Colab progress");
+    : ociRun
+      ? (lang === "kn" ? `OCI ಕೋಲ್ಯಾಬ್ ಪ್ರಗತಿ · ರನ್ #${ociRun.id}` : `Live OCI Colab progress · Run #${ociRun.id}`)
+      : (lang === "kn" ? "OCI ಕೋಲ್ಯಾಬ್ ಪ್ರಗತಿ" : "Live OCI Colab progress");
   const stageLabels = lang === "kn"
     ? { pull: "ಆಡಿಯೊ ಪಡೆಯಲಾಗುತ್ತಿದೆ", pull_transcripts: "ಪ್ರತಿಲಿಪಿ ಪಡೆಯಲಾಗುತ್ತಿದೆ", prep: "ಆಡಿಯೊ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ", colab: "ಕೋಲ್ಯಾಬ್ ಪ್ರಕ್ರಿಯೆ", extract: "ವೇಳಾಪಟ್ಟಿ ಹೊರತೆಗೆಯಲಾಗುತ್ತಿದೆ" }
     : STAGE_LABELS;
@@ -181,18 +194,18 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
     ? liveJob.current_stage
       ? stageLabels[liveJob.current_stage as keyof typeof stageLabels] || liveJob.current_stage
       : (lang === "kn" ? "ಪ್ರಾರಂಭಿಸಲಾಗುತ್ತಿದೆ" : "Starting")
-    : colabSession || (lang === "kn" ? "ಕೋಲ್ಯಾಬ್ ಅವಧಿ ಸಕ್ರಿಯ" : "Colab session active");
+    : (lang === "kn" ? "ಕೋಲ್ಯಾಬ್ ಅವಧಿ ಸಕ್ರಿಯ" : "Colab session active");
 
   return (
     <section className="app-banner app-banner--live live-sync-banner" role="status" aria-live="polite" aria-label={status}>
       <div className="live-sync-banner-copy">
-        <strong>{status}</strong>
+        <strong>{liveJob ? `${status} · Job #${liveJob.id}` : status}</strong>
         {detail && <span className="live-sync-stage">{stageName} · {detail}</span>}
         {!detail && <span className="live-sync-stage">{stageName}</span>}
         {hasOciColabProgress && colabActivity && (
-          <span className="live-sync-stage" title={colabActivity}>OCI · {colabActivity}</span>
+          <span className="live-sync-stage">OCI · {colabActivity}</span>
         )}
-        {liveJob && (
+        {liveJob && (liveJob.status === "queued" || fullSyncEta) && (
           <span className="live-sync-eta">
             {liveJob.status === "queued"
               ? (lang === "kn" ? "ಪ್ರಾರಂಭಕ್ಕಾಗಿ ಕಾಯುತ್ತಿದೆ" : "Waiting to start")
@@ -200,12 +213,10 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
                 ? lang === "kn"
                   ? `ಪೂರ್ಣ ಸಿಂಕ್ ~${formatEta(fullSyncEta.totalSeconds)} ಒಟ್ಟು · ~${formatEta(fullSyncEta.remainingSeconds)} ಬಾಕಿ · ${fullSyncEta.sampleCount} ಹಿಂದಿನ ರನ್`
                   : `Full sync ~${formatEta(fullSyncEta.totalSeconds)} total · ~${formatEta(fullSyncEta.remainingSeconds)} left · ${fullSyncEta.sampleCount} matching runs`
-                : lang === "kn"
-                  ? "ಪೂರ್ಣ ಸಿಂಕ್ ETA ಗೆ ಹೊಂದುವ ಹಿಂದಿನ ರನ್‌ಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ"
-                  : "Full sync ETA is waiting for a matching run"}
+                : null}
           </span>
         )}
-        {hasOciColabProgress && (
+        {hasOciColabProgress && (typeof colabLive?.current_batch_eta_seconds === "number" || hasLiveColabEta || ociRunEta) && (
           <span className="live-sync-eta">
             {colabLive?.stage && `${colabLive.active_station ? `${colabLive.active_station} · ` : ""}${colabLive.stage} · `}
             {colabLive?.batch && colabLive.batch_total ? `batch ${colabLive.batch}/${colabLive.batch_total} · ` : ""}
@@ -213,12 +224,15 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
               ? lang === "kn"
                 ? `ಈ ಬ್ಯಾಚ್ ~${formatEta(colabLive.current_batch_eta_seconds)}`
                 : `Current batch ~${formatEta(colabLive.current_batch_eta_seconds)}`
-              : lang === "kn" ? "ಈ ಬ್ಯಾಚ್ ETA ಮಾದರಿ ಸಂಗ್ರಹಿಸುತ್ತಿದೆ" : "Current batch ETA gathering samples"}
-            {typeof colabLive?.remaining_seconds === "number" && typeof colabLive.sample_files === "number" && colabLive.sample_files > 0
+              : ""}
+            {hasLiveColabEta
               ? lang === "kn"
-                ? ` · ಒಟ್ಟು ~${formatEta(colabLive.remaining_seconds)} · ${colabLive.sample_files} ಪೂರ್ಣಗೊಂಡ WAV ಆಧಾರಿತ`
-                : ` · Colab total ~${formatEta(colabLive.remaining_seconds)} · based on ${colabLive.sample_files} completed WAVs`
-              : lang === "kn" ? " · ಒಟ್ಟು ETA ಮಾದರಿ ಸಂಗ್ರಹಿಸುತ್ತಿದೆ" : " · full Colab ETA gathering samples"}
+                ? ` · ಒಟ್ಟು ~${formatEta(colabLive?.remaining_seconds ?? 0)} · ${colabLive?.sample_files ?? 0} ಪೂರ್ಣಗೊಂಡ WAV ಆಧಾರಿತ`
+                : ` · Colab total ~${formatEta(colabLive?.remaining_seconds ?? 0)} · based on ${colabLive?.sample_files ?? 0} completed WAVs`
+              : ""}
+            {!hasLiveColabEta && ociRunEta && (lang === "kn"
+              ? `ರನ್ ~${formatEta(ociRunEta.totalSeconds)} ಒಟ್ಟು · ~${formatEta(ociRunEta.remainingSeconds)} ಬಾಕಿ · ${ociRunEta.sampleCount} ಹಿಂದಿನ ರನ್`
+              : `Run ~${formatEta(ociRunEta.totalSeconds)} total · ~${formatEta(ociRunEta.remainingSeconds)} left · ${ociRunEta.sampleCount} past run${ociRunEta.sampleCount === 1 ? "" : "s"}`)}
           </span>
         )}
       </div>

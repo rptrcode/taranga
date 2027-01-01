@@ -433,6 +433,16 @@ export interface PublicCaptureSummary {
   checked_at?: string | null;
 }
 
+export interface OciRunRecord {
+  id: number;
+  started_at?: string | null;
+  finished_at?: string | null;
+  status?: string;
+  pending_wavs?: number | null;
+  recombine_targets?: number | null;
+  logs?: string[];
+}
+
 export interface OciStatusResponse {
   available?: boolean;
   ssh_host?: string;
@@ -445,6 +455,7 @@ export interface OciStatusResponse {
   pending_wavs?: {
     total?: number;
     by_station?: Array<{ station: string; count: number }>;
+    by_date?: Array<{ date: string; count: number }>;
   };
   pending_wav_sample?: string[];
   colab_progress?: string | null;
@@ -469,6 +480,7 @@ export interface OciStatusResponse {
     remaining_seconds?: number | null;
   } | null;
   colab_activity?: string[];
+  oci_runs?: OciRunRecord[];
   colab_session?: {
     session_name?: string;
     started_at?: number;

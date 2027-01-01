@@ -111,6 +111,7 @@ function formatDayBucket(iso?: string | null): string {
     weekday: "short",
     month: "short",
     day: "numeric",
+    timeZone: "Asia/Kolkata",
   });
 }
 
@@ -123,7 +124,8 @@ function formatTimestamp(iso?: string | null): string {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    timeZone: "Asia/Kolkata",
+  }) + " IST";
 }
 
 function formatDurationShort(seconds?: number | null): string {
@@ -538,13 +540,13 @@ export const SyncJobsPanel: React.FC = () => {
 
       {statusText && (
         <div className="app-banner is-info sync-banner" role="status">
-          <span>{statusText}</span>
+          <span>{activeJob ? `${statusText} · Job #${activeJob.id}` : statusText}</span>
           <button type="button" className="app-banner-close" aria-label="Dismiss sync status" onClick={() => useSyncJobsStore.setState({ statusText: "" })}>×</button>
         </div>
       )}
       {errorText && (
         <div className="app-banner is-error sync-banner" role="alert">
-          <span>{errorText}</span>
+          <span>{activeJob ? `${errorText} · Job #${activeJob.id}` : errorText}</span>
           <button type="button" className="app-banner-close" aria-label="Dismiss sync error" onClick={() => useSyncJobsStore.setState({ errorText: "" })}>×</button>
         </div>
       )}
@@ -933,7 +935,11 @@ export const SyncJobsPanel: React.FC = () => {
                   {latestBatchActivity && dismissedBatchActivity !== latestBatchActivity && (
                     <div className="app-banner is-info sync-banner" role="status">
                       <div>
-                        <strong>{batchLabel ? `Batch ${batchLabel}` : "Current stage activity"}</strong>
+                        <strong>
+                          {batchLabel ? `Batch ${batchLabel}` : "Current stage activity"}
+                          {activeJob && ` · Job #${activeJob.id}`}
+                          {!activeJob && ociStatus.colab_session?.session_name && ` · Colab run ID ${ociStatus.colab_session.session_name}`}
+                        </strong>
                         <pre className="sync-colab-progress-pre">{latestBatchActivity}</pre>
                       </div>
                       <button type="button" className="app-banner-close" aria-label="Dismiss Colab activity" onClick={() => setDismissedBatchActivity(latestBatchActivity)}>×</button>
@@ -1236,7 +1242,7 @@ export const SyncJobsPanel: React.FC = () => {
                       <div className="sync-job-main">
                         <div className="sync-job-title-row">
                           <strong>
-                            #{job.id} {formatJobTitle(job, totalStations)}
+                            Job #{job.id} · {formatJobTitle(job, totalStations)}
                           </strong>
                           <span className={statusBadgeClass(job.status)}>{job.status}</span>
                           {job.triggered_by && <span className="sync-mini-chip">{job.triggered_by}</span>}
@@ -1369,7 +1375,7 @@ export const SyncJobsPanel: React.FC = () => {
                                   <div className="sync-job-main">
                                     <div className="sync-job-title-row">
                                       <strong>
-                                        #{job.id} {formatJobTitle(job, totalStations)}
+                                        Job #{job.id} · {formatJobTitle(job, totalStations)}
                                       </strong>
                                       <span className={statusBadgeClass(job.status)}>{job.status}</span>
                                     </div>

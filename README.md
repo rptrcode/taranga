@@ -52,11 +52,14 @@ python3 -m venv .venv
 
 ## Colab & OCI Pipeline Workflow
 
-Local and OCI overnight runs use `app.pipeline sync` with different stage selections. Both use `ColabCliStageRunner` and `colab/daily_merged_pipeline.py` for transcription.
+The OCI watcher owns all WAV preparation and Colab transcription. The host pulls completed transcripts and extracts schedule data. It may mirror source `.m4a` / `.mp3` recordings for archive playback, but it never pulls WAV work files or starts Colab.
 
 ```bash
-# Local run (example: transcribe latest day on the default T4 and extract schedules)
-.venv/bin/python -m app.pipeline sync -v --stages colab,extract --apply --date-mode last_days --last-days 1
+# Host run (pull completed transcripts and refresh extracted schedules)
+.venv/bin/python -m app.pipeline sync -v --stages pull_transcripts,extract --apply --date-mode last_days --last-days 1
+
+# Explicit historical backfill for newly configured bulletin timings (dry-run unless --apply is set)
+.venv/bin/python -m app.pipeline backfill-wavs --backfill-new-bulletins --station AIR_Mysuru
 
 # Sync code, YAML configs, Colab worker, and scripts -> OCI (preserves OCI .venv/, web/, logs/)
 ./scripts/deploy_oci.sh
@@ -65,9 +68,10 @@ Local and OCI overnight runs use `app.pipeline sync` with different stage select
 - **Host-facing Taranga service:** The live Web UI/API runs on this host from `/home/sptr/code/scraper/taranga-rewrite`. Its user unit is `/home/sptr/.config/systemd/user/taranga.service`, running `.venv/bin/python -m app.cli serve --port 8069`. After host backend changes, run `systemctl --user restart taranga.service`, confirm `systemctl --user is-active taranga.service`, and check `curl --fail http://127.0.0.1:8069/api/health`. Use `.venv/bin/python -m app.cli serve --reload` for local development only.
 - **OCI pipeline deployment:** `scripts/deploy_oci.sh` builds and syncs backend code, YAML, Colab worker, scripts, dependency manifests, and `frontend/dist/` to `colorcode-vm:/data/hdd/code/scraper/taranga`. The current OCI service is the system unit `/etc/systemd/system/taranga-oci-watcher.service`, which runs the pipeline watcher. The script restarts that watcher when enabled. Check it with `ssh colorcode-vm 'systemctl is-active taranga-oci-watcher.service'`. `--dry-run` previews transfers. `--no-restart` leaves the OCI watcher restart to the operator.
 - **Separate health checks:** OCI is the pipeline worker and has no Taranga API listener on port `8069` in the current setup. `deploy_oci.sh` does not restart the host's user service. When shared backend files change, deploy/restart the OCI watcher and then restart the host service and verify the host `/api/health` endpoint separately.
-- **OCI Event-Driven Watcher:** [`scripts/taranga-oci-watcher.service`](scripts/taranga-oci-watcher.service) runs `python -m app.pipeline watch --apply` on OCI (`colorcode-vm`), listening to `inotify` `close_write` events on `fm_archive/`, slicing matching bulletin windows into `/data/hdd/code/scraper/bulletin_wavs/`, and dispatching debounced Colab transcription runs (`default_gpu: L4` with `allow_t4_fallback: true` from [config/oci.yaml](config/oci.yaml)). Local hosts pull audio + finished `.txt` transcripts (`pull`, `pull_transcripts`) and run `extract` locally.
-- **Today Live Sync:** [config/sync_jobs.yaml](config/sync_jobs.yaml) sets the 20-minute wait for same-day recordings. Files modified less than 20 minutes ago are skipped; older files remain eligible. The pipeline applies the same floor from [config/pipeline.yaml](config/pipeline.yaml). Each run also retries date-matched pending bulletin WAVs after a failed Colab stage, even when the pull adds no new bulletin files. A schedule without an explicit GPU uses the live YAML default.
-- **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` contains one station WAV by default (`max_batch_wavs` in [config/oci.yaml](config/oci.yaml)) and synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
+- **OCI Event-Driven Watcher:** [`scripts/taranga-oci-watcher.service`](scripts/taranga-oci-watcher.service) runs `python -m app.pipeline watch --apply` on OCI (`colorcode-vm`), listening for completed source recordings under `fm_archive/`. OCI checks station bulletin windows, trims matching audio to WAVs under `/data/hdd/code/scraper/bulletin_wavs/`, and dispatches debounced Colab transcription runs. It also watches that pending queue for handoffs and retries queued work after failures. The host pulls completed `.txt` transcripts and runs `extract` locally.
+- **Historical Bulletin Backfill:** Use `app.pipeline backfill-wavs --backfill-new-bulletins` as an explicit host-side exception after adding bulletin timings. It scans the local source archive, checks raw transcripts and combined manifests to skip bulletins already processed, crops missing bulletin WAVs, and hands them to OCI. It is a dry run unless `--apply` is supplied. Colab still runs only on OCI.
+- **Today Live Sync:** [config/sync_jobs.yaml](config/sync_jobs.yaml) sets a 20-minute wait for same-day source recordings. Files modified less than 20 minutes ago are skipped. The host pulls source audio for local archive playback and completed transcripts, while OCI independently prepares and transcribes bulletin WAVs. The host pull filter excludes all `.wav` work files.
+- **Colab Batch Bundles (`pack_batch_bundle`):** Each uploaded `batch_N.tar.gz` contains up to 30 WAVs per station-bounded batch (`max_batch_wavs` in [config/oci.yaml](config/oci.yaml)) and synthesizes Colab-compatible metadata directly from `config/*.yaml` (single source of truth, zero duplicate config files):
   - `glossary.json` — combines `manual_words` from [`config/program_headings.yaml`](config/program_headings.yaml) + [`config/stations.yaml`](config/stations.yaml) with auto-learned Kannada word frequencies (`glossary`, `stopwords`, `files_scanned`) computed incrementally from local `transcripts/*/*_combined_clean_kannada.txt`.
   - `station_config.json` — station metadata and headings from `config/stations.yaml` and `config/program_headings.yaml`.
   - `schedule.yaml` — bulletin windows, `includes_next_day`, and `covers` derived from [`config/pipeline.yaml`](config/pipeline.yaml).

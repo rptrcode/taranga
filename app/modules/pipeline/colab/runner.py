@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from app.core.exceptions import ServiceUnavailableError
 from app.core.process import resolve_executable
+from app.core.timezone import now_ist
 
 from .batcher import (
     build_colab_batches,
@@ -289,7 +290,7 @@ class ColabCliStageRunner:
                         _terminate_process_group(proc)
                         return
                     if should_log:
-                        now_str = datetime.now().strftime("%H:%M:%S")
+                        now_str = now_ist().strftime("%H:%M:%S IST")
                         self._emit(
                             f"[{now_str}] [colab hb] {label} | "
                             f"step={_format_elapsed_short(now - start_ts)} | "
@@ -855,7 +856,7 @@ class ColabCliStageRunner:
         # Reap any orphaned IDLE `taranga-*` session left behind by an earlier crash before provisioning.
         self.cleanup_idle_sessions(force_all_idle=False)
 
-        session_name = f"{cfg.session_prefix}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+        session_name = f"{cfg.session_prefix}-IST-{now_ist().strftime('%Y%m%d-%H%M%S')}"
         hf_token = resolve_hf_token()
         self._tracker = ColabProgressTracker(
             batches,

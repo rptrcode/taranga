@@ -73,6 +73,7 @@ class YamlPipelineConfigProvider:
             ssh_connect_timeout_sec=max(5, int(pull.get("ssh_connect_timeout_sec") or 15)),
             ssh_ciphers=str(pull.get("ssh_ciphers") or "aes128-gcm@openssh.com,chacha20-poly1305@openssh.com"),
             parallel_streams=max(1, int(pull.get("parallel_streams") or 4)),
+            pending_wav_transfer_batch_size=max(1, int(pull.get("pending_wav_transfer_batch_size") or 10)),
             today_min_age_min=max(1, int(pull.get("today_min_age_min") or 20)),
             bulletin_tolerance_minutes=max(0, int(b_defaults.get("tolerance_minutes") or 20)),
             chunk_duration_min=max(1, int(b_defaults.get("chunk_duration_min") or 15)),
@@ -88,6 +89,7 @@ class YamlPipelineConfigProvider:
             watcher_reconcile_interval_sec=max(60, int(watcher.get("reconcile_interval_sec") or 3600)),
             watcher_reconcile_grace_min=max(0, int(watcher.get("reconcile_grace_min", 60))),
             watcher_reconcile_max_retries=max(1, int(watcher.get("reconcile_max_retries") or 2)),
+            watcher_run_log_retention_days=max(1, int(watcher.get("run_log_retention_days") or 7)),
             readonly_legacy_prefix=readonly_prefix,
         )
         self._cached_mtime = mtime
@@ -196,7 +198,9 @@ class RsyncSshTransfer:
         station_set = set(stations)
         eligible: list[str] = []
         for rel in sorted(ln.strip() for ln in proc.stdout.splitlines() if ln.strip()):
-            if Path(rel).suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES:
+            suffix = Path(rel).suffix.lower()
+            if suffix == ".wav" or suffix not in SUPPORTED_AUDIO_SUFFIXES:
+                # Host pulls archive source recordings for playback but never copies OCI-owned WAV work files.
                 continue
             if station_set:
                 top = Path(rel).parts[0] if Path(rel).parts else ""
@@ -399,6 +403,95 @@ class RsyncSshTransfer:
         mode_tag = "done" if apply else "dry-run"
         self._emit_line(f"pull_transcripts: {mode_tag} ({len(transferred)} file(s))")
         return transferred
+
+    def sync_pending_wavs(
+        self,
+        config: PipelineConfig,
+        *,
+        local_pending_wavs_dir: Path,
+        wav_paths: list[Path] | None = None,
+        apply: bool,
+    ) -> list[Path]:
+        """Move completed local pending WAVs to the OCI-owned queue after a successful rsync."""
+        local_root = Path(local_pending_wavs_dir).resolve()
+        selected_paths = (
+            sorted(path for path in wav_paths if path.is_file() and not path.is_symlink())
+            if wav_paths is not None
+            else sorted(path for path in local_root.rglob("*.wav") if path.is_file() and not path.is_symlink())
+            if local_root.is_dir()
+            else []
+        )
+        if not selected_paths:
+            return []
+
+        relative_paths = [path.resolve().relative_to(local_root).as_posix() for path in selected_paths]
+        if not apply:
+            return selected_paths
+
+        remote_root = config.remote_pending_wavs_dir.rstrip("/")
+        mkdir_cmd = f"mkdir -p -- {shlex.quote(remote_root)}"
+        mkdir_proc = subprocess.run(
+            [*self._ssh_base(config), config.ssh_host, mkdir_cmd],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=config.ssh_connect_timeout_sec + 10,
+        )
+        if mkdir_proc.returncode != 0:
+            detail = (mkdir_proc.stderr or "").strip()
+            raise ServiceUnavailableError(
+                f"Could not create OCI pending WAV queue {config.ssh_host}:{remote_root}"
+                + (f": {detail}" if detail else "")
+            )
+
+        files_from_path: Path | None = None
+        ssh_e = " ".join(shlex.quote(tok) for tok in self._ssh_base(config))
+        remote_destination_path = shlex.quote(f"{remote_root}/")
+        remote_dest = f"{config.ssh_host}:{remote_destination_path}"
+        args = [
+            "rsync",
+            "-a",
+            "--partial",
+            "--delay-updates",
+            "--remove-source-files",
+            "--prune-empty-dirs",
+            "-e",
+            ssh_e,
+        ]
+        try:
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", suffix=".txt") as handle:
+                handle.write("\n".join(relative_paths) + "\n")
+                files_from_path = Path(handle.name)
+            args.extend(["--files-from", str(files_from_path), f"{local_root}/", remote_dest])
+            proc = subprocess.run(
+                args,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=max(300, config.ssh_connect_timeout_sec * 60),
+            )
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout or "").strip()
+                raise ServiceUnavailableError(
+                    f"Could not transfer pending WAVs to {config.ssh_host}:{remote_root}"
+                    + (f": {detail[-1200:]}" if detail else "")
+                )
+            remaining = [path for path in selected_paths if path.exists()]
+            if remaining:
+                raise ServiceUnavailableError(
+                    f"Rsync reported success but left {len(remaining)} pending WAV(s) on the host; "
+                    "the files remain available for retry"
+                )
+        except subprocess.TimeoutExpired as exc:
+            raise ServiceUnavailableError(
+                f"Timed out transferring pending WAVs to {config.ssh_host}:{remote_root}"
+            ) from exc
+        finally:
+            if files_from_path is not None:
+                files_from_path.unlink(missing_ok=True)
+
+        self._emit_line(f"pending WAVs: transferred {len(selected_paths)} file(s) to OCI")
+        return selected_paths
 
 
 def _group_rel_files_by_station(rel_files: list[str] | None) -> list[tuple[str, list[str] | None]]:

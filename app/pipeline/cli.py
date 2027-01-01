@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
 from pathlib import Path
@@ -265,10 +266,76 @@ def prep_cmd(obj: dict[str, Any], apply_flag: bool) -> None:
     """Prepare 16kHz mono WAVs for bulletin-overlapping archive files."""
     svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
     try:
-        res = svc.run_prep(apply=apply_flag)
+        res = svc.prepare_pending_wavs(apply=apply_flag)
+        delegated, handed_off = svc.handoff_pending_wavs_to_oci(apply=apply_flag)
     finally:
         emitter.finish()
-    click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    payload = res.to_dict()
+    if delegated:
+        payload["oci_queue_handoff"] = {
+            "status": "queued_on_oci" if apply_flag else "dry_run",
+            "wav_count": len(handed_off),
+        }
+    click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+@pipeline_cli.command("backfill-wavs")
+@click.option(
+    "--backfill-new-bulletins",
+    is_flag=True,
+    required=True,
+    help="Explicitly opt into cropping historical bulletin audio that lacks a matching transcript.",
+)
+@click.option("--apply", "apply_flag", is_flag=True, default=False, help="Crop WAVs and transfer them to OCI.")
+@click.option("--station", "stations", multiple=True, help="Limit the backfill to station ID(s).")
+@click.option("--date", "dates", multiple=True, help="Limit the backfill to DDMMYY date(s).")
+@click.option("--force", is_flag=True, help="Re-create WAVs even when the queue already has a matching file.")
+@click.pass_obj
+def backfill_wavs_cmd(
+    obj: dict[str, Any],
+    backfill_new_bulletins: bool,
+    apply_flag: bool,
+    stations: tuple[str, ...],
+    dates: tuple[str, ...],
+    force: bool,
+) -> None:
+    """Crop historical bulletin WAVs from the host archive and hand them to OCI without running Colab locally."""
+    _ = backfill_new_bulletins
+    for ddmmyy in dates:
+        try:
+            datetime.strptime(ddmmyy, "%d%m%y")
+        except ValueError as exc:
+            raise click.BadParameter(f"{ddmmyy!r} is not a valid DDMMYY date", param_hint="--date") from exc
+
+    svc, emitter = _build_service(verbose=obj["verbose"], emit_to_stderr=True)
+    date_mode = "custom" if dates else "all"
+    try:
+        prep_result = svc.run_prep(
+            date_mode=date_mode,
+            dates=list(dates),
+            stations=list(stations),
+            force=force,
+            apply=apply_flag,
+            only_missing_transcripts=True,
+        )
+        delegated, handed_off = svc.handoff_pending_wavs_to_oci(apply=apply_flag)
+    except TarangaError as exc:
+        raise click.ClickException(exc.detail) from exc
+    finally:
+        emitter.finish()
+
+    payload = prep_result.to_dict()
+    if delegated:
+        if not apply_flag:
+            handoff_status = "dry_run"
+        elif handed_off:
+            handoff_status = "queued_on_oci"
+        else:
+            handoff_status = "no_new_wavs"
+    else:
+        handoff_status = "oci_queue_owner"
+    payload["handoff"] = {"status": handoff_status, "wav_count": len(handed_off)}
+    click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 @pipeline_cli.command("extract")

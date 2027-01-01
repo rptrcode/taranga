@@ -131,6 +131,7 @@ def _mysuru_cfg(pending_dir: Path) -> PipelineConfig:
             ),
         },
         pending_wavs_dir=pending_dir,
+        remote_pending_wavs_dir=str(pending_dir),
         watcher_reconcile_grace_min=60,
         watcher_reconcile_max_retries=2,
     )

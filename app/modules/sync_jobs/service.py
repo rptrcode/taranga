@@ -10,6 +10,7 @@ import time
 from typing import Any, Callable
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.timezone import IST, now_ist
 
 from .interfaces import (
     ColabUsageProviderProtocol,
@@ -292,6 +293,10 @@ class SyncJobsService:
             dry_run=dry_run,
         )
 
+    def log_cleanup_interval_seconds(self) -> int:
+        """Return the configured interval for periodic host log cleanup."""
+        return max(1, self._config_provider.get_config().log_cleanup_interval_days) * 24 * 60 * 60
+
     def get_job(self, job_id: int, *, include_log: bool = False) -> dict[str, Any]:
         """Return metadata (and optional log tail) for a specific job or raise NotFoundError."""
         record = self._repo.get_job(job_id)
@@ -321,7 +326,7 @@ class SyncJobsService:
             if active is not None:
                 raise ConflictError(f"Job #{active.id} ({active.title}) is already {active.status}")
 
-            created_iso = local_now.astimezone(timezone.utc).isoformat()
+            created_iso = local_now.astimezone(IST).isoformat()
             placeholder_log = str(cfg.logs_dir / "pending.log")
             record = self._repo.create_job(
                 title=title,
@@ -372,7 +377,7 @@ class SyncJobsService:
         updated = self._repo.update_job(
             record.id,
             status="cancelled",
-            finished_at=_utc_now_iso(),
+            finished_at=_now_ist_iso(),
         )
         return (updated or record).to_dict()
 
@@ -478,7 +483,7 @@ class SyncJobsService:
             rotation_index=0,
             params=norm_params,
             next_run_at=next_run,
-            now_iso=local_now.astimezone(timezone.utc).isoformat(),
+            now_iso=local_now.astimezone(IST).isoformat(),
         )
         self._notify_schedule_change()
         return created.to_dict()
@@ -551,7 +556,7 @@ class SyncJobsService:
                 "rotation_index": merged_rot_idx,
                 "params": merged_params,
                 "next_run_at": next_run,
-                "updated_at": local_now.astimezone(timezone.utc).isoformat(),
+                "updated_at": local_now.astimezone(IST).isoformat(),
             },
         )
         self._notify_schedule_change()
@@ -579,10 +584,10 @@ class SyncJobsService:
         self._repo.update_schedule(
             sched.id,
             {
-                "last_run_at": local_now.astimezone(timezone.utc).isoformat(),
+                "last_run_at": local_now.astimezone(IST).isoformat(),
                 "last_job_id": job["id"],
                 "rotation_index": next_rot_idx,
-                "updated_at": local_now.astimezone(timezone.utc).isoformat(),
+                "updated_at": local_now.astimezone(IST).isoformat(),
             },
         )
         return job
@@ -628,7 +633,7 @@ class SyncJobsService:
                     sched.id,
                     {
                         "next_run_at": next_run,
-                        "updated_at": now_utc.isoformat(),
+                        "updated_at": now_utc.astimezone(IST).isoformat(),
                     },
                 )
                 continue
@@ -636,11 +641,11 @@ class SyncJobsService:
             self._repo.update_schedule(
                 sched.id,
                 {
-                    "last_run_at": now_utc.isoformat(),
+                    "last_run_at": now_utc.astimezone(IST).isoformat(),
                     "last_job_id": job["id"],
                     "rotation_index": next_rot_idx,
                     "next_run_at": next_run,
-                    "updated_at": now_utc.isoformat(),
+                    "updated_at": now_utc.astimezone(IST).isoformat(),
                 },
             )
             launched.append(job)
@@ -919,5 +924,5 @@ def _local_now() -> datetime:
     return datetime.now().astimezone()
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _now_ist_iso() -> str:
+    return now_ist().isoformat()

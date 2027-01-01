@@ -82,6 +82,7 @@ class PipelineConfig:
     ssh_connect_timeout_sec: int = 15
     ssh_ciphers: str = "aes128-gcm@openssh.com,chacha20-poly1305@openssh.com"
     parallel_streams: int = 4
+    pending_wav_transfer_batch_size: int = 10
     today_min_age_min: int = 20
     bulletin_tolerance_minutes: int = 20
     chunk_duration_min: int = 15
@@ -97,6 +98,7 @@ class PipelineConfig:
     watcher_reconcile_interval_sec: int = 3600
     watcher_reconcile_grace_min: int = 60
     watcher_reconcile_max_retries: int = 2
+    watcher_run_log_retention_days: int = 7
     readonly_legacy_prefix: Path = Path("/home/sptr/code/scraper/kannada_translate_schedule")
 
     def windows_for_station(self, station_id: str) -> tuple[BulletinWindow, ...]:

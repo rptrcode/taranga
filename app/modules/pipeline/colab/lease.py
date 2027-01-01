@@ -11,11 +11,13 @@ import re
 import time
 from typing import Any
 
+from app.core.timezone import IST, format_ist_timestamp, now_ist
+
 _SESSION_HEADER_RE = re.compile(
     r"^\s*\[([^\]]+)\].*?\bStatus:\s*([A-Za-z0-9_-]+)",
     re.IGNORECASE,
 )
-_SESSION_TS_RE = re.compile(r"(\d{8}-\d{6})$")
+_SESSION_TS_RE = re.compile(r"(?P<ist>IST-)?(?P<timestamp>\d{8}-\d{6})$")
 _COLAB_ENDPOINT_RE = re.compile(
     r"\b((?:gpu|tpu|cpu)-[a-z0-9]+(?:-[a-z0-9]+){2,})\b",
     re.IGNORECASE,
@@ -52,7 +54,7 @@ def append_session_audit_log(
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = format_ist_timestamp(now_ist())
         pid_val = owner_pid if owner_pid is not None else os.getpid()
         parts = [
             now_str,
@@ -199,12 +201,13 @@ def clear_session_lease(path: Path | None, *, session_name: str | None = None) -
 
 
 def parse_session_started_utc(session_name: str) -> float | None:
-    """Parse UTC epoch from `<prefix>-YYYYMMDD-HHMMSS` session names."""
+    """Parse an IST or legacy UTC epoch from a Colab session name."""
     match = _SESSION_TS_RE.search(session_name)
     if not match:
         return None
     try:
-        dt = datetime.strptime(match.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
+        tz = IST if match.group("ist") else timezone.utc
+        dt = datetime.strptime(match.group("timestamp"), "%Y%m%d-%H%M%S").replace(tzinfo=tz)
         return dt.timestamp()
     except ValueError:
         return None

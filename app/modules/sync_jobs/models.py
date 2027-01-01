@@ -35,6 +35,7 @@ class SyncJobsConfig:
     log_max_age_days: int = 14
     log_max_job_logs: int = 40
     log_max_console_logs: int = 20
+    log_cleanup_interval_days: int = 7
     log_auto_prune_on_launch: bool = True
     log_redact_secrets: bool = True
 

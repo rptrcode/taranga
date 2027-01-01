@@ -54,6 +54,15 @@ class RemoteTransferProtocol(Protocol):
         apply: bool,
     ) -> list[Path]: ...
 
+    def sync_pending_wavs(
+        self,
+        config: PipelineConfig,
+        *,
+        local_pending_wavs_dir: Path,
+        wav_paths: list[Path] | None = None,
+        apply: bool,
+    ) -> list[Path]: ...
+
 
 class AudioTranscoderProtocol(Protocol):
     """Audio-to-16kHz-mono-WAV transcoder abstraction for `prep`."""

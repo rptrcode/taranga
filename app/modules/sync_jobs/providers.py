@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 import logging
 import os
@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from app.core.config import load_yaml_mapping
 from app.core.process import build_subprocess_env, resolve_executable
+from app.core.timezone import IST, now_ist
 
 from .health import (
     SshOciStatusProvider,
@@ -141,7 +142,7 @@ class SubprocessSyncCommandRunner:
         cfg = self._config_provider.get_config()
         cmd = self._command_builder(params) if self._command_builder else build_sync_cli_command(cfg.runner_command, params)
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        started_iso = _utc_now_iso()
+        started_iso = _now_ist_iso()
         child_env = build_subprocess_env()
         # Live stage timing depends on seeing each stage marker close to when the child emits it.
         child_env["PYTHONUNBUFFERED"] = "1"
@@ -166,7 +167,7 @@ class SubprocessSyncCommandRunner:
                 {
                     "status": "failed",
                     "started_at": started_iso,
-                    "finished_at": _utc_now_iso(),
+                    "finished_at": _now_ist_iso(),
                     "exit_code": 127,
                     "summary_text": msg,
                 },
@@ -296,7 +297,7 @@ class SubprocessSyncCommandRunner:
                 "status": status,
                 "exit_code": exit_code,
                 **progress,
-                "finished_at": _utc_now_iso(),
+                "finished_at": _now_ist_iso(),
                 "summary_text": summary,
             },
         )
@@ -533,7 +534,7 @@ class FileSystemConsoleLogProvider:
             items.append({
                 "log_name": path.name,
                 "size_bytes": path.stat().st_size,
-                "updated_at": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(),
+                "updated_at": datetime.fromtimestamp(mtime, tz=IST).isoformat(),
                 "status": "running" if age_sec < 30.0 else "completed",
             })
         return items
@@ -574,5 +575,5 @@ def _sort_ddmmyy(items: list[str]) -> list[str]:
     return sorted(items, key=_key)
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _now_ist_iso() -> str:
+    return now_ist().isoformat()

@@ -13,7 +13,8 @@ Watches `archive_dir` for `close_write` / `moved_to` kernel events:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+import json
 import logging
 from pathlib import Path
 import shutil
@@ -23,7 +24,9 @@ import threading
 from typing import Callable
 
 from app.core.exceptions import ServiceUnavailableError
+from app.core.timezone import now_ist
 
+from .colab.batcher import discover_pending_wavs
 from .service import PipelineService
 
 _LOG = logging.getLogger(__name__)
@@ -44,6 +47,7 @@ class BulletinEventCoordinator:
         reconcile_interval_sec: float | None = None,
         reconcile_max_retries: int | None = None,
         idle_reaper_interval_sec: float = 300.0,
+        run_id_allocator: Callable[[], int] | None = None,
         emit: Callable[[str], None] | None = None,
     ) -> None:
         self._service = service
@@ -63,26 +67,53 @@ class BulletinEventCoordinator:
             int(reconcile_max_retries if reconcile_max_retries is not None else cfg.watcher_reconcile_max_retries),
         )
         self._idle_reaper_interval_sec = max(0.0, float(idle_reaper_interval_sec))
-        self._emit = emit or (lambda msg: _LOG.info("%s", msg))
+        self._run_id_allocator = run_id_allocator or self._allocate_oci_run
+        self._raw_emit = emit or (lambda msg: _LOG.info("%s", msg))
+        self._run_log: Path | None = None
+        self._run_log_lock = threading.Lock()
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
         self._reconcile_timer: threading.Timer | None = None
         self._reaper_timer: threading.Timer | None = None
+        self._run_log_retention_timer: threading.Timer | None = None
         self._colab_running = False
         self._colab_rerun_needed = False
         self._stopped = False
         self._reconcile_attempts: dict[str, int] = {}
         self._pending_recombine_keys: set[tuple[str, str]] = set()
 
+    def _emit(self, message: str) -> None:
+        """Emit watcher activity and persist lines while an OCI run is active."""
+        self._raw_emit(message)
+        with self._run_log_lock:
+            run_log = self._run_log
+            if run_log is not None:
+                self._append_run_record(
+                    run_log,
+                    {"event": "log", "at": now_ist().isoformat(), "line": message},
+                )
+
     def pending_wav_count(self) -> int:
         """Return the number of queued `.wav` files waiting in `pending_wavs_dir`."""
         cfg = self._service._config_provider.get_config()  # noqa: SLF001
-        if not cfg.pending_wavs_dir.is_dir():
-            return 0
-        return sum(1 for _ in cfg.pending_wavs_dir.rglob("*.wav"))
+        return len(discover_pending_wavs(cfg.pending_wavs_dir))
 
     def on_file_closed(self, path: Path) -> bool:
         """Handle a single `close_write` / `moved_to` path event; return True if a bulletin WAV was queued."""
+        cfg = self._service._config_provider.get_config()  # noqa: SLF001
+        try:
+            pending_relative = path.resolve().relative_to(cfg.pending_wavs_dir.resolve())
+        except ValueError:
+            pending_relative = None
+        if (
+            pending_relative is not None
+            and len(pending_relative.parts) == 2
+            and path.suffix.lower() == ".wav"
+        ):
+            self._emit(f"[watch] pending WAV arrived: {pending_relative.as_posix()}")
+            self.schedule_colab(delay_sec=self._debounce_sec)
+            return True
+
         matched = self._service.match_bulletin_audio_file(path)
         if matched is None:
             return False
@@ -190,6 +221,8 @@ class BulletinEventCoordinator:
 
     def trigger_startup_check(self) -> None:
         """Reap any orphaned IDLE Colab sessions, reconcile recent bulletins, drain queued WAVs, and arm timers."""
+        self._prune_oci_run_logs()
+        self._schedule_run_log_retention()
         try:
             stopped = self._service.cleanup_idle_colab_sessions(force_all_idle=True)
             if stopped:
@@ -213,6 +246,52 @@ class BulletinEventCoordinator:
             self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
         self._schedule_reconcile()
         self._schedule_idle_reaper()
+
+    def _schedule_run_log_retention(self) -> None:
+        """Schedule the next weekly OCI run-log age sweep."""
+        cfg = self._service._config_provider.get_config()  # noqa: SLF001
+        interval = max(1, cfg.watcher_run_log_retention_days) * 24 * 60 * 60
+        with self._lock:
+            if self._stopped:
+                return
+            if self._run_log_retention_timer is not None:
+                self._run_log_retention_timer.cancel()
+            timer = threading.Timer(interval, self._run_periodic_run_log_retention)
+            timer.daemon = True
+            self._run_log_retention_timer = timer
+            timer.start()
+
+    def _run_periodic_run_log_retention(self) -> None:
+        try:
+            self._prune_oci_run_logs()
+        except Exception as exc:  # pragma: no cover - defensive timer guard
+            self._emit(f"[watch] OCI run-log retention failed ({exc})")
+        finally:
+            self._schedule_run_log_retention()
+
+    def _prune_oci_run_logs(self) -> int:
+        """Remove completed OCI run logs older than configured retention while preserving the active log."""
+        cfg = self._service._config_provider.get_config()  # noqa: SLF001
+        project_root = Path(getattr(self._service._config_provider, "_root", Path.cwd()))  # noqa: SLF001
+        run_dir = project_root / "logs" / "oci_runs"
+        if not run_dir.is_dir():
+            return 0
+        with self._run_log_lock:
+            active_log = self._run_log
+        cutoff = datetime.now().timestamp() - max(1, cfg.watcher_run_log_retention_days) * 24 * 60 * 60
+        removed = 0
+        for path in run_dir.glob("oci_run_*.jsonl"):
+            if path == active_log:
+                continue
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed += 1
+            except OSError as exc:
+                _LOG.warning("Could not prune old OCI run log %s: %s", path, exc)
+        if removed:
+            self._emit(f"[watch] pruned {removed} OCI run log(s) older than {cfg.watcher_run_log_retention_days} days")
+        return removed
 
     def schedule_colab(self, *, delay_sec: float) -> None:
         """Arm or reset the debounce/retry timer for draining `pending_wavs_dir`."""
@@ -240,11 +319,33 @@ class BulletinEventCoordinator:
             self._pending_recombine_keys.clear()
 
         failed = False
+        run_id: int | None = None
+        run_log: Path | None = None
+        run_emitters: list[tuple[object, Callable[[str], None]]] = []
+        run_started_at = now_ist().isoformat()
         try:
             count = self.pending_wav_count()
             if count == 0 and not recombine_keys:
                 self._emit("[watch] pending WAV queue is empty; staying idle")
                 return
+            run_id = self._run_id_allocator()
+            project_root = Path(getattr(self._service._config_provider, "_root", Path.cwd()))  # noqa: SLF001
+            run_log = project_root / "logs" / "oci_runs" / f"oci_run_{run_id}.jsonl"
+            self._append_run_record(run_log, {"event": "started", "id": run_id, "started_at": run_started_at})
+            with self._run_log_lock:
+                self._run_log = run_log
+            for target in (self._service, getattr(self._service, "_colab_runner", None)):
+                original_emit = getattr(target, "_emit", None)
+                if target is None or not callable(original_emit):
+                    continue
+
+                def _capture(message: str, emit: Callable[[str], None] = original_emit) -> None:
+                    emit(message)
+                    self._append_active_run_line(str(message))
+
+                setattr(target, "_emit", _capture)
+                run_emitters.append((target, original_emit))
+            self._emit(f"[watch] starting OCI run #{run_id}")
             self._emit(
                 f"[watch] starting Colab drain for {count} pending WAV(s)"
                 + (f" + {len(recombine_keys)} recombine target(s)" if recombine_keys else "")
@@ -265,6 +366,13 @@ class BulletinEventCoordinator:
                     self._pending_recombine_keys.update(recombine_keys)
             self._emit(f"[watch] Colab drain failed ({exc}); will retry in {int(self._retry_interval_sec)}s")
         finally:
+            if run_id is not None and run_log is not None:
+                for target, original_emit in run_emitters:
+                    setattr(target, "_emit", original_emit)
+                with self._run_log_lock:
+                    self._run_log = None
+                finished_at = now_ist().isoformat()
+                self._append_run_record(run_log, {"event": "finished", "id": run_id, "finished_at": finished_at, "status": "failed" if failed else "succeeded"})
             rerun_now = False
             with self._lock:
                 self._colab_running = False
@@ -282,6 +390,66 @@ class BulletinEventCoordinator:
                 )
                 self.schedule_colab(delay_sec=self._retry_interval_sec)
 
+    def _append_active_run_line(self, line: str) -> None:
+        """Persist a pipeline or Colab output line to the active OCI run log."""
+        with self._run_log_lock:
+            if self._run_log is None:
+                return
+            self._append_run_record(
+                self._run_log,
+                {"event": "log", "at": now_ist().isoformat(), "line": line},
+            )
+
+    def _allocate_oci_run(self) -> int:
+        """Allocate an OCI-local 1001–1999 ID and remove the oldest log when wrapping."""
+        project_root = Path(getattr(self._service._config_provider, "_root", Path.cwd()))  # noqa: SLF001
+        run_dir = project_root / "logs" / "oci_runs"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        run_files = sorted(run_dir.glob("oci_run_*.jsonl"), key=lambda path: path.stat().st_mtime)
+        while len(run_files) >= 999:
+            run_files.pop(0).unlink(missing_ok=True)
+
+        used_ids = self._used_oci_run_ids(run_files)
+        next_id_path = run_dir / "next_run_id.txt"
+        try:
+            candidate = int(next_id_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            candidate = 1
+        if not 1 <= candidate <= 999:
+            candidate = 1
+        for offset in range(999):
+            counter = ((candidate - 1 + offset) % 999) + 1
+            run_id = 1000 + counter
+            if run_id not in used_ids:
+                next_id_path.write_text(str(1 if counter == 999 else counter + 1), encoding="utf-8")
+                return run_id
+        raise RuntimeError("All OCI run IDs are occupied by retained logs")
+
+    @staticmethod
+    def _used_oci_run_ids(run_files: list[Path]) -> set[int]:
+        """Collect current short IDs and stable projections of legacy timestamp IDs."""
+        used: set[int] = set()
+        for path in sorted(run_files, key=lambda item: item.stat().st_mtime, reverse=True):
+            try:
+                raw_id = int(path.stem.removeprefix("oci_run_"))
+            except ValueError:
+                continue
+            if 1001 <= raw_id <= 1999:
+                used.add(raw_id)
+            elif raw_id > 999_999 and raw_id % 100 == 2:
+                candidate = 1000 + (raw_id // 100) % 999 + 1
+                while candidate in used:
+                    candidate = 1000 + (candidate - 1000) % 999 + 1
+                used.add(candidate)
+        return used
+
+    @staticmethod
+    def _append_run_record(path: Path, record: dict[str, object]) -> None:
+        """Append one durable JSONL event for an OCI run."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
     def stop(self) -> None:
         """Cancel all pending timers and stop any active Colab session owned by this watcher."""
         with self._lock:
@@ -295,6 +463,9 @@ class BulletinEventCoordinator:
             if self._reaper_timer is not None:
                 self._reaper_timer.cancel()
                 self._reaper_timer = None
+            if self._run_log_retention_timer is not None:
+                self._run_log_retention_timer.cancel()
+                self._run_log_retention_timer = None
         try:
             self._service.stop_active_colab_sessions(reason="watcher shutdown")
         except Exception as exc:  # pragma: no cover - defensive shutdown guard
@@ -320,6 +491,9 @@ def run_inotify_watcher(
         raise ServiceUnavailableError(f"Archive directory not found for watcher: {archive_dir}")
 
     log_emit = emit or (lambda msg: _LOG.info("%s", msg))
+    pending_wavs_dir = service._config_provider.get_config().pending_wavs_dir  # noqa: SLF001
+    pending_wavs_dir.mkdir(parents=True, exist_ok=True)
+    watched_dirs = sorted({archive_dir.resolve(), pending_wavs_dir.resolve()})
     coordinator = BulletinEventCoordinator(
         service,
         apply=apply,
@@ -337,9 +511,12 @@ def run_inotify_watcher(
         "close_write,moved_to",
         "--format",
         "%w%f",
-        str(archive_dir),
+        *(str(path) for path in watched_dirs),
     ]
-    log_emit(f"[watch] listening for close_write/moved_to events under {archive_dir}")
+    log_emit(
+        "[watch] listening for close_write/moved_to events under "
+        + ", ".join(str(path) for path in watched_dirs)
+    )
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
 
     prev_sigterm = None

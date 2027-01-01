@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+import logging
 import mimetypes
 import os
 from pathlib import Path
@@ -79,12 +80,15 @@ from app.modules.sync_jobs import (
     public_router as sync_jobs_public_router,
     router as sync_jobs_router,
 )
+
 from app.modules.telegram import (
     HttpxTelegramTransport,
     TelegramReporterService,
     YamlTelegramConfigProvider,
     router as telegram_router,
 )
+
+_LOG = logging.getLogger(__name__)
 
 _EXPLICIT_AUDIO_MIME = {
     ".mp3": "audio/mpeg",
@@ -285,7 +289,18 @@ def create_app(
                 except Exception:  # noqa: BLE001
                     pass
 
-        tasks = [asyncio.create_task(_telegram_loop())]
+        async def _sync_log_cleanup_loop() -> None:
+            while True:
+                try:
+                    result = await asyncio.to_thread(sync_jobs_service.prune_logs)
+                    if result.get("deleted_count", 0):
+                        _LOG.info("Periodic sync log cleanup removed %d file(s)", result["deleted_count"])
+                except Exception:  # noqa: BLE001
+                    _LOG.exception("Periodic sync log cleanup failed")
+                interval = await asyncio.to_thread(sync_jobs_service.log_cleanup_interval_seconds)
+                await asyncio.sleep(interval)
+
+        tasks = [asyncio.create_task(_telegram_loop()), asyncio.create_task(_sync_log_cleanup_loop())]
         if enable_scheduler:
             tasks.append(asyncio.create_task(_sync_scheduler_loop()))
             tasks.append(asyncio.create_task(_ops_alerts_loop()))
