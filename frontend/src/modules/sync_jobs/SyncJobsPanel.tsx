@@ -4,6 +4,7 @@ import { useToastStore } from "../../core/toastStore";
 import type { SyncJob, SyncSchedule } from "../../core/types";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
+import { OciActivitySection } from "./OciActivitySection";
 import { SyncPipelineDiagram } from "./SyncPipelineDiagram";
 import { useSyncJobsStore } from "./syncJobsStore";
 
@@ -311,7 +312,7 @@ export const SyncJobsPanel: React.FC = () => {
   }, [loadAll, closeStream]);
 
   useEffect(() => {
-    if (activeTab !== "health" && activeTab !== "alerts") return;
+    if (activeTab !== "health" && activeTab !== "alerts" && activeTab !== "run") return;
     const refresh = () => {
       if (document.visibilityState === "visible") {
         void refreshOciStatus(true, { silent: true });
@@ -1301,6 +1302,12 @@ export const SyncJobsPanel: React.FC = () => {
                 })}
               </div>
             </div>
+
+            <OciActivitySection
+              status={ociStatus}
+              refreshing={refreshingOci}
+              onRefresh={() => void refreshOciStatus(true)}
+            />
 
             {/* Daily Sync Runs (Clubbed by Day) */}
             <div className="admin-settings-section">

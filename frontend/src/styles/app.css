@@ -2343,6 +2343,10 @@ a {
   min-width: 0;
 }
 
+.sync-oci-activity-summary {
+  margin: 0.15rem 0 0.65rem;
+}
+
 .sync-day-group {
   border-radius: var(--radius);
   background: var(--bg-elevated);
