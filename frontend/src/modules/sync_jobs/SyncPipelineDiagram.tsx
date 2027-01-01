@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { SyncJob, SyncStageMetric, SyncSubstageMetric } from "../../core/types";
+import { estimateSyncEta } from "./etaEstimator";
 
 interface SubstageDef {
   id: string;
@@ -192,13 +193,22 @@ function getSubstageMetric(stageMetric: SyncStageMetric | undefined, subId: stri
   return stageMetric?.substages?.[subId];
 }
 
+function formatEta(seconds: number): string {
+  const rounded = Math.max(1, Math.ceil(seconds));
+  if (rounded < 60) return `${rounded}s`;
+  const minutes = Math.ceil(rounded / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 interface SyncPipelineDiagramProps {
   job: SyncJob;
+  history?: SyncJob[];
   compact?: boolean;
   onOpenLogs?: () => void;
 }
 
-export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, compact = false, onOpenLogs }) => {
+export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, history = [], compact = false, onOpenLogs }) => {
   const requestedStages = useMemo(() => {
     const raw = Array.isArray(job.params?.stages) ? (job.params.stages as string[]) : [];
     const selectedSet = new Set(raw.filter((s) => s in STAGE_DEFS));
@@ -241,6 +251,7 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
 
   const focusedSubMetric = focusedSubDef ? getSubstageMetric(activeStageMetric, focusedSubDef.id) : undefined;
   const isRunning = job.status === "running" || job.status === "queued";
+  const eta = useMemo(() => estimateSyncEta(job, history), [history, job]);
 
   const stageStations = activeStageMetric?.stations || [];
   const activeStationsSet = new Set(activeStageMetric?.active_stations || []);
@@ -250,6 +261,35 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
   const subTotal = typeof focusedSubMetric?.total === "number" && focusedSubMetric.total > 0 ? focusedSubMetric.total : null;
   const subProgressPct =
     subDone !== null && subTotal !== null ? Math.min(100, Math.max(0, Math.round((subDone / subTotal) * 100))) : null;
+  const [etaNow, setEtaNow] = useState(() => Date.now());
+  const progressSample = useRef<{ key: string; total: number; firstDone: number; firstAt: number; latestDone: number } | null>(null);
+  const etaKey = `${job.id}:${job.current_substage || ""}`;
+
+  useEffect(() => {
+    if (!isRunning || subDone === null || subTotal === null || !job.current_substage) {
+      progressSample.current = null;
+      return;
+    }
+    const sample = progressSample.current;
+    if (!sample || sample.key !== etaKey || sample.total !== subTotal || subDone < sample.latestDone) {
+      progressSample.current = { key: etaKey, total: subTotal, firstDone: subDone, firstAt: Date.now(), latestDone: subDone };
+      return;
+    }
+    sample.latestDone = subDone;
+  }, [etaKey, isRunning, job.current_substage, subDone, subTotal]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const timer = window.setInterval(() => setEtaNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, [isRunning]);
+
+  const etaSample = progressSample.current;
+  const stepEtaSeconds =
+    etaSample && etaSample.key === etaKey && etaSample.latestDone > etaSample.firstDone && etaSample.total > etaSample.latestDone
+      ? ((etaSample.total - etaSample.latestDone) * (etaNow - etaSample.firstAt)) /
+        (1000 * (etaSample.latestDone - etaSample.firstDone))
+      : null;
 
   const liveDetailText =
     focusedSubMetric?.detail ||
@@ -414,7 +454,7 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
             <div className="sync-substage-callout-text">
               <strong>{focusedSubDef.label}:</strong> {focusedSubDef.description}
             </div>
-            {(subProgressPct !== null || focusedSubMetric?.meta_files || focusedSubMetric?.current_item) && (
+            {(subProgressPct !== null || focusedSubMetric?.meta_files || focusedSubMetric?.current_item || stepEtaSeconds !== null) && (
               <div className="sync-substage-metrics-row">
                 {subProgressPct !== null && (
                   <div className="sync-substage-progress-inline">
@@ -431,6 +471,9 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
                     Meta: {focusedSubMetric.meta_files} files ({focusedSubMetric.meta_size || "—"})
                   </span>
                 ) : null}
+                {stepEtaSeconds !== null && Number.isFinite(stepEtaSeconds) && (
+                  <span className="sync-mini-chip" aria-live="polite">Current step ETA ~{formatEta(stepEtaSeconds)}</span>
+                )}
                 {focusedSubMetric?.current_item && (
                   <span className="sync-substage-current-item" title={focusedSubMetric.current_item}>
                     Current: <code>{focusedSubMetric.current_item}</code>
@@ -446,6 +489,18 @@ export const SyncPipelineDiagram: React.FC<SyncPipelineDiagramProps> = ({ job, c
           </div>
         )}
       </div>
+      {eta && (
+        <div className="sync-stage-telemetry sync-eta-summary" aria-live="polite">
+          <strong>{eta.kind === "daily" ? "Daily sync" : "Manual sync"} estimate</strong>
+          <span className="sync-mini-chip is-current">Total ~{formatEta(eta.totalSeconds)}</span>
+          <span className="sync-mini-chip">Remaining ~{formatEta(eta.remainingSeconds)}</span>
+          <span className="sync-mini-chip">Based on {eta.sampleCount} matching run{eta.sampleCount === 1 ? "" : "s"}</span>
+          {eta.workloadAdjusted && <span className="sync-mini-chip">Adjusted for observed file workload</span>}
+          {Object.entries(eta.stageSeconds).map(([stage, seconds]) => (
+            <span key={stage} className="sync-mini-chip">{stage}: ~{formatEta(seconds)}</span>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

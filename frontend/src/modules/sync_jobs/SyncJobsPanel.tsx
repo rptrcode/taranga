@@ -252,6 +252,7 @@ export const SyncJobsPanel: React.FC = () => {
   const refreshingOci = useSyncJobsStore((s) => s.refreshingOci);
   const statusText = useSyncJobsStore((s) => s.statusText);
   const errorText = useSyncJobsStore((s) => s.errorText);
+  const [dismissedBatchActivity, setDismissedBatchActivity] = useState<string | null>(null);
 
   const loadAll = useSyncJobsStore((s) => s.loadAll);
   const refreshColab = useSyncJobsStore((s) => s.refreshColab);
@@ -269,8 +270,8 @@ export const SyncJobsPanel: React.FC = () => {
   const deleteSchedule = useSyncJobsStore((s) => s.deleteSchedule);
   const showToast = useToastStore((s) => s.showToast);
 
-  // Active sub-tab (mobile-first 3-tab organization)
-  const [activeTab, setActiveTab] = useState<"health" | "run" | "schedules">("health");
+  // Active sub-tab (mobile-first organization)
+  const [activeTab, setActiveTab] = useState<"health" | "alerts" | "run" | "schedules">("health");
 
   // Sync launcher form state
   const [selectedStages, setSelectedStages] = useState<string[]>([...DEFAULT_LOCAL_STAGES]);
@@ -310,7 +311,7 @@ export const SyncJobsPanel: React.FC = () => {
   }, [loadAll, closeStream]);
 
   useEffect(() => {
-    if (activeTab !== "health") return;
+    if (activeTab !== "health" && activeTab !== "alerts") return;
     const refresh = () => {
       if (document.visibilityState === "visible") {
         void refreshOciStatus(true, { silent: true });
@@ -409,6 +410,7 @@ export const SyncJobsPanel: React.FC = () => {
     if (ociStatus?.available && !ociStatus.watcher_active) {
       list.unshift({
         level: "error",
+        severity: "major_error",
         station_id: "OCI",
         category: "oci",
         message: `OCI watcher service is ${ociStatus.watcher_status || "not active"} on ${ociStatus.ssh_host || "colorcode-vm"}`,
@@ -416,6 +418,35 @@ export const SyncJobsPanel: React.FC = () => {
     }
     return list;
   }, [localAlerts, ociStatus]);
+
+  const groupedAlerts = useMemo(() => {
+    const groups = [
+      { id: "recording", label: "Recording" },
+      { id: "transcription", label: "Transcription backlog" },
+      { id: "schedule", label: "Schedule & data quality" },
+      { id: "infrastructure", label: "Infrastructure" },
+      { id: "other", label: "Other" },
+    ];
+    const groupFor = (category: string) => {
+      if (category === "recording") return "recording";
+      if (category === "transcription") return "transcription";
+      if (category === "schedule") return "schedule";
+      if (category === "oci" || category === "infrastructure") return "infrastructure";
+      return "other";
+    };
+    const severityRank = (alert: (typeof combinedAlerts)[number]) => {
+      if (alert.severity === "major_error" || alert.level === "error") return 0;
+      if (alert.severity === "major_warning") return 1;
+      if (alert.severity === "minor_warning") return 2;
+      return 3;
+    };
+    return groups.map((group) => ({
+      ...group,
+      alerts: combinedAlerts
+        .filter((alert) => groupFor(alert.category) === group.id)
+        .sort((a, b) => severityRank(a) - severityRank(b)),
+    })).filter((group) => group.alerts.length > 0);
+  }, [combinedAlerts]);
 
   const toggleStage = (stage: string, list: string[], setter: React.Dispatch<React.SetStateAction<string[]>>) => {
     setter(list.includes(stage) ? list.filter((s) => s !== stage) : [...list, stage]);
@@ -462,7 +493,7 @@ export const SyncJobsPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-Tab Segmented Switcher */}
+      {/* 4-Tab Segmented Switcher */}
       <div className="library-tabs" role="tablist" aria-label="Sync sections">
         <button
           type="button"
@@ -472,6 +503,15 @@ export const SyncJobsPanel: React.FC = () => {
           onClick={() => setActiveTab("health")}
         >
           Health &amp; OCI
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "alerts"}
+          className={`library-tab-btn${activeTab === "alerts" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("alerts")}
+        >
+          Alerts
           {combinedAlerts.length > 0 && <span className="sync-tab-pill is-warn">{combinedAlerts.length}</span>}
         </button>
         <button
@@ -496,31 +536,38 @@ export const SyncJobsPanel: React.FC = () => {
       </div>
 
       {statusText && (
-        <div className="sync-banner is-info" role="status">
-          {statusText}
+        <div className="app-banner is-info sync-banner" role="status">
+          <span>{statusText}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss sync status" onClick={() => useSyncJobsStore.setState({ statusText: "" })}>×</button>
         </div>
       )}
       {errorText && (
-        <div className="sync-banner is-error" role="alert">
-          {errorText}
-        </div>
-      )}
-
-      {combinedAlerts.length > 0 && (
-        <div className="sync-alerts-stack" role="region" aria-label="Health alerts">
-          {combinedAlerts.slice(0, 6).map((alert, idx) => (
-            <div key={`${alert.station_id}-${alert.category}-${idx}`} className={`sync-alert-item is-${alert.level}`}>
-              <span className={`health-dot is-${alert.level}`} aria-hidden="true" />
-              <span>{alert.message}</span>
-            </div>
-          ))}
-          {combinedAlerts.length > 6 && (
-            <div className="sync-alert-more">+{combinedAlerts.length - 6} more warning(s)</div>
-          )}
+        <div className="app-banner is-error sync-banner" role="alert">
+          <span>{errorText}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss sync error" onClick={() => useSyncJobsStore.setState({ errorText: "" })}>×</button>
         </div>
       )}
 
       <div id="sync-jobs-body" className="sync-jobs-body">
+        {activeTab === "alerts" && (
+          <div className="sync-alerts-stack" role="region" aria-label="Health alerts grouped by issue type">
+            {groupedAlerts.length > 0 ? groupedAlerts.map((group) => (
+              <section key={group.id} className={`sync-alert-group is-${group.id}`} aria-labelledby={`sync-alert-${group.id}`}>
+                <h3 id={`sync-alert-${group.id}`}>
+                  {group.label}<span className="sync-alert-count">{group.alerts.length}</span>
+                </h3>
+                {group.alerts.map((alert, idx) => (
+                  <div key={`${alert.station_id}-${alert.category}-${idx}`} className={`sync-alert-item is-${alert.level}`}>
+                    <span className={`health-dot is-${alert.level}`} aria-hidden="true" />
+                    <span>{alert.message}</span>
+                  </div>
+                ))}
+              </section>
+            )) : (
+              <p className="sync-empty-state">No active alerts. Recording, transcription, schedule, and infrastructure checks are clear.</p>
+            )}
+          </div>
+        )}
         {activeTab === "health" && (
           <>
             {activeJob && (
@@ -882,10 +929,13 @@ export const SyncJobsPanel: React.FC = () => {
                       <span>Last activity {formatElapsedSince(ociStatus.colab_session.last_activity_at)}</span>
                     )}
                   </div>
-                  {latestBatchActivity && (
-                    <div className="sync-banner is-info" role="status">
-                      <strong>{batchLabel ? `Batch ${batchLabel}` : "Current stage activity"}</strong>
-                      <pre className="sync-colab-progress-pre">{latestBatchActivity}</pre>
+                  {latestBatchActivity && dismissedBatchActivity !== latestBatchActivity && (
+                    <div className="app-banner is-info sync-banner" role="status">
+                      <div>
+                        <strong>{batchLabel ? `Batch ${batchLabel}` : "Current stage activity"}</strong>
+                        <pre className="sync-colab-progress-pre">{latestBatchActivity}</pre>
+                      </div>
+                      <button type="button" className="app-banner-close" aria-label="Dismiss Colab activity" onClick={() => setDismissedBatchActivity(latestBatchActivity)}>×</button>
                     </div>
                   )}
                   <div className="sync-health-detail-grid">
@@ -962,7 +1012,7 @@ export const SyncJobsPanel: React.FC = () => {
         {activeTab === "run" && (
           <>
             {(selectedJob || activeJob || jobs[0]) && (
-              <SyncPipelineDiagram job={(selectedJob || activeJob || jobs[0])!} />
+              <SyncPipelineDiagram job={(selectedJob || activeJob || jobs[0])!} history={jobs} />
             )}
 
             {/* 2. Run Pipeline Sync Card */}

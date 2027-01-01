@@ -292,6 +292,7 @@ export interface SyncSubstageMetric {
 }
 
 export interface SyncStageMetric {
+  duration_seconds?: number | null;
   summary?: string | null;
   detail?: string | null;
   stations?: string[];
@@ -396,6 +397,7 @@ export interface StationHealthRow {
 
 export interface HealthAlert {
   level: "error" | "warn" | "info";
+  severity?: "major_error" | "major_warning" | "minor_warning" | "info";
   station_id: string;
   category: string;
   message: string;
@@ -446,6 +448,26 @@ export interface OciStatusResponse {
   };
   pending_wav_sample?: string[];
   colab_progress?: string | null;
+  colab_live?: {
+    gpu?: string | null;
+    active_station?: string | null;
+    stage?: string | null;
+    batch?: number | null;
+    batch_total?: number | null;
+    batches_done?: number | null;
+    batches_total?: number | null;
+    progress_pct?: number | null;
+    completed_files?: number;
+    active_files?: number;
+    pending_files?: number;
+    observed_files?: number;
+    sample_files?: number;
+    current_batch_tokens_done?: number | null;
+    current_batch_tokens_total?: number | null;
+    current_batch_tokens_per_second?: number | null;
+    current_batch_eta_seconds?: number | null;
+    remaining_seconds?: number | null;
+  } | null;
   colab_activity?: string[];
   colab_session?: {
     session_name?: string;

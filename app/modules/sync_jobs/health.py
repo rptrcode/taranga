@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -20,6 +21,13 @@ _DAY_DIR_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})(?:_[A-Za-z]+)?$")
 _AUDIO_SUFFIXES = frozenset({".m4a", ".mp3", ".ogg", ".wav", ".aac", ".opus"})
 _CLEAN_TX_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})_combined_clean_kannada\.txt$")
 _CORRUPT_MIN_BYTES = 100 * 1024  # 100 KB minimum for a valid 15-min broadcast chunk
+_COLAB_BATCH_SUMMARY_RE = re.compile(
+    r"Status:\s*Batch\s+(\d+)/(\d+)\s*\|\s*Batches:\s*(\d+)/(\d+)", re.IGNORECASE
+)
+_COLAB_HEARTBEAT_RE = re.compile(
+    r"\[HEARTBT\s*\]\s*(\d+)/(\d+).*?\|\s*([\d,]+)/([\d,]+)\s*tok\s*\(([\d.]+)\s*tok/s",
+    re.IGNORECASE,
+)
 
 
 def _parse_ddmmyy_date(name: str) -> date | None:
@@ -30,6 +38,108 @@ def _parse_ddmmyy_date(name: str) -> date | None:
         return date(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1)))
     except ValueError:
         return None
+
+
+def _parse_colab_elapsed_seconds(value: str) -> float | None:
+    """Parse compact durations such as `14m16s` from the OCI progress table."""
+    match = re.fullmatch(r"\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?\s*", value, re.IGNORECASE)
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return float(hours * 3600 + minutes * 60 + seconds)
+
+
+def _parse_colab_live_eta(progress_text: str | None, activity: list[str]) -> dict[str, Any] | None:
+    """Estimate OCI Colab time from finished-file durations and the active token rate."""
+    if not progress_text:
+        return None
+
+    header = progress_text.splitlines()[0] if progress_text.splitlines() else ""
+    header_match = _COLAB_BATCH_SUMMARY_RE.search(header)
+    batch = int(header_match.group(1)) if header_match else None
+    batch_total = int(header_match.group(2)) if header_match else None
+    batches_done = int(header_match.group(3)) if header_match else None
+    batches_total = int(header_match.group(4)) if header_match else None
+    gpu_match = re.search(r"Colab GPU:\s*([^|]+)", header, re.IGNORECASE)
+
+    completed_files = 0
+    completed_seconds = 0.0
+    active_rows: list[tuple[int, float, str, str]] = []
+    pending_files = 0
+    active_files = 0
+    observed_files = 0
+    for raw_line in progress_text.splitlines():
+        columns = [part.strip() for part in raw_line.strip().strip("|").split("|")]
+        if len(columns) < 6 or columns[0].lower() in {"station", "--------------+"}:
+            continue
+        station, raw_wavs, stage, _detail, elapsed_text, status = columns[:6]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", station):
+            continue
+        try:
+            wavs = max(0, int(raw_wavs))
+        except ValueError:
+            continue
+        if wavs <= 0:
+            continue
+        observed_files += wavs
+        elapsed = _parse_colab_elapsed_seconds(elapsed_text)
+        normalized_status = status.lower()
+        if normalized_status in {"ok", "done", "complete", "completed"} and elapsed is not None:
+            completed_files += wavs
+            completed_seconds += elapsed
+        elif normalized_status in {"running", "active"}:
+            active_files += wavs
+            active_rows.append((wavs, elapsed or 0.0, station, stage))
+        elif normalized_status in {"pending", "queued"}:
+            pending_files += wavs
+
+    heartbeat: re.Match[str] | None = None
+    for line in reversed(activity):
+        heartbeat = _COLAB_HEARTBEAT_RE.search(line)
+        if heartbeat:
+            break
+    tokens_done = tokens_total = None
+    token_rate = None
+    current_batch_eta: int | None = None
+    if heartbeat:
+        tokens_done = int(heartbeat.group(3).replace(",", ""))
+        tokens_total = int(heartbeat.group(4).replace(",", ""))
+        token_rate = float(heartbeat.group(5))
+        if token_rate > 0 and tokens_total > tokens_done:
+            current_batch_eta = math.ceil((tokens_total - tokens_done) / token_rate)
+
+    avg_seconds_per_file = completed_seconds / completed_files if completed_files else None
+    remaining_seconds: int | None = None
+    if avg_seconds_per_file is not None:
+        pending_eta = avg_seconds_per_file * pending_files
+        active_eta = sum(max(0.0, avg_seconds_per_file * wavs - elapsed) for wavs, elapsed, _station, _stage in active_rows)
+        if current_batch_eta is not None and active_rows:
+            active_eta = max(active_eta, float(current_batch_eta))
+        remaining_seconds = int(round(pending_eta + active_eta))
+
+    current_station = active_rows[-1][2] if active_rows else None
+    current_stage = active_rows[-1][3] if active_rows else None
+    batch_percent = round(100 * batches_done / batches_total) if batches_done is not None and batches_total else None
+    return {
+        "gpu": gpu_match.group(1).strip() if gpu_match else None,
+        "active_station": current_station,
+        "stage": current_stage,
+        "batch": batch,
+        "batch_total": batch_total,
+        "batches_done": batches_done,
+        "batches_total": batches_total,
+        "progress_pct": batch_percent,
+        "completed_files": completed_files,
+        "active_files": active_files,
+        "pending_files": pending_files,
+        "observed_files": observed_files,
+        "sample_files": completed_files,
+        "current_batch_tokens_done": tokens_done,
+        "current_batch_tokens_total": tokens_total,
+        "current_batch_tokens_per_second": token_rate,
+        "current_batch_eta_seconds": current_batch_eta,
+        "remaining_seconds": remaining_seconds,
+    }
 
 
 def discover_archive_day_dirs(archive_dir: Path) -> list[tuple[date, str, Path]]:
@@ -185,6 +295,7 @@ def collect_station_health(
         latest_day_slots = 0
         playable_coverage_pct: int | None = None
         placeholder_slots = 0
+        placeholder_details: list[tuple[str, int]] = []
         sched_file = data_dir / f"{st_id}.json"
         if sched_file.is_file():
             try:
@@ -210,6 +321,9 @@ def collect_station_health(
                             )
                             if sl.get("unscheduled") or en_title.strip().startswith("Broadcast ("):
                                 placeholder_slots += 1
+                                slot_time = str(sl.get("time") or "").strip() or "time unknown"
+                                archived_files = len(recs) if isinstance(recs, list) else 0
+                                placeholder_details.append((slot_time, archived_files))
                         playable_coverage_pct = (
                             round((playable / latest_day_slots) * 100) if latest_day_slots > 0 else 0
                         )
@@ -251,6 +365,7 @@ def collect_station_health(
         if corrupt_today > 0:
             alerts.append({
                 "level": "error",
+                "severity": "major_error",
                 "station_id": st_id,
                 "category": "recording",
                 "message": f"{st_id}: {corrupt_today} tiny/corrupt audio chunk(s) (<100 KB) today",
@@ -259,6 +374,7 @@ def collect_station_health(
             hrs = round(last_chunk_age_min / 60.0, 1)
             alerts.append({
                 "level": "warn",
+                "severity": "major_warning",
                 "station_id": st_id,
                 "category": "recording",
                 "message": f"{st_id}: no new local audio chunk for {hrs}h",
@@ -266,16 +382,29 @@ def collect_station_health(
         if has_bulletins and untranscribed_days >= 3:
             alerts.append({
                 "level": "warn",
+                "severity": "major_warning",
                 "station_id": st_id,
                 "category": "transcription",
                 "message": f"{st_id}: {untranscribed_days} recent recorded day(s) awaiting transcription",
             })
         if has_bulletins and placeholder_slots > 0:
+            slot_word = "slot has" if placeholder_slots == 1 else "slots have"
+            slot_details = ", ".join(
+                f"{slot_time} ({file_count} archived file{'s' if file_count != 1 else ''})"
+                if file_count
+                else slot_time
+                for slot_time, file_count in placeholder_details
+            )
             alerts.append({
                 "level": "warn",
+                "severity": "minor_warning",
                 "station_id": st_id,
                 "category": "schedule",
-                "message": f"{st_id}: {placeholder_slots} unscheduled/placeholder slot(s) on {latest_sched_date}",
+                "message": (
+                    f"{st_id}: {placeholder_slots} schedule {slot_word} no matching program entry "
+                    f"on {latest_sched_date}: {slot_details}. If audio exists, it remains available "
+                    "under the generic Recorded Broadcast label."
+                ),
             })
 
     return rows, alerts
@@ -561,6 +690,8 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
             total_wavs += cnt
 
     progress_text = "\n".join(sections["PROGRESS"]).strip() or None
+    colab_activity = [line.strip() for line in sections["ACTIVITY"] if line.strip()][-26:]
+    colab_live = _parse_colab_live_eta(progress_text, colab_activity)
     session: dict[str, Any] | None = None
     session_text = "\n".join(sections["SESSION"]).strip()
     if session_text:
@@ -603,9 +734,10 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "pending_wavs": {"total": total_wavs, "by_station": by_station},
         "pending_wav_sample": [line.strip() for line in sections["QUEUE"] if line.strip()][:30],
         "colab_progress": progress_text,
+        "colab_live": colab_live,
         "colab_session": session,
         "pipeline_config": config,
-        "colab_activity": [line.strip() for line in sections["ACTIVITY"] if line.strip()][-26:],
+        "colab_activity": colab_activity,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
 

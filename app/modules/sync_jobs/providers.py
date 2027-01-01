@@ -33,6 +33,7 @@ from .progress_parser import make_initial_progress, order_stages, scan_log_progr
 
 _LOG = logging.getLogger(__name__)
 _DATE_DIR_RE = re.compile(r"^\d{6}$")
+_SYNC_STAGE_LINE_RE = re.compile(r"^\s*stage:\s*(pull_transcripts|pull|prep|colab|extract)\b", re.IGNORECASE)
 _CU_BALANCE_RE = re.compile(r"(?:balance|available|remaining)[^0-9]*([0-9]+(?:\.[0-9]+)?)\s*(?:cu|compute\s*units?)?", re.IGNORECASE)
 _CU_RATE_RE = re.compile(r"(?:rate|burn)[^0-9]*([0-9]+(?:\.[0-9]+)?\s*(?:cu/h|cu/hr|/h|/hr)?)", re.IGNORECASE)
 _ACTIVE_ASSIGN_RE = re.compile(r"(?:active\s*assignments?|assignments?)[^0-9]*([0-9]+)", re.IGNORECASE)
@@ -141,6 +142,9 @@ class SubprocessSyncCommandRunner:
         cmd = self._command_builder(params) if self._command_builder else build_sync_cli_command(cfg.runner_command, params)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         started_iso = _utc_now_iso()
+        child_env = build_subprocess_env()
+        # Live stage timing depends on seeing each stage marker close to when the child emits it.
+        child_env["PYTHONUNBUFFERED"] = "1"
 
         try:
             log_fh = log_path.open("wb")
@@ -150,7 +154,7 @@ class SubprocessSyncCommandRunner:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                env=build_subprocess_env(),
+                env=child_env,
                 start_new_session=True,
                 close_fds=True,
             )
@@ -220,6 +224,25 @@ class SubprocessSyncCommandRunner:
     ) -> None:
         progress: dict[str, Any] = make_initial_progress(stages)
         scan_pos = 0
+        timed_stage: str | None = None
+        timed_stage_started = time.monotonic()
+
+        def record_stage_times(text: str) -> None:
+            nonlocal timed_stage, timed_stage_started
+            for line in text.splitlines():
+                match = _SYNC_STAGE_LINE_RE.match(line)
+                if not match:
+                    continue
+                next_stage = match.group(1).lower()
+                now = time.monotonic()
+                if timed_stage:
+                    metrics = progress.setdefault("stage_metrics", {}).setdefault(timed_stage, {})
+                    metrics["duration_seconds"] = round(
+                        float(metrics.get("duration_seconds") or 0) + max(0.0, now - timed_stage_started), 2
+                    )
+                timed_stage = next_stage
+                timed_stage_started = now
+
         try:
             if proc.stdout is not None:
                 stdout_fd = proc.stdout.fileno()
@@ -233,6 +256,7 @@ class SubprocessSyncCommandRunner:
                     text = raw.decode("utf-8", errors="replace")
                     self._broadcast_log(job_id, (new_offset, text))
                     scan_pos, changed = _scan_log_progress(log_path, scan_pos, stages, progress)
+                    record_stage_times(text)
                     if changed:
                         on_update(job_id, dict(progress))
             exit_code = proc.wait()
@@ -258,6 +282,12 @@ class SubprocessSyncCommandRunner:
             progress["current_substage"] = None
         else:
             status = "failed"
+
+        if timed_stage:
+            metrics = progress.setdefault("stage_metrics", {}).setdefault(timed_stage, {})
+            metrics["duration_seconds"] = round(
+                float(metrics.get("duration_seconds") or 0) + max(0.0, time.monotonic() - timed_stage_started), 2
+            )
 
         summary = _extract_summary_tail(log_path)
         on_update(

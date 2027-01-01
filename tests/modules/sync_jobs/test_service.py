@@ -311,7 +311,7 @@ class SyncJobsServiceTests(unittest.TestCase):
         rb_chunk.write_bytes(b"1" * (150 * 1024))
         os.utime(rb_chunk, (now_utc.timestamp() - 300, now_utc.timestamp() - 300))
 
-        # Schedule JSON for AIR_Mysuru with 1 playable slot + 1 placeholder slot.
+        # Schedule JSON with a legacy placeholder and an unmatched archived recording slot.
         (web_dir / "data").mkdir(parents=True)
         (web_dir / "data" / "AIR_Mysuru.json").write_text(
             json.dumps({
@@ -320,6 +320,12 @@ class SyncJobsServiceTests(unittest.TestCase):
                         "slots": [
                             {"time": "06:00", "program": {"en": "Morning News"}, "archive_files": ["a.m4a"]},
                             {"time": "06:15", "program": {"en": "Broadcast (06:15)"}, "archive_files": []},
+                            {
+                                "time": "06:30",
+                                "program": {"en": "Recorded Broadcast"},
+                                "unscheduled": True,
+                                "archive_files": ["b.m4a", "c.m4a"],
+                            },
                         ]
                     }
                 }
@@ -343,8 +349,8 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertEqual(mys["recording"]["corrupt_chunks_today"], 1)
         self.assertEqual(mys["transcription"]["untranscribed_days"], 3)
         self.assertEqual(mys["transcription"]["status"], "error")
-        self.assertEqual(mys["schedule"]["playable_coverage_pct"], 50)
-        self.assertEqual(mys["schedule"]["placeholder_slots"], 1)
+        self.assertEqual(mys["schedule"]["playable_coverage_pct"], 67)
+        self.assertEqual(mys["schedule"]["placeholder_slots"], 2)
         self.assertEqual(mys["schedule"]["status"], "warn")
 
         rb = by_id["FM_Rainbow"]
@@ -356,6 +362,15 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertIn(("AIR_Mysuru", "recording"), cats)
         self.assertIn(("AIR_Mysuru", "transcription"), cats)
         self.assertIn(("AIR_Mysuru", "schedule"), cats)
+        schedule_alert = next(a for a in alerts if a["station_id"] == "AIR_Mysuru" and a["category"] == "schedule")
+        self.assertIn("2 schedule slots have no matching program entry", schedule_alert["message"])
+        self.assertIn("06:15", schedule_alert["message"])
+        self.assertIn("06:30 (2 archived files)", schedule_alert["message"])
+        self.assertEqual(schedule_alert["severity"], "minor_warning")
+        recording_alert = next(a for a in alerts if a["station_id"] == "AIR_Mysuru" and a["category"] == "recording")
+        self.assertEqual(recording_alert["severity"], "major_error")
+        transcription_alert = next(a for a in alerts if a["station_id"] == "AIR_Mysuru" and a["category"] == "transcription")
+        self.assertEqual(transcription_alert["severity"], "major_warning")
 
     def test_oci_probe_parser_and_service_ttl_cache(self) -> None:
         from app.modules.sync_jobs.health import _parse_oci_probe_output
@@ -364,12 +379,18 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__WATCHER__\nactive\n"
             "__DISK__\n 180G  64G  65%\n"
             "__WAVS__\nAIR_Dharwad=3\nAIR_Mysuru=5\n"
-            "__PROGRESS__\nStation      | Stage | Status\nAIR_Mysuru   | S2 EN | 50%\n"
+            "__PROGRESS__\n"
+            "Colab GPU: T4 | Session: taranga-test | Status: Batch 3/5 | Batches: 2/5 | Updated: 2027-01-01 09:04:14\n"
+            "Station       | WAVs | Stage       | Progress                         | Elapsed | Status\n"
+            "AIR_Dharwad   | 1    | Done        | 1/1                              | 14m16s  | OK\n"
+            "AIR_Mangaluru | 1    | Stage 3 CLN | 2/2 · 1/1186 tok (0.0 tok/s)    | 5m00s   | Running\n"
+            "AIR_Raichur   | 2    | Queued      | -                                | -       | Pending\n"
             "__SESSION__\n{\"session_name\": \"taranga-test\", \"started_at\": 1798558000.0}\n"
             "__QUEUE__\nAIR_Dharwad/311226_0645.wav\nAIR_Hospet/311226_0645.wav\n"
             "__CONFIG__\n{\"watcher\": {\"debounce_sec\": 90}, \"colab\": {\"default_gpu\": \"T4\"}}\n"
             "__ACTIVITY__\n[colab] Batch 1/4: uploading WAV 1/1\n"
-            "[INFO] --- Stage 2: English ---\n[DEBG] [HEARTBT ] 1/2 | 50 tokens\n"
+            "[INFO] --- Stage 2: English ---\n"
+            "[DEBG] [HEARTBT ] 2/2 (bs=2) | 200/1000 tok (4.0 tok/s) | vram=8.8G\n"
         )
         parsed = _parse_oci_probe_output("colorcode-vm", raw)
         self.assertTrue(parsed["available"])
@@ -377,12 +398,30 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertEqual(parsed["disk_free_gb"], 64.0)
         self.assertEqual(parsed["disk_used_pct"], 65.0)
         self.assertEqual(parsed["pending_wavs"]["total"], 8)
-        self.assertIn("AIR_Mysuru", parsed["colab_progress"])
+        self.assertIn("AIR_Raichur", parsed["colab_progress"])
         self.assertEqual(parsed["colab_session"]["session_name"], "taranga-test")
         self.assertEqual(parsed["pending_wav_sample"][0], "AIR_Dharwad/311226_0645.wav")
         self.assertEqual(parsed["pipeline_config"]["watcher"]["debounce_sec"], 90)
         self.assertEqual(len(parsed["colab_activity"]), 3)
         self.assertIn("Batch 1/4", parsed["colab_activity"][0])
+        self.assertEqual(parsed["colab_live"]["batch"], 3)
+        self.assertEqual(parsed["colab_live"]["progress_pct"], 40)
+        self.assertEqual(parsed["colab_live"]["active_station"], "AIR_Mangaluru")
+        self.assertEqual(parsed["colab_live"]["stage"], "Stage 3 CLN")
+        self.assertEqual(parsed["colab_live"]["sample_files"], 1)
+        self.assertEqual(parsed["colab_live"]["pending_files"], 2)
+        self.assertEqual(parsed["colab_live"]["current_batch_eta_seconds"], 200)
+        self.assertEqual(parsed["colab_live"]["remaining_seconds"], 2268)
+
+        from app.modules.sync_jobs.health import _parse_colab_live_eta
+
+        fractional_rate = _parse_colab_live_eta(
+            "Colab GPU: T4 | Status: Batch 1/1 | Batches: 0/1\n"
+            "AIR_Dharwad | 1 | Stage 2 | 1/1 | 1m00s | Running",
+            ["[DEBG] [HEARTBT ] 1/1 | 0/10 tok (3.2 tok/s)"],
+        )
+        self.assertIsNotNone(fractional_rate)
+        self.assertEqual(fractional_rate["current_batch_eta_seconds"], 4)
 
         # Missing OCI provider falls back cleanly
         fallback = self.service.get_oci_status(refresh=False)

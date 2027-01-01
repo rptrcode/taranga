@@ -145,7 +145,7 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
       const [sys, colab, jobsResp, schedResp] = await Promise.all([
         syncJobsApi.getSystemStatus().catch(() => null),
         syncJobsApi.getColabUsage(false).catch(() => null),
-        syncJobsApi.listJobs(50).catch(() => []),
+        syncJobsApi.listJobs(100).catch(() => []),
         syncJobsApi.listSchedules().catch(() => []),
       ]);
       const jobsList = Array.isArray(jobsResp) ? jobsResp : jobsResp?.jobs || [];
