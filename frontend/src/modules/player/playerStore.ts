@@ -1,4 +1,4 @@
-import Hls from "hls.js";
+import type Hls from "hls.js";
 import { create } from "zustand";
 import { formatClockSeconds } from "../../core/dateFormat";
 import type { HistoryItem, SettingsMap, StationMeta } from "../../core/types";
@@ -439,21 +439,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     updateMediaSessionMetadata(`${stationLabel} — Live`, "Akashvani Live Radio");
 
-    if (streamUrl.includes(".m3u8") && Hls.isSupported()) {
-      hlsInstance = new Hls({ enableWorker: true, lowLatencyMode: false });
+    let HlsEngine: typeof import("hls.js").default | null = null;
+    if (streamUrl.includes(".m3u8")) {
+      try {
+        HlsEngine = (await import("hls.js/light")).default;
+      } catch {
+        set({ liveStatusText: "HLS engine unavailable. Trying native playback…" });
+      }
+    }
+
+    if (HlsEngine?.isSupported()) {
+      hlsInstance = new HlsEngine({ enableWorker: true, lowLatencyMode: false });
       hlsInstance.loadSource(streamUrl);
       hlsInstance.attachMedia(live);
-      hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+      hlsInstance.on(HlsEngine.Events.MANIFEST_PARSED, () => {
         live
           .play()
           .then(() => set({ liveStatusText: `Live: ${stationLabel}` }))
           .catch(() => set({ isBuffering: false, liveStatusText: `Tap Play for ${stationLabel}` }));
       });
-      hlsInstance.on(Hls.Events.ERROR, (_ev, data) => {
+      hlsInstance.on(HlsEngine.Events.ERROR, (_ev, data) => {
         if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          if (data.type === HlsEngine.ErrorTypes.NETWORK_ERROR) {
             hlsInstance?.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          } else if (data.type === HlsEngine.ErrorTypes.MEDIA_ERROR) {
             hlsInstance?.recoverMediaError();
           } else {
             destroyHls();
@@ -461,7 +470,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           }
         }
       });
-    } else {
+      return;
+    }
+
+    {
       live.src = streamUrl;
       try {
         await live.play();

@@ -22,8 +22,8 @@ function mockFetchForApp() {
     if (url.startsWith("/data/stations.json")) {
       return jsonResp({
         stations: [
-          { id: "AIR_Mysuru", name: "AIR Mysuru", name_kn: "ಆಕಾಶವಾಣಿ ಮೈಸೂರು" },
-          { id: "AIR_Dharwad", name: "AIR Dharwad", name_kn: "ಆಕಾಶವಾಣಿ ಧಾರವಾಡ" },
+          { id: "AIR_Mysuru", name: "AIR Mysuru", name_kn: "ಆಕಾಶವಾಣಿ ಮೈಸೂರು", live_stream_url: "https://example.test/mysuru.mp3" },
+          { id: "AIR_Dharwad", name: "AIR Dharwad", name_kn: "ಆಕಾಶವಾಣಿ ಧಾರವಾಡ", live_stream_url: "https://example.test/dharwad.mp3" },
         ],
       });
     }
@@ -218,6 +218,7 @@ describe("App shell", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.history.replaceState({}, "", "/");
     useSchedulesStore.setState({ activeStationId: "", activeDate: "", focusedSlotTime: "", scheduleCache: {} });
     useRegularProgramsStore.setState({ groups: [], loading: false, error: "" });
@@ -242,7 +243,7 @@ describe("App shell", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Favorites/i }));
-    expect(screen.getByText(/Personal Favorites/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Personal Favorites/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /Recent/i }));
     expect(screen.getByText("Recently Played")).toBeInTheDocument();
@@ -253,6 +254,19 @@ describe("App shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Calendar Sync/i }));
     expect(screen.getByLabelText("Calendar feed URL")).toBeInTheDocument();
+  });
+
+  it("shows a dismissible completion summary after a UI reload", async () => {
+    window.localStorage.setItem("taranga-ui-reload-complete", "1");
+    mockFetchForApp();
+
+    render(<App />);
+
+    expect(screen.getByText(/UI reload complete\. The updated version is now active\./)).toBeInTheDocument();
+    expect(window.localStorage.getItem("taranga-ui-reload-complete")).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss UI reload confirmation" }));
+    expect(screen.queryByText(/UI reload complete/)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("taranga-ui-reload-complete")).toBeNull();
   });
 
   it("orders navigation tabs and places language switching in Quick Controls", async () => {
@@ -290,7 +304,7 @@ describe("App shell", () => {
     await screen.findByText("Devotional Songs");
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-    const input = screen.getByRole("searchbox", { name: "Search" });
+    const input = await screen.findByRole("searchbox", { name: "Search" });
     fireEvent.change(input, { target: { value: "devotional" } });
     fireEvent.submit(input.closest("form")!);
 
@@ -497,6 +511,26 @@ describe("App shell", () => {
       expect(document.getElementById("regular-programs-panel")).toBeInTheDocument();
     });
     expect(document.getElementById("schedule-panel")).not.toBeInTheDocument();
+  });
+
+  it("switches the live stream when selecting another station", async () => {
+    mockFetchForApp();
+    render(<App />);
+    await screen.findByText("Devotional Songs");
+
+    const playLive = vi.spyOn(usePlayerStore.getState(), "playLive");
+    act(() => {
+      usePlayerStore.setState({ mode: "live", stationId: "AIR_Mysuru", isPlaying: true });
+    });
+    fireEvent.click(document.getElementById("city-picker-btn")!);
+    fireEvent.click(screen.getByRole("button", { name: /AIR Dharwad/i }));
+
+    await waitFor(() => expect(usePlayerStore.getState().stationId).toBe("AIR_Dharwad"));
+    expect(playLive).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "AIR_Dharwad", live_stream_url: "https://example.test/dharwad.mp3" }),
+      "AIR Dharwad",
+      expect.anything(),
+    );
   });
 
   it("opens city picker and date picker dialogs with is-open class", async () => {

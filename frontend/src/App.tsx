@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import { formatShortDate } from "./core/dateFormat";
 import { parseDeepLinkParams, syncBrowserDeepLink } from "./core/deepLinks";
 import { pickStrictStationLabel } from "./core/langFilter";
@@ -8,33 +8,49 @@ import type { CanvasMode, LibraryTab } from "./core/types";
 import { AuthDialog, NowPlayingDialog, ShortcutsDialog, UsernameDialog } from "./modules/auth/AuthModals";
 import { useAuthStore } from "./modules/auth/authStore";
 import { useFavoritesStore } from "./modules/favorites/favoritesStore";
-import { LibraryPanel } from "./modules/library/LibraryPanel";
-import { OnNowPanel } from "./modules/on_now/OnNowPanel";
 import { parseCsvNumbers, setOnArchiveQueueEnded, usePlayerStore } from "./modules/player/playerStore";
-import { RegularProgramsPanel } from "./modules/regular_programs/RegularProgramsPanel";
 import { useRegularProgramsStore } from "./modules/regular_programs/regularProgramsStore";
 import { ReminderDialog } from "./modules/reminders/RemindersPanel";
 import { useRemindersStore } from "./modules/reminders/remindersStore";
-import {
-  CityPickerDialog,
-  DatePickerDialog,
-  TranscriptsDialog,
-} from "./modules/schedules/ScheduleModals";
-import { SchedulesPanel } from "./modules/schedules/SchedulesPanel";
+import { CityPickerDialog, DatePickerDialog, TranscriptsDialog } from "./modules/schedules/ScheduleModals";
 import {
   extractArchiveFiles,
   normalizeSlotTime,
   resolveSlotTitles,
   useSchedulesStore,
 } from "./modules/schedules/schedulesStore";
-import { SearchPanel } from "./modules/search/SearchPanel";
-import { AdminSettingsPanel } from "./modules/settings/AdminSettingsPanel";
 import { AppearanceDrawer } from "./modules/settings/AppearanceDrawer";
 import { useSettingsStore } from "./modules/settings/settingsStore";
-import { SyncJobsPanel } from "./modules/sync_jobs/SyncJobsPanel";
 import { useSyncJobsStore } from "./modules/sync_jobs/syncJobsStore";
-import { RowTagDialog, TagsPanel } from "./modules/tags/TagsPanel";
+import { LiveSyncBanner } from "./modules/sync_jobs/LiveSyncBanner";
 import { useTagsStore } from "./modules/tags/tagsStore";
+
+const LibraryPanel = lazy(() => import("./modules/library/LibraryPanel").then((m) => ({ default: m.LibraryPanel })));
+const OnNowPanel = lazy(() => import("./modules/on_now/OnNowPanel").then((m) => ({ default: m.OnNowPanel })));
+const RegularProgramsPanel = lazy(() => import("./modules/regular_programs/RegularProgramsPanel").then((m) => ({ default: m.RegularProgramsPanel })));
+const SchedulesPanel = lazy(() => import("./modules/schedules/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })));
+const SearchPanel = lazy(() => import("./modules/search/SearchPanel").then((m) => ({ default: m.SearchPanel })));
+const AdminSettingsPanel = lazy(() => import("./modules/settings/AdminSettingsPanel").then((m) => ({ default: m.AdminSettingsPanel })));
+const SyncJobsPanel = lazy(() => import("./modules/sync_jobs/SyncJobsPanel").then((m) => ({ default: m.SyncJobsPanel })));
+const RowTagDialog = lazy(() => import("./modules/tags/TagsPanel").then((m) => ({ default: m.RowTagDialog })));
+const TagsPanel = lazy(() => import("./modules/tags/TagsPanel").then((m) => ({ default: m.TagsPanel })));
+
+function readPersistentNotice(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writePersistentNotice(key: string, visible: boolean): void {
+  try {
+    if (visible) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+  } catch {
+    // The notice remains available for this render when browser storage is disabled.
+  }
+}
 
 export const App: React.FC = () => {
   const [canvasMode, setCanvasMode] = useState<CanvasMode>("schedule");
@@ -51,7 +67,12 @@ export const App: React.FC = () => {
     title: string;
   } | null>(null);
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" ? !navigator.onLine : false);
+  const [offlineBannerDismissed, setOfflineBannerDismissed] = useState(false);
+  const [autoplayBannerDismissed, setAutoplayBannerDismissed] = useState(false);
   const [uiUpdateAvailable, setUiUpdateAvailable] = useState(false);
+  const [uiReloadComplete, setUiReloadComplete] = useState(() => readPersistentNotice("taranga-ui-reload-complete"));
+  const [serviceReloadComplete, setServiceReloadComplete] = useState(() => readPersistentNotice("taranga-service-reload-complete"));
+  const [serviceBannerDismissed, setServiceBannerDismissed] = useState(false);
 
   const isAdmin = useAuthStore((s) => s.authenticated);
   const initSession = useAuthStore((s) => s.initSession);
@@ -63,6 +84,11 @@ export const App: React.FC = () => {
   const restartService = useSyncJobsStore((s) => s.restartService);
   const cancelArmedRestart = useSyncJobsStore((s) => s.cancelArmedRestart);
   const showToast = useToastStore((s) => s.showToast);
+  const serviceNoticeKey = `${Boolean(restartingService)}:${Boolean(serviceRestart?.pending)}:${Boolean(serviceRestart?.restart_after_job_armed)}:${serviceRestart?.active_job_id ?? ""}:${serviceRestart?.changed_count ?? 0}`;
+
+  useEffect(() => {
+    setServiceBannerDismissed(false);
+  }, [serviceNoticeKey]);
 
   const settings = useSettingsStore((s) => s.settings);
   const lang = useSettingsStore((s) => s.lang);
@@ -99,6 +125,16 @@ export const App: React.FC = () => {
   const setPlaybackRate = usePlayerStore((s) => s.setPlaybackRate);
   const toggleCatchupAutoplay = usePlayerStore((s) => s.toggleCatchupAutoplay);
   const cycleSleepTimer = usePlayerStore((s) => s.cycleSleepTimer);
+
+  const handleStationSelection = (stationId: string) => {
+    const wasLive = usePlayerStore.getState().mode === "live";
+    void selectStation(stationId);
+    if (!wasLive || stationId === usePlayerStore.getState().stationId) return;
+
+    const station = getStationById(stationId);
+    if (!station) return;
+    void playLive(station, pickStrictStationLabel(station, lang), settings);
+  };
 
   const favoritesCount = useFavoritesStore((s) => s.items.length);
   const regularsCount = useRegularProgramsStore((s) => s.groups.length);
@@ -212,8 +248,14 @@ export const App: React.FC = () => {
   }, [playArchive]);
 
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      setOfflineBannerDismissed(false);
+    };
+    const onOffline = () => {
+      setIsOffline(true);
+      setOfflineBannerDismissed(false);
+    };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
@@ -613,14 +655,15 @@ export const App: React.FC = () => {
         </nav>
       </header>
 
-      {isOffline && (
-        <div id="offline-banner" className="offline-banner" role="status">
+      {isOffline && !offlineBannerDismissed && (
+        <div id="offline-banner" className="app-banner is-warn offline-banner" role="status">
           {translateUi(uiStrings, "offline_notice", lang, "You are offline — reconnect to stream or refresh schedules.")}
+          <button type="button" className="app-banner-close" aria-label="Dismiss offline notice" onClick={() => setOfflineBannerDismissed(true)}>×</button>
         </div>
       )}
 
-      {autoplayBlocked && playerMode === "archive" && !isPlaying && (
-        <div className="global-ops-banner is-info" role="status">
+      {autoplayBlocked && playerMode === "archive" && !isPlaying && !autoplayBannerDismissed && (
+        <div className="app-banner is-info global-ops-banner" role="status">
           <span>
             ▶ Ready to play {playerTime}{" "}
             {(lang === "kn" ? playerTitleKn || playerTitleEn : playerTitleEn || playerTitleKn) || ""}
@@ -629,27 +672,51 @@ export const App: React.FC = () => {
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void togglePlayPause()}>
               Play now
             </button>
+            <button type="button" className="app-banner-close" aria-label="Dismiss play notice" onClick={() => setAutoplayBannerDismissed(true)}>×</button>
           </div>
+        </div>
+      )}
+
+      {uiReloadComplete && (
+        <div className="app-banner is-success global-ops-banner global-ops-banner-sticky" role="status">
+          <span>✓ {lang === "kn" ? "UI ಮರುಲೋಡ್ ಪೂರ್ಣಗೊಂಡಿದೆ. ಹೊಸ ಆವೃತ್ತಿ ಸಕ್ರಿಯವಾಗಿದೆ." : "UI reload complete. The updated version is now active."}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss UI reload confirmation" onClick={() => {
+            writePersistentNotice("taranga-ui-reload-complete", false);
+            setUiReloadComplete(false);
+          }}>×</button>
         </div>
       )}
 
       {uiUpdateAvailable && (
-        <div className="global-ops-banner is-info" role="status">
-          <span>✨ A newer UI build is available.</span>
+        <div className="app-banner is-info global-ops-banner global-ops-banner-sticky" role="status">
+          <span>✨ {lang === "kn" ? "ಹೊಸ UI ಆವೃತ್ತಿ ಲಭ್ಯವಿದೆ." : "A newer UI build is available."}</span>
           <div className="global-ops-actions">
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => window.location.reload()}>
-              Reload
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+              writePersistentNotice("taranga-ui-reload-complete", true);
+              window.location.reload();
+            }}>
+              {lang === "kn" ? "ಮರುಲೋಡ್" : "Reload"}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => setUiUpdateAvailable(false)}>
-              Dismiss
+              {lang === "kn" ? "ಮುಚ್ಚಿ" : "Dismiss"}
             </button>
           </div>
         </div>
       )}
 
-      {isAdmin && (restartingService || serviceRestart?.pending || serviceRestart?.restart_after_job_armed) && (
+      {serviceReloadComplete && (
+        <div className="app-banner is-success global-ops-banner" role="status">
+          <span>✓ {lang === "kn" ? "Taranga ಸೇವೆ ಮರುಪ್ರಾರಂಭ ಪೂರ್ಣಗೊಂಡಿದೆ. ಆರೋಗ್ಯ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿದೆ." : "Taranga service restart complete. Health check passed and system status refreshed."}</span>
+          <button type="button" className="app-banner-close" aria-label="Dismiss service restart confirmation" onClick={() => {
+            writePersistentNotice("taranga-service-reload-complete", false);
+            setServiceReloadComplete(false);
+          }}>×</button>
+        </div>
+      )}
+
+      {isAdmin && !serviceBannerDismissed && (restartingService || serviceRestart?.pending || serviceRestart?.restart_after_job_armed) && (
         <div
-          className="global-ops-banner is-warn"
+          className="app-banner is-warn global-ops-banner"
           role="status"
           title={
             serviceRestart?.changed_files?.length
@@ -700,7 +767,8 @@ export const App: React.FC = () => {
                     if (!window.confirm("Restart the Taranga backend service now?")) return;
                     const outcome = await restartService();
                     if (outcome === "restarted") {
-                      showToast("Service restarted cleanly");
+                      writePersistentNotice("taranga-service-reload-complete", true);
+                      setServiceReloadComplete(true);
                     }
                   }}
                 >
@@ -709,10 +777,14 @@ export const App: React.FC = () => {
               )}
             </div>
           )}
+          <button type="button" className="app-banner-close" aria-label="Dismiss service restart notice" onClick={() => setServiceBannerDismissed(true)}>×</button>
         </div>
       )}
 
+      <LiveSyncBanner onOpenSync={() => setCanvasMode("sync")} />
+
       <main id="app-main" className="app-main">
+        <Suspense fallback={<div className="sync-empty-state" role="status">Loading view…</div>}>
         {canvasMode === "schedule" && (
           <SchedulesPanel onOpenTagModal={(slot) => setTagSlotTarget(slot)} />
         )}
@@ -740,6 +812,7 @@ export const App: React.FC = () => {
         {canvasMode === "library" && <LibraryPanel activeTab={libraryTab} onSelectTab={setLibraryTab} />}
         {canvasMode === "sync" && isAdmin && <SyncJobsPanel />}
         {canvasMode === "admin-settings" && isAdmin && <AdminSettingsPanel />}
+        </Suspense>
       </main>
 
       <AppearanceDrawer
@@ -758,7 +831,7 @@ export const App: React.FC = () => {
         open={cityPickerOpen}
         onClose={() => setCityPickerOpen(false)}
         onSelectStation={(stId) => {
-          void selectStation(stId);
+          handleStationSelection(stId);
         }}
       />
       <DatePickerDialog open={datePickerOpen} onClose={() => setDatePickerOpen(false)} />
@@ -766,7 +839,9 @@ export const App: React.FC = () => {
       <AuthDialog />
       <UsernameDialog />
       <NowPlayingDialog />
-      <RowTagDialog slot={tagSlotTarget} onClose={() => setTagSlotTarget(null)} />
+      <Suspense fallback={null}>
+        {tagSlotTarget && <RowTagDialog slot={tagSlotTarget} onClose={() => setTagSlotTarget(null)} />}
+      </Suspense>
       <ReminderDialog />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
