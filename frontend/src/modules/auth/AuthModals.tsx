@@ -7,6 +7,7 @@ export const AuthDialog: React.FC = () => {
   const setOpen = useAuthStore((s) => s.setAuthDialogOpen);
   const login = useAuthStore((s) => s.login);
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
 
   return (
@@ -16,7 +17,7 @@ export const AuthDialog: React.FC = () => {
         onSubmit={async (e) => {
           e.preventDefault();
           try {
-            await login(password);
+            await login(password, remember);
             setPassword("");
             setError("");
           } catch (err) {
@@ -35,6 +36,10 @@ export const AuthDialog: React.FC = () => {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <label className="checkbox-label">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember this browser for 30 days
+        </label>
         {error && <p className="error-text">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={() => setOpen(false)}>

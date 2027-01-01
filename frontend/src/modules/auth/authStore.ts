@@ -32,7 +32,7 @@ function loadStoredListenerName(): string {
 
 export const authApi = {
   getSession: () => apiClient.get<AdminSessionStatus>("/api/admin/session"),
-  login: (password: string) => apiClient.post<AdminSessionStatus>("/api/admin/session", { password }),
+  login: (password: string, remember: boolean) => apiClient.post<AdminSessionStatus>("/api/admin/session", { password, remember }),
   logout: () => apiClient.delete<AdminSessionStatus>("/api/admin/session"),
   sendPresence: (payload: Record<string, unknown>) => apiClient.post<PresenceCounts>("/api/presence", payload),
   getNowPlaying: () => apiClient.get<Record<string, unknown>>("/api/admin/now-playing"),
@@ -51,7 +51,7 @@ interface AuthState {
   nowPlayingDialogOpen: boolean;
   nowPlayingData: Record<string, unknown> | null;
   initSession: () => Promise<void>;
-  login: (password: string) => Promise<void>;
+  login: (password: string, remember: boolean) => Promise<void>;
   logout: () => Promise<void>;
   setListenerName: (name: string) => void;
   sendPresence: (playback: Record<string, unknown>) => Promise<void>;
@@ -81,8 +81,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  login: async (password: string) => {
-    const status = await authApi.login(password);
+  login: async (password: string, remember: boolean) => {
+    const status = await authApi.login(password, remember);
     set({
       configured: Boolean(status.configured),
       authenticated: Boolean(status.authenticated),

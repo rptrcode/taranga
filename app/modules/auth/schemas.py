@@ -13,6 +13,7 @@ class AdminLoginRequest(BaseModel):
     """Payload for POST /api/admin/session."""
 
     password: str = Field(min_length=1, max_length=256)
+    remember: bool = False
 
 
 class AdminSessionStatusResponse(BaseModel):

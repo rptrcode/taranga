@@ -36,7 +36,9 @@ from .models import (
 _LOG = logging.getLogger(__name__)
 
 ADMIN_COOKIE_NAME = "taranga_admin_session"
+REMEMBER_COOKIE_NAME = "taranga_admin_remember"
 SESSION_TTL_SECONDS = 8 * 60 * 60
+REMEMBER_TTL_SECONDS = 30 * 24 * 60 * 60
 LOGIN_WINDOW_SECONDS = 60.0
 MAX_FAILED_LOGINS = 10
 PRESENCE_TTL_SECONDS = 150.0
@@ -53,14 +55,17 @@ class AuthService:
         admin_password: str | None,
         *,
         session_ttl_seconds: int = SESSION_TTL_SECONDS,
+        remember_ttl_seconds: int = REMEMBER_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._password_digest = (
             sha256(admin_password.encode("utf-8")).digest() if admin_password else None
         )
         self._session_ttl_seconds = session_ttl_seconds
+        self._remember_ttl_seconds = remember_ttl_seconds
         self._clock = clock
         self._sessions: dict[str, float] = {}
+        self._remember_tokens: dict[str, float] = {}
         self._failed_logins: deque[float] = deque()
         self._lock = threading.Lock()
 
@@ -93,7 +98,14 @@ class AuthService:
             authenticated=self.is_authenticated(token),
         )
 
-    def login(self, password: str, *, previous_token: str | None = None) -> str:
+    def login(
+        self,
+        password: str,
+        *,
+        previous_token: str | None = None,
+        previous_remember_token: str | None = None,
+        remember: bool = False,
+    ) -> tuple[str, str | None]:
         """Verify admin password, enforce throttling, and issue a fresh session token."""
         if self._password_digest is None:
             raise ServiceUnavailableError("Admin password is not configured")
@@ -118,21 +130,50 @@ class AuthService:
             self._purge_expired_locked(now)
             if previous_token:
                 self._sessions.pop(previous_token, None)
+            if previous_remember_token:
+                self._remember_tokens.pop(sha256(previous_remember_token.encode("utf-8")).hexdigest(), None)
             token = token_urlsafe(32)
             self._sessions[token] = now + self._session_ttl_seconds
-            return token
+            remember_token = None
+            if remember:
+                remember_token = token_urlsafe(32)
+                self._remember_tokens[sha256(remember_token.encode("utf-8")).hexdigest()] = now + self._remember_ttl_seconds
+            return token, remember_token
 
-    def logout(self, token: str | None) -> None:
-        """Revoke an existing session token if present."""
-        if not token:
-            return
+    def resume_remembered_session(self, remember_token: str | None) -> tuple[str, str] | None:
+        """Rotate a valid remember token and issue a fresh short-lived session."""
+        if not remember_token:
+            return None
+        token_hash = sha256(remember_token.encode("utf-8")).hexdigest()
+        now = self._clock()
         with self._lock:
-            self._sessions.pop(token, None)
+            self._purge_expired_locked(now)
+            expiry = self._remember_tokens.pop(token_hash, 0.0)
+            if expiry <= now:
+                return None
+            replacement = token_urlsafe(32)
+            self._remember_tokens[sha256(replacement.encode("utf-8")).hexdigest()] = expiry
+            session = token_urlsafe(32)
+            self._sessions[session] = now + self._session_ttl_seconds
+            return session, replacement
+
+    def logout(self, token: str | None, remember_token: str | None = None) -> None:
+        """Revoke an existing session token if present."""
+        with self._lock:
+            if token:
+                self._sessions.pop(token, None)
+            if remember_token:
+                self._remember_tokens.pop(sha256(remember_token.encode("utf-8")).hexdigest(), None)
 
     def _purge_expired_locked(self, now: float) -> None:
         expired = [tok for tok, expiry in self._sessions.items() if expiry <= now]
         for tok in expired:
             del self._sessions[tok]
+        expired_remember_tokens = [
+            token_hash for token_hash, expiry in self._remember_tokens.items() if expiry <= now
+        ]
+        for token_hash in expired_remember_tokens:
+            del self._remember_tokens[token_hash]
 
 
 class PresenceService:

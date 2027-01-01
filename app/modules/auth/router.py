@@ -24,7 +24,7 @@ from .schemas import (
     PresenceCountsResponse,
     PresenceUpdateRequest,
 )
-from .service import ADMIN_COOKIE_NAME
+from .service import ADMIN_COOKIE_NAME, REMEMBER_COOKIE_NAME, REMEMBER_TTL_SECONDS
 
 router = APIRouter()
 
@@ -37,7 +37,14 @@ def get_admin_session(
 ) -> AdminSessionStatusResponse:
     """Report whether admin sign-in is configured and whether the current session is active."""
     response.headers["Cache-Control"] = "no-store"
-    status = auth_service.get_session_status(request.cookies.get(ADMIN_COOKIE_NAME))
+    token = request.cookies.get(ADMIN_COOKIE_NAME)
+    if not auth_service.is_authenticated(token):
+        resumed = auth_service.resume_remembered_session(request.cookies.get(REMEMBER_COOKIE_NAME))
+        if resumed:
+            token, remember_token = resumed
+            response.set_cookie(ADMIN_COOKIE_NAME, token, max_age=auth_service.session_ttl_seconds, path="/api", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+            response.set_cookie(REMEMBER_COOKIE_NAME, remember_token, max_age=REMEMBER_TTL_SECONDS, path="/api/admin/session", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    status = auth_service.get_session_status(token)
     return AdminSessionStatusResponse(
         configured=status.configured,
         authenticated=status.authenticated,
@@ -60,16 +67,23 @@ def login_admin(
     token = auth_service.login(
         payload.password,
         previous_token=request.cookies.get(ADMIN_COOKIE_NAME),
+        previous_remember_token=request.cookies.get(REMEMBER_COOKIE_NAME),
+        remember=payload.remember,
     )
+    session_token, remember_token = token
     response.set_cookie(
         ADMIN_COOKIE_NAME,
-        token,
+        session_token,
         max_age=auth_service.session_ttl_seconds,
         path="/api",
         httponly=True,
         samesite="strict",
         secure=request.url.scheme == "https",
     )
+    if remember_token:
+        response.set_cookie(REMEMBER_COOKIE_NAME, remember_token, max_age=REMEMBER_TTL_SECONDS, path="/api/admin/session", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    else:
+        response.delete_cookie(REMEMBER_COOKIE_NAME, path="/api/admin/session", httponly=True, samesite="strict", secure=request.url.scheme == "https")
     response.headers["Cache-Control"] = "no-store"
     return AdminAuthResultResponse(authenticated=True)
 
@@ -86,7 +100,7 @@ def logout_admin(
     auth_service: AuthServiceDep,
 ) -> AdminAuthResultResponse:
     """Revoke the current admin session token and clear its cookie."""
-    auth_service.logout(request.cookies.get(ADMIN_COOKIE_NAME))
+    auth_service.logout(request.cookies.get(ADMIN_COOKIE_NAME), request.cookies.get(REMEMBER_COOKIE_NAME))
     response.delete_cookie(
         ADMIN_COOKIE_NAME,
         path="/api",
@@ -94,6 +108,7 @@ def logout_admin(
         samesite="strict",
         secure=request.url.scheme == "https",
     )
+    response.delete_cookie(REMEMBER_COOKIE_NAME, path="/api/admin/session", httponly=True, samesite="strict", secure=request.url.scheme == "https")
     response.headers["Cache-Control"] = "no-store"
     return AdminAuthResultResponse(authenticated=False)
 

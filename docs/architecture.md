@@ -171,6 +171,7 @@ The backend follows a strict **layered modular monolith** pattern inside [`app/m
   - Verifies `TARANGA_ADMIN_PASSWORD` using SHA-256 + constant-time `hmac.compare_digest`.
   - Enforces a shared sliding-window login throttle (10 failed attempts / 60 s, returning `429` with `Retry-After`) so reverse proxies cannot bypass rate limiting.
   - Issues opaque `token_urlsafe` session tokens stored in memory (8-hour monotonic TTL) delivered via the `taranga_admin_session` cookie; admin responses set `Cache-Control: no-store`.
+  - Supports an optional 30-day “Remember this browser” credential in the HttpOnly, SameSite=Strict `taranga_admin_remember` cookie. The opaque credential is stored only as a SHA-256 digest, rotates into a fresh session on `/api/admin/session`, and is revoked by login without remembering or explicit logout. Remember credentials share the auth service's in-memory state, so service restarts revoke all remembered browsers.
 - **CSRF / Same-Origin Guard (`require_same_origin`):** All state-mutating admin and presence endpoints validate `Origin` against the request `Host` and reject `Sec-Fetch-Site: cross-site | same-site`.
 - **Filesystem & Log Safety:**
   - `resolve_archive_file()` canonicalizes paths with `.resolve().is_relative_to(archive_dir)` and rejects leading `/`, null bytes, and missing files before streaming `/archive/{rel_path}` or `/archive/download/{rel_path}`.
@@ -266,6 +267,7 @@ flowchart LR
 | [ADR 003](./adr/003-oci-colab-pipeline.md) | Native Colab GPU Batch Runner & Standalone OCI Automation | Brought the full `pull → prep → colab → extract` pipeline, YAML-driven batch bundling, and OCI systemd automation inside `taranga-rewrite` with zero legacy repo runtime dependency. |
 | [ADR 004](./adr/004-json-runtime-state-store.md) | Split Small Runtime State Out of `web/tags.db` into Atomic JSON Files | Kept relational broadcast metadata (`tags`, `favorites`, `reminders`, `transcript_fts`) in SQLite WAL while moving small mutable runtime state to `JsonFileStore` under `web/state/`. |
 | [ADR 005](./adr/005-react-typescript-vite-pwa.md) | Migrate Web/PWA Frontend to React + TypeScript + Vite PWA | Replaced Vanilla ES Modules with React 19 + strict TypeScript + Vite PWA (`vite-plugin-pwa`), Zustand domain/audio stores, singleton HLS/audio engine, and reused CSS themes served from `frontend/dist/`. |
+| [ADR 006](./adr/006-remember-admin-browser.md) | Remember an Admin Browser | Added an opt-in, rotating 30-day HttpOnly credential that resumes the existing short-lived admin session. |
 
 ---
 

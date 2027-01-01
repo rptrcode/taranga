@@ -50,12 +50,12 @@ class TestAuthService(unittest.TestCase):
         clock = _FakeClock()
         svc = AuthService("s3cr3t", session_ttl_seconds=60, clock=clock)
 
-        token = svc.login("s3cr3t")
+        token, _ = svc.login("s3cr3t")
         self.assertTrue(svc.is_authenticated(token))
         self.assertTrue(svc.get_session_status(token).authenticated)
 
         # Logging in again revokes the previous token.
-        token2 = svc.login("s3cr3t", previous_token=token)
+        token2, _ = svc.login("s3cr3t", previous_token=token)
         self.assertFalse(svc.is_authenticated(token))
         self.assertTrue(svc.is_authenticated(token2))
 
@@ -64,7 +64,7 @@ class TestAuthService(unittest.TestCase):
         self.assertFalse(svc.is_authenticated(token2))
 
         # Explicit logout revokes active token.
-        token3 = svc.login("s3cr3t")
+        token3, _ = svc.login("s3cr3t")
         svc.logout(token3)
         self.assertFalse(svc.is_authenticated(token3))
 
@@ -82,8 +82,24 @@ class TestAuthService(unittest.TestCase):
 
         # After the 60s window expires, login succeeds again.
         clock.advance(61)
-        token = svc.login("correct-pass")
+        token, _ = svc.login("correct-pass")
         self.assertTrue(svc.is_authenticated(token))
+
+    def test_remember_token_rotates_and_can_be_revoked(self) -> None:
+        clock = _FakeClock()
+        svc = AuthService("correct-pass", session_ttl_seconds=60, remember_ttl_seconds=120, clock=clock)
+        session, remember = svc.login("correct-pass", remember=True)
+        self.assertIsNotNone(remember)
+        self.assertTrue(svc.is_authenticated(session))
+
+        resumed = svc.resume_remembered_session(remember)
+        self.assertIsNotNone(resumed)
+        resumed_session, rotated_remember = resumed
+        self.assertTrue(svc.is_authenticated(resumed_session))
+        self.assertIsNone(svc.resume_remembered_session(remember))
+
+        svc.logout(resumed_session, rotated_remember)
+        self.assertIsNone(svc.resume_remembered_session(rotated_remember))
 
 
 class TestPresenceServiceAndRepository(unittest.TestCase):

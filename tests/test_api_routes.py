@@ -235,6 +235,23 @@ class TestTarangaApiRoutes(unittest.TestCase):
         self.assertEqual(logout.status_code, 200)
         self.assertFalse(logout.json()["authenticated"])
 
+    def test_remembered_admin_browser_resumes_and_logout_revokes(self) -> None:
+        login = self.client.post(
+            "/api/admin/session",
+            json={"password": "test-secret-password", "remember": True},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertIn("taranga_admin_remember", self.client.cookies)
+        self.client.cookies.delete("taranga_admin_session")
+
+        resumed = self.client.get("/api/admin/session")
+        self.assertTrue(resumed.json()["authenticated"])
+        self.assertIn("taranga_admin_session", self.client.cookies)
+
+        logout = self.client.delete("/api/admin/session")
+        self.assertFalse(logout.json()["authenticated"])
+        self.assertFalse(self.client.get("/api/admin/session").json()["authenticated"])
+
     def test_presence_username_tracking_and_validation(self) -> None:
         # Missing both username and browser_id is rejected
         invalid = self.client.post(
