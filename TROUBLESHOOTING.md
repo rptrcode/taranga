@@ -2,6 +2,50 @@
 
 Known issues, root causes, and verified fixes for `taranga-rewrite`.
 
+## App Status Banners Have Different Styling and Hide Operation Results
+
+- **Symptoms:** Service restart, UI update, offline, and sync notices look unrelated. Successful reloads leave only a transient toast or no visible summary, and some notices cannot be dismissed.
+- **Root Cause:** Each notice family defined its own layout and surface styles, while reload success was reported through short-lived toast state.
+- **Fix:** Shared `.app-banner` styles now provide consistent spacing, borders, severity colors, and mobile wrapping. Service and UI reload success remain visible with a completion summary and a close button. Recent successful sync jobs show their final summary and can be dismissed. Active notices retain their actions and can be closed.
+- **Caveat:** UI reload, service restart, and sync completion confirmations persist in browser local storage until dismissed. A completed sync can seed a new confirmation when detected within ten minutes of finishing.
+- **Prevention / Verification:** Run `npm --prefix frontend run build` and `npm --prefix frontend test -- --run`. Check offline, service restart, UI update, live sync, completed sync, and module error notices at mobile and desktop widths.
+
+## Sync Page Does Not Estimate Completion Time by Run Type and Workload
+
+- **Symptoms:** A running sync shows elapsed time without a useful total or per-stage estimate, and small and large runs appear interchangeable.
+- **Root Cause:** The page did not compare completed jobs, separate scheduled daily runs from manual runs, or use available file counts. Older logs also lack wall-clock timestamps at stage boundaries, so historical per-stage durations cannot be recovered reliably.
+- **Fix:** The Sync pipeline view estimates total and remaining time from up to 20 successful jobs with matching run type, stages, date scope, station count, and date count. It scales estimates when matching file counters are available. Job log hydration exposes counters and recorded stage durations, and new runner sessions record stage durations for future per-stage estimates. The live banner also shows the OCI Colab active batch ETA from heartbeat token rate and a session-total ETA from completed WAV duration samples, including when no local sync job record exists. Completed, active, and queued WAV counts from the progress table feed the remaining-time calculation.
+- **Caveat:** The initial per-stage historical estimates will be sparse until new jobs finish. Full-sync history is filtered by run category and scope. Colab total ETA is unavailable until the current session has at least one completed WAV with elapsed time, while the current batch ETA needs a positive heartbeat token rate and remaining token count. These values are estimates and do not include unpredictable retries or provisioning delays.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/sync_jobs/ tests/test_documentation.py`, `npm --prefix frontend test -- --run`, and `npm --prefix frontend run build`. Confirm scheduled and manual runs use separate samples and changed file counts adjust the estimate.
+
+## Frontend Build Warns About the Radio Icon and a Large Entry Bundle
+
+- **Symptoms:** Vite reports that `/static/icons/topics/radio.svg` cannot be resolved during the build and warns that the main JavaScript chunk exceeds 500 KB.
+- **Root Cause:** The icon is served by the backend's `/static` mount but was absent from Vite's public asset tree. The app shell also eagerly imported every view, and the player eagerly imported the full HLS implementation.
+- **Fix:** Mirror the radio icon into `frontend/public/static/icons/topics/radio.svg`, lazy-load navigation views in `frontend/src/App.tsx`, and load `hls.js/light` only when an HLS stream is requested in `frontend/src/modules/player/playerStore.ts`. The light build omits alternate audio, subtitles, DRM, and some advanced codec features. This trade-off suits the app's radio streams, which do not use those capabilities.
+- **Prevention / Verification:** Run `npm --prefix frontend run build` and `npm --prefix frontend test`. Confirm no unresolved icon or chunk-size warning appears and that all 25 frontend tests pass.
+
+## Sync & Health Alerts Are Difficult to Scan
+
+- **Symptoms:** The Sync & Health page presents alerts from different operational areas together, making it difficult to find related issues.
+- **Root Cause:** Alerts were displayed in one mixed list, grouped by severity instead of the affected operational area.
+- **Fix:** Alerts have their own Sync & Health tab and render in Recording, Transcription backlog, Schedule & data quality, Infrastructure, and Other groups. Severity remains visible on each alert, and the UI displays all alerts instead of hiding entries after six. The Health & OCI tab stays focused on metrics and station health.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/sync_jobs/test_service.py tests/test_documentation.py` and `npm --prefix frontend run build`.
+
+## Sync & Health Schedule Warnings Do Not Identify the Affected Slots
+
+- **Symptoms:** A schedule warning reports only a station, count, and date for unscheduled/placeholder slots, leaving it unclear whether recordings are missing.
+- **Root Cause:** `collect_station_health()` in [`app/modules/sync_jobs/health.py`](app/modules/sync_jobs/health.py) counted synthetic unscheduled slots and legacy `Broadcast (...)` placeholders without including their times or archive-file counts in the alert.
+- **Fix:** Schedule warnings include each affected time and any archived-file count. These slots indicate that archived audio has no matched program entry. When files are attached, they remain available under the generic `Recorded Broadcast` label.
+- **Prevention / Verification:** Run `.venv/bin/pytest -q tests/modules/sync_jobs/test_service.py` and confirm schedule alerts identify exact times and archive counts when available.
+
+## OCI Deployment Succeeds but Host API Does Not Pick Up Changes
+
+- **Symptoms:** `scripts/deploy_oci.sh` reports a successful deployment and the OCI watcher is active, but the live host API still runs the previous backend code or the API health check is missing from the deployment output.
+- **Root Cause:** Taranga's user-facing API runs on the host from `/home/sptr/code/scraper/taranga-rewrite` as the user service `taranga.service`. `scripts/deploy_oci.sh` syncs to the separate `colorcode-vm` host at `/data/hdd/code/scraper/taranga` and restarts the OCI pipeline watcher `taranga-oci-watcher.service`. The OCI machine does not host the API listener on port `8069` in the current setup.
+- **Fix:** For host backend changes, run `systemctl --user restart taranga.service` on the host and verify `systemctl --user is-active taranga.service` plus `curl --fail http://127.0.0.1:8069/api/health`. For OCI pipeline changes, run `./scripts/deploy_oci.sh` and verify `ssh colorcode-vm 'systemctl is-active taranga-oci-watcher.service'`. When shared pipeline code changes, do both.
+- **Prevention / Verification:** Check the host-vs-OCI runtime table in [README.md](README.md#colab--oci-pipeline-workflow) and the agent restart rules in [AGENTS.md](AGENTS.md) before deploying. Do not use OCI port `8069` as the host API health check.
+
 ## Shravana Capture Cards Show Offline Despite Fresh Archive Files
 
 - **Symptoms:** The Sync & Health page shows Shravana and Chromium as active, recent `.m4a` files have just been written, but all station cards say `Offline` and `No ffmpeg`.

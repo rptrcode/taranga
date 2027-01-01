@@ -4,7 +4,9 @@
 # =============================================================================
 # Builds and syncs app/, config/, colab/, scripts/, frontend/dist/, manifests,
 # and requirements while preserving runtime state (.venv, web/, logs/).
-# Live deploys restart taranga.service and verify /api/health.
+# Live deploys restart the OCI watcher when enabled. If only an OCI user
+# taranga.service exists, that fallback is restarted and its /api/health checked.
+# This script never restarts the host-facing user taranga.service on the source host.
 #
 # Usage:
 #   ./scripts/deploy_oci.sh                # live deploy
@@ -20,6 +22,7 @@ OCI_HOST="${OCI_HOST:-colorcode-vm}"
 OCI_DEST="${OCI_DEST:-/data/hdd/code/scraper/taranga}"
 DRY_RUN=0
 NO_RESTART=0
+RESTART_REQUESTED=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -95,17 +98,20 @@ rsync "${RSYNC_OPTS[@]}" \
     "${OCI_HOST}:${OCI_DEST}/frontend/dist/"
 
 if [[ "$DRY_RUN" -eq 0 && "$NO_RESTART" -eq 0 ]]; then
+    RESTART_REQUESTED=1
     ssh -o BatchMode=yes "$OCI_HOST" '
         if systemctl is-enabled taranga-oci-watcher.service >/dev/null 2>&1; then
             sudo systemctl restart taranga-oci-watcher.service
             systemctl is-active taranga-oci-watcher.service
+            echo "Restarted OCI service: taranga-oci-watcher.service"
         elif systemctl --user is-enabled taranga.service >/dev/null 2>&1; then
             systemctl --user restart taranga.service
             curl --fail --silent --show-error --max-time 15 http://127.0.0.1:8069/api/health
+            echo "Restarted OCI service: user taranga.service"
         else
             echo "No active taranga service to restart on OCI."
         fi
     '
 fi
 
-echo "=== Deploy complete (dry_run=${DRY_RUN}, restarted=$((1 - NO_RESTART))) ==="
+echo "=== Deploy complete (dry_run=${DRY_RUN}, restart_requested=${RESTART_REQUESTED}) ==="
