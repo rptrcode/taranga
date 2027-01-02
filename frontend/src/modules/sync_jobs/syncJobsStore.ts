@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { apiClient } from "../../core/apiClient";
 import type {
   ColabUsageResponse,
+  AdminSessionStatus,
   OciStatusResponse,
   PublicCaptureSummary,
   SyncJob,
@@ -30,6 +31,7 @@ export const syncJobsApi = {
   getOciStatus: (refresh = false) =>
     apiClient.get<OciStatusResponse>(refresh ? "/api/sync/oci-status?refresh=true" : "/api/sync/oci-status"),
   getPublicCaptureStatus: () => apiClient.get<PublicCaptureSummary>("/api/capture/status"),
+  getAdminSession: () => apiClient.get<AdminSessionStatus>("/api/admin/session"),
   restartService: (opts?: { force?: boolean; whenIdle?: boolean }) => {
     const qs = new URLSearchParams();
     if (opts?.force) qs.set("force", "true");
@@ -341,9 +343,6 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
 
       if (!isActive) return;
 
-      const es = syncJobsApi.openJobStream(jobId, initialLog.length);
-      activeEventSource = es;
-
       const handleStatusPayload = (raw: string) => {
         if (myGen !== streamGen) return;
         try {
@@ -357,33 +356,58 @@ export const useSyncJobsStore = create<SyncJobsState>((set, get) => ({
         }
       };
 
-      es.addEventListener("status", (ev) => {
-        handleStatusPayload((ev as MessageEvent).data);
-      });
+      let recoveredStreamOnce = false;
+      let lastLogOffset = new TextEncoder().encode(initialLog).length;
+      const connectStream = (offset: number) => {
+        const es = syncJobsApi.openJobStream(jobId, offset);
+        activeEventSource = es;
 
-      es.addEventListener("log", (ev) => {
-        if (myGen !== streamGen) return;
-        try {
-          const parsed = JSON.parse((ev as MessageEvent).data) as { chunk?: string };
-          if (parsed.chunk) {
-            set((s) => ({ liveLogText: s.liveLogText + parsed.chunk }));
+        es.addEventListener("status", (ev) => handleStatusPayload((ev as MessageEvent).data));
+        es.addEventListener("log", (ev) => {
+          if (myGen !== streamGen) return;
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data) as { chunk?: string; offset?: number };
+            if (typeof parsed.offset === "number") lastLogOffset = parsed.offset;
+            if (parsed.chunk) set((s) => ({ liveLogText: s.liveLogText + parsed.chunk }));
+          } catch {
+            set((s) => ({ liveLogText: s.liveLogText + (ev as MessageEvent).data }));
           }
-        } catch {
-          set((s) => ({ liveLogText: s.liveLogText + (ev as MessageEvent).data }));
-        }
-      });
-
-      es.addEventListener("done", (ev) => {
-        if (myGen !== streamGen) return;
-        handleStatusPayload((ev as MessageEvent).data);
-        get().closeStream();
-        void get().loadAll({ silent: true });
-      });
-
-      es.onerror = () => {
-        if (myGen !== streamGen) return;
-        get().closeStream();
+        });
+        es.addEventListener("done", (ev) => {
+          if (myGen !== streamGen) return;
+          handleStatusPayload((ev as MessageEvent).data);
+          get().closeStream();
+          void get().loadAll({ silent: true });
+        });
+        es.onerror = () => {
+          if (myGen !== streamGen) {
+            es.close();
+            return;
+          }
+          if (recoveredStreamOnce) {
+            es.close();
+            if (activeEventSource === es) activeEventSource = null;
+            get().closeStream();
+            set({ errorText: "Live log stream disconnected. Reopen the job log to reconnect." });
+            return;
+          }
+          recoveredStreamOnce = true;
+          es.close();
+          if (activeEventSource === es) activeEventSource = null;
+          void syncJobsApi.getAdminSession().then((session) => {
+            if (myGen !== streamGen) return;
+            if (!session.authenticated) throw new Error("Admin sign-in required");
+            set({ streaming: true });
+            connectStream(lastLogOffset);
+          }).catch((err: unknown) => {
+            if (myGen !== streamGen) return;
+            get().closeStream();
+            set({ errorText: err instanceof Error ? err.message : "Admin session could not be restored." });
+          });
+        };
       };
+
+      connectStream(lastLogOffset);
     } catch (err) {
       if (myGen !== streamGen) return;
       set({

@@ -116,6 +116,9 @@ class _RecordingColabRunner:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
 
+    def batch_limit(self) -> int:
+        return 30
+
     def run_colab(self, **kwargs: object) -> dict[str, object]:
         self.calls.append(dict(kwargs))
         return {"status": "completed", "batches_completed": 1}
@@ -223,6 +226,9 @@ class BulletinAuditTests(unittest.TestCase):
         code = build_remote_batch_exec_code(1, ["291226"], wav_bundle_count=0)
         self.assertIn('"/content/batch_1_meta.tar.gz"', code)
         self.assertNotIn("batch_1_wav_", code)
+        self.assertIn('"--file-group-size"', code)
+        self.assertIn('"1"', code)
+        self.assertLess(code.index('with tarfile.open(results_tar, "w:gz")'), code.index("if rc != 0:"))
 
     def test_pull_preserves_untranscribed_remote_bulletin_chunks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -322,7 +328,6 @@ class BulletinAuditTests(unittest.TestCase):
             coord = BulletinEventCoordinator(
                 service,
                 apply=True,
-                debounce_sec=999,
                 reconcile_interval_sec=0,
                 reconcile_max_retries=2,
             )

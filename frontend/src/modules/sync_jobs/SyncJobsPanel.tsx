@@ -5,6 +5,8 @@ import type { SyncJob, SyncSchedule } from "../../core/types";
 import { useSchedulesStore } from "../schedules/schedulesStore";
 import { useSettingsStore } from "../settings/settingsStore";
 import { OciActivitySection } from "./OciActivitySection";
+import { OciPipelineDiagram } from "./OciPipelineDiagram";
+import { formatSyncStartTime } from "./formatSyncStartTime";
 import { SyncPipelineDiagram } from "./SyncPipelineDiagram";
 import { useSyncJobsStore } from "./syncJobsStore";
 
@@ -407,6 +409,8 @@ export const SyncJobsPanel: React.FC = () => {
     .reverse()
     .find((line) => /\bBatch\s+\d+\/\d+|\[BATCH->\]|\[HEARTBT\]/i.test(line));
   const batchLabel = getColabBatchLabel(ociStatus?.colab_activity || []);
+  const activeOciRun = ociStatus?.oci_runs?.find((run) => run.status === "running") || ociStatus?.oci_runs?.[0];
+  const bannerJob = activeJob || selectedJob;
 
   const combinedAlerts = useMemo(() => {
     const list = [...localAlerts];
@@ -540,13 +544,19 @@ export const SyncJobsPanel: React.FC = () => {
 
       {statusText && (
         <div className="app-banner is-info sync-banner" role="status">
-          <span>{activeJob ? `${statusText} · Job #${activeJob.id}` : statusText}</span>
+          <span>
+            {bannerJob ? `${statusText} · Job #${bannerJob.id}` : statusText}
+            {bannerJob && <span className="sync-banner-start">{bannerJob.status === "queued" ? " · Queued " : " · Started "}{formatSyncStartTime(bannerJob.started_at || bannerJob.created_at)}</span>}
+          </span>
           <button type="button" className="app-banner-close" aria-label="Dismiss sync status" onClick={() => useSyncJobsStore.setState({ statusText: "" })}>×</button>
         </div>
       )}
       {errorText && (
         <div className="app-banner is-error sync-banner" role="alert">
-          <span>{activeJob ? `${errorText} · Job #${activeJob.id}` : errorText}</span>
+          <span>
+            {bannerJob ? `${errorText} · Job #${bannerJob.id}` : errorText}
+            {bannerJob && <span className="sync-banner-start">{bannerJob.status === "queued" ? " · Queued " : " · Started "}{formatSyncStartTime(bannerJob.started_at || bannerJob.created_at)}</span>}
+          </span>
           <button type="button" className="app-banner-close" aria-label="Dismiss sync error" onClick={() => useSyncJobsStore.setState({ errorText: "" })}>×</button>
         </div>
       )}
@@ -573,16 +583,10 @@ export const SyncJobsPanel: React.FC = () => {
         )}
         {activeTab === "health" && (
           <>
-            {activeJob && (
-              <SyncPipelineDiagram
-                job={activeJob}
-                compact
-                onOpenLogs={() => {
-                  setActiveTab("run");
-                  void selectJobAndStream(activeJob.id);
-                }}
-              />
+            {(activeJob || selectedJob || jobs[0]) && (
+              <SyncPipelineDiagram job={(activeJob || selectedJob || jobs[0])!} history={jobs} />
             )}
+            <OciPipelineDiagram status={ociStatus} />
 
             {/* 1. KPI Telemetry Grid */}
             <div className="sync-kpi-grid">
@@ -940,6 +944,9 @@ export const SyncJobsPanel: React.FC = () => {
                           {activeJob && ` · Job #${activeJob.id}`}
                           {!activeJob && ociStatus.colab_session?.session_name && ` · Colab run ID ${ociStatus.colab_session.session_name}`}
                         </strong>
+                        <span className="live-sync-stage">
+                          Run started {formatSyncStartTime(activeOciRun?.started_at ?? ociStatus.colab_session?.started_at)}
+                        </span>
                         <pre className="sync-colab-progress-pre">{latestBatchActivity}</pre>
                       </div>
                       <button type="button" className="app-banner-close" aria-label="Dismiss Colab activity" onClick={() => setDismissedBatchActivity(latestBatchActivity)}>×</button>
@@ -949,10 +956,16 @@ export const SyncJobsPanel: React.FC = () => {
                     <div>
                       <h4>Pending WAV queue</h4>
                       <p className="sync-section-sub">
-                        {ociStatus.pending_wavs?.total ?? 0} pending · ordered by station and filename
+                        {ociStatus.pending_wavs?.total ?? 0} pending
                       </p>
-                      {ociStatus.pending_wav_sample?.length ? (
-                        <pre className="sync-colab-progress-pre">{ociStatus.pending_wav_sample.slice(0, 12).join("\n")}</pre>
+                      {ociStatus.pending_wavs?.by_station?.length ? (
+                        <div className="sync-chip-list">
+                          {ociStatus.pending_wavs.by_station.map(({ station, count }) => (
+                            <span className="sync-mini-chip" key={station}>
+                              {station.replace(/^AIR_|^FM_/, "")}: {count} WAVs
+                            </span>
+                          ))}
+                        </div>
                       ) : (
                         <p className="sync-empty-state">No WAVs currently queued.</p>
                       )}
@@ -960,11 +973,8 @@ export const SyncJobsPanel: React.FC = () => {
                     <div>
                       <h4>OCI pipeline settings</h4>
                       <div className="sync-chip-list">
-                        {typeof ociStatus.pipeline_config?.watcher?.debounce_sec === "number" && (
-                          <span className="sync-mini-chip">Debounce {ociStatus.pipeline_config.watcher.debounce_sec}s</span>
-                        )}
-                        {typeof ociStatus.pipeline_config?.watcher?.retry_interval_sec === "number" && (
-                          <span className="sync-mini-chip">Retry {formatDurationShort(ociStatus.pipeline_config.watcher.retry_interval_sec)}</span>
+                        {typeof ociStatus.pipeline_config?.watcher?.drain_interval_minutes === "number" && (
+                          <span className="sync-mini-chip">Colab drain every {ociStatus.pipeline_config.watcher.drain_interval_minutes}m</span>
                         )}
                         {typeof ociStatus.pipeline_config?.watcher?.reconcile_interval_sec === "number" && (
                           <span className="sync-mini-chip">Reconcile {formatDurationShort(ociStatus.pipeline_config.watcher.reconcile_interval_sec)}</span>
@@ -1013,15 +1023,16 @@ export const SyncJobsPanel: React.FC = () => {
                 </p>
               ) : null}
             </div>
+            <OciActivitySection
+              status={ociStatus}
+              refreshing={refreshingOci}
+              onRefresh={() => void refreshOciStatus(true)}
+            />
           </>
         )}
 
         {activeTab === "run" && (
           <>
-            {(selectedJob || activeJob || jobs[0]) && (
-              <SyncPipelineDiagram job={(selectedJob || activeJob || jobs[0])!} history={jobs} />
-            )}
-
             {/* 2. Run Pipeline Sync Card */}
         <div className="admin-settings-section">
           <div className="sync-section-head">
@@ -1308,12 +1319,6 @@ export const SyncJobsPanel: React.FC = () => {
                 })}
               </div>
             </div>
-
-            <OciActivitySection
-              status={ociStatus}
-              refreshing={refreshingOci}
-              onRefresh={() => void refreshOciStatus(true)}
-            />
 
             {/* Daily Sync Runs (Clubbed by Day) */}
             <div className="admin-settings-section">

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from app.core.exceptions import ServiceUnavailableError
 from app.modules.pipeline.colab import (
     ColabCliStageRunner,
     YamlOciConfigProvider,
@@ -45,8 +46,9 @@ class ColabRunnerTests(unittest.TestCase):
         self.assertEqual(cfg.default_gpu, "T4")
         self.assertTrue(cfg.allow_t4_fallback)
         self.assertEqual(parse_gpu_preferences(cfg.default_gpu, allow_t4_fallback=cfg.allow_t4_fallback), ["T4"])
-        self.assertEqual(cfg.batch_days, 30)
-        self.assertEqual(cfg.max_batch_wavs, 30)
+        self.assertEqual(cfg.batch_days, 2)
+        self.assertEqual(cfg.max_batch_wavs, 10)
+        self.assertEqual(cfg.max_session_runtime_sec, 10_200)
 
     def test_discover_and_batch_wavs_by_day_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +86,57 @@ class ColabRunnerTests(unittest.TestCase):
             self.assertEqual(len(multi_st_batches), 2)
             self.assertTrue(all(len(batch.stations) == 1 for batch in multi_st_batches))
             self.assertEqual([batch.stations[0] for batch in multi_st_batches], ["AIR_Dharwad", "AIR_Mysuru"])
+
+    def test_manual_batch_days_cannot_exceed_configured_two_day_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pending = root / "pending_wavs" / "AIR_Mysuru"
+            pending.mkdir(parents=True)
+            for day in ("211226", "221226", "231226"):
+                (pending / f"{day}_0600_16k.wav").write_bytes(b"RIFF")
+            oci_yaml = root / "oci.yaml"
+            oci_yaml.write_text("colab:\n  batch_days: 2\n  max_batch_wavs: 10\n", encoding="utf-8")
+            runner = ColabCliStageRunner(
+                oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=root),
+                station_config_path=root / "stations.yaml",
+                program_headings_path=root / "headings.yaml",
+                cmd_runner=lambda *_args, **_kwargs: self.fail("dry-run must not call Colab"),
+            )
+
+            result = runner.run_colab(
+                pending_wavs_dir=root / "pending_wavs",
+                transcripts_dir=root / "transcripts",
+                gpu="T4",
+                batch_days=30,
+                apply=False,
+            )
+
+        self.assertEqual(result["batches_planned"], 1)
+        self.assertEqual(result["batch_details"][0]["dates"], ["211226", "221226"])
+        self.assertEqual(result["batch_details"][0]["wav_count"], 2)
+
+    def test_recombine_only_run_does_not_check_or_start_colab_without_wavs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oci_yaml = root / "oci.yaml"
+            oci_yaml.write_text("colab:\n  batch_days: 2\n  max_batch_wavs: 10\n", encoding="utf-8")
+            runner = ColabCliStageRunner(
+                oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=root),
+                station_config_path=root / "stations.yaml",
+                program_headings_path=root / "headings.yaml",
+                cmd_runner=lambda *_args, **_kwargs: self.fail("Colab must not be queried without WAVs"),
+            )
+
+            result = runner.run_colab(
+                pending_wavs_dir=root / "pending_wavs",
+                transcripts_dir=root / "transcripts",
+                gpu="T4",
+                recombine_day_keys=[("AIR_Mysuru", "291226")],
+                apply=True,
+            )
+
+        self.assertEqual(result["status"], "no_pending_wavs")
+        self.assertEqual(result["batches_planned"], 0)
 
     def test_pack_bundle_and_unpack_results_safely(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -253,10 +306,15 @@ class ColabRunnerTests(unittest.TestCase):
                 if cmd[1] == "download":
                     dst = Path(cmd[-1])
                     with tarfile.open(dst, "w:gz") as tar:
-                        body = b"0610 Geetharadhana."
-                        info = tarfile.TarInfo(name="AIR_Mysuru/211226_combined_english.txt")
-                        info.size = len(body)
-                        tar.addfile(info, io.BytesIO(body))
+                        for suffix in ("_clean_kannada.txt", "_romanized.txt"):
+                            body = b"0610 Geetharadhana."
+                            info = tarfile.TarInfo(name=f"AIR_Mysuru/211226_combined{suffix}")
+                            info.size = len(body)
+                            tar.addfile(info, io.BytesIO(body))
+                        manifest = b'{"211226_combined_kannada.txt":["211226_0600_16k_vaani_medium_kannada.txt"]}'
+                        info = tarfile.TarInfo(name="AIR_Mysuru/.combined_manifest.json")
+                        info.size = len(manifest)
+                        tar.addfile(info, io.BytesIO(manifest))
                 return subprocess.CompletedProcess(cmd, 0, "ok", "")
 
             runner = ColabCliStageRunner(
@@ -297,15 +355,145 @@ class ColabRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(live["status"], "completed")
             self.assertEqual(live["selected_gpu"], "T4")
-            self.assertEqual(live["transcripts_written"], 1)
+            self.assertEqual(live["transcripts_written"], 3)
             self.assertEqual(live["wavs_cleaned"], 1)
             self.assertFalse(wav.exists())
-            self.assertTrue((transcripts / "AIR_Mysuru" / "211226_combined_english.txt").is_file())
-            self.assertEqual(commands[-1][1], "stop")
+            self.assertTrue((transcripts / "AIR_Mysuru" / "211226_combined_clean_kannada.txt").is_file())
+            self.assertTrue((transcripts / "AIR_Mysuru" / "211226_combined_romanized.txt").is_file())
+            self.assertEqual(commands[-2][1], "stop")
+            self.assertEqual(commands[-1][1], "status")
             self.assertEqual(len(exec_stdins), 1)
             self.assertIn("daily_merged_pipeline.py", exec_stdins[0])
             self.assertIn("subprocess.Popen", exec_stdins[0])
             self.assertIn("sys.stdout.write", exec_stdins[0])
+            self.assertIn('"--file-group-size"', exec_stdins[0])
+            self.assertIn('"1"', exec_stdins[0])
+
+    def test_runner_processes_only_one_station_batch_and_leaves_later_wavs_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pending = root / "pending_wavs" / "AIR_Mysuru"
+            pending.mkdir(parents=True)
+            for idx in range(3):
+                (pending / f"211226_060{idx}_16k.wav").write_bytes(b"RIFF")
+            worker = root / "daily_merged_pipeline.py"
+            worker.write_text("print('ok')\n", encoding="utf-8")
+            oci_yaml = root / "oci.yaml"
+            oci_yaml.write_text(
+                f"colab:\n  default_gpu: T4\n  provision_retries: 0\n  max_batch_wavs: 2\n  "
+                f"pipeline_script: {worker}\n",
+                encoding="utf-8",
+            )
+            stations_yaml = root / "stations.yaml"
+            stations_yaml.write_text("stations: {AIR_Mysuru: {display_name: Mysuru}}\n", encoding="utf-8")
+            headings_yaml = root / "program_headings.yaml"
+            headings_yaml.write_text("common_program_headings: {}\n", encoding="utf-8")
+            commands: list[list[str]] = []
+
+            def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+                commands.append(cmd)
+                if cmd[1] == "download":
+                    with tarfile.open(Path(cmd[-1]), "w:gz") as tar:
+                        for suffix in ("_clean_kannada.txt", "_romanized.txt"):
+                            body = b"completed transcript"
+                            info = tarfile.TarInfo(name=f"AIR_Mysuru/211226_combined{suffix}")
+                            info.size = len(body)
+                            tar.addfile(info, io.BytesIO(body))
+                        manifest = (
+                            b'{"211226_combined_kannada.txt":['
+                            b'"211226_0600_16k_vaani_medium_kannada.txt",'
+                            b'"211226_0601_16k_vaani_medium_kannada.txt"]}'
+                        )
+                        info = tarfile.TarInfo(name="AIR_Mysuru/.combined_manifest.json")
+                        info.size = len(manifest)
+                        tar.addfile(info, io.BytesIO(manifest))
+                return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+            runner = ColabCliStageRunner(
+                oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=root),
+                station_config_path=stations_yaml,
+                program_headings_path=headings_yaml,
+                cmd_runner=fake_cmd,
+                sleep_fn=lambda _seconds: None,
+            )
+            with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+                result = runner.run_colab(
+                    pending_wavs_dir=root / "pending_wavs",
+                    transcripts_dir=root / "transcripts",
+                    gpu="T4",
+                    apply=True,
+                )
+            self.assertEqual(result["pending_wavs"], 3)
+            self.assertEqual(result["batches_planned"], 1)
+            self.assertEqual(result["batch_details"][0]["wav_count"], 2)
+            self.assertEqual(result["batch_details"][0]["day_keys"], [{"station": "AIR_Mysuru", "date": "211226"}])
+            self.assertEqual(sum(cmd[1] == "exec" for cmd in commands), 1)
+            self.assertEqual(len(list((root / "pending_wavs" / "AIR_Mysuru").glob("*.wav"))), 1)
+
+    def test_partial_colab_failure_keeps_only_incomplete_daily_wavs_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pending = root / "pending_wavs" / "AIR_Mysuru"
+            pending.mkdir(parents=True)
+            completed_wav = pending / "211226_0600_16k.wav"
+            incomplete_wav = pending / "221226_0600_16k.wav"
+            completed_wav.write_bytes(b"RIFF")
+            incomplete_wav.write_bytes(b"RIFF")
+            worker = root / "daily_merged_pipeline.py"
+            worker.write_text("print('ok')\n", encoding="utf-8")
+            oci_yaml = root / "oci.yaml"
+            oci_yaml.write_text(
+                f"colab:\n  default_gpu: T4\n  provision_retries: 0\n  max_batch_wavs: 30\n  "
+                f"pipeline_script: {worker}\n",
+                encoding="utf-8",
+            )
+            stations_yaml = root / "stations.yaml"
+            stations_yaml.write_text("stations: {AIR_Mysuru: {display_name: Mysuru}}\n", encoding="utf-8")
+            headings_yaml = root / "program_headings.yaml"
+            headings_yaml.write_text("common_program_headings: {}\n", encoding="utf-8")
+            commands: list[list[str]] = []
+
+            def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+                commands.append(cmd)
+                if cmd[1] == "exec":
+                    return subprocess.CompletedProcess(cmd, 1, "partial work", "simulated later-file failure")
+                if cmd[1] == "download":
+                    with tarfile.open(Path(cmd[-1]), "w:gz") as tar:
+                        for suffix in ("_clean_kannada.txt", "_romanized.txt"):
+                            body = b"completed date"
+                            info = tarfile.TarInfo(name=f"AIR_Mysuru/211226_combined{suffix}")
+                            info.size = len(body)
+                            tar.addfile(info, io.BytesIO(body))
+                            stale_info = tarfile.TarInfo(name=f"AIR_Mysuru/221226_combined{suffix}")
+                            stale_info.size = len(body)
+                            tar.addfile(stale_info, io.BytesIO(body))
+                        manifest = b'{"211226_combined_kannada.txt":["211226_0600_16k_vaani_medium_kannada.txt"]}'
+                        info = tarfile.TarInfo(name="AIR_Mysuru/.combined_manifest.json")
+                        info.size = len(manifest)
+                        tar.addfile(info, io.BytesIO(manifest))
+                return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+            runner = ColabCliStageRunner(
+                oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=root),
+                station_config_path=stations_yaml,
+                program_headings_path=headings_yaml,
+                cmd_runner=fake_cmd,
+                sleep_fn=lambda _seconds: None,
+            )
+            with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+                with self.assertRaises(ServiceUnavailableError):
+                    runner.run_colab(
+                        pending_wavs_dir=root / "pending_wavs",
+                        transcripts_dir=root / "transcripts",
+                        gpu="T4",
+                        apply=True,
+                    )
+
+            self.assertFalse(completed_wav.exists())
+            self.assertTrue(incomplete_wav.is_file())
+            self.assertTrue((root / "transcripts/AIR_Mysuru/211226_combined_clean_kannada.txt").is_file())
+            self.assertTrue((root / "transcripts/AIR_Mysuru/211226_combined_romanized.txt").is_file())
+            self.assertTrue(any(cmd[1] == "download" for cmd in commands))
 
     def test_streamed_cmd_emits_local_silence_heartbeat(self) -> None:
         import sys as _sys
@@ -591,7 +779,7 @@ def test_runner_preserves_wavs_when_batch_produces_zero_transcripts(tmp_path: Pa
             )
             raise AssertionError("Expected ServiceUnavailableError on empty results tarball")
         except ServiceUnavailableError as exc:
-            assert "0 transcript files" in exc.detail
+            assert "did not produce complete cleaned and romanized transcripts" in exc.detail
 
     assert wav.is_file(), "Local WAV must be preserved when Colab produces 0 transcripts"
 
@@ -754,7 +942,8 @@ def test_cleanup_idle_sessions_reaps_only_unprotected_taranga_idle_or_expired(tm
 
     def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
         if cmd[1] == "status":
-            return subprocess.CompletedProcess(cmd, 0, status_out, "")
+            output = status_out if not stopped_cmds else "No active sessions."
+            return subprocess.CompletedProcess(cmd, 0, output, "")
         if cmd[1] == "stop":
             stopped_cmds.append(cmd)
             return subprocess.CompletedProcess(cmd, 0, "Session terminated.", "")
@@ -818,6 +1007,50 @@ def test_provision_failure_still_stops_session_and_clears_lease(tmp_path: Path) 
             pass
     assert any(c[1] == "stop" for c in commands), "colab stop must run even when provision fails"
     assert not lease_path.exists(), "lease file must be cleared after stop"
+
+
+def test_stop_keeps_lease_when_colab_status_still_lists_session(tmp_path: Path) -> None:
+    from app.modules.pipeline.colab.lease import ColabSessionLease, write_session_lease
+
+    oci_yaml = tmp_path / "oci.yaml"
+    oci_yaml.write_text("colab:\n  stop_retries: 2\n", encoding="utf-8")
+    lease_path = tmp_path / "colab_lease.json"
+    write_session_lease(
+        lease_path,
+        ColabSessionLease(
+            session_name="taranga-IST-20270102-063918",
+            owner_pid=1,
+            started_at=1.0,
+            last_activity_at=1.0,
+        ),
+    )
+    commands: list[list[str]] = []
+
+    def fake_cmd(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        commands.append(cmd)
+        if cmd[1] == "status":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "[taranga-IST-20270102-063918] gpu-t4 | Hardware: T4 | Status: BUSY\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "Session terminated.", "")
+
+    runner = ColabCliStageRunner(
+        oci_config_provider=YamlOciConfigProvider(oci_yaml, project_root=tmp_path),
+        station_config_path=tmp_path / "stations.yaml",
+        program_headings_path=tmp_path / "headings.yaml",
+        cmd_runner=fake_cmd,
+        sleep_fn=lambda _seconds: None,
+        lease_path=lease_path,
+    )
+    with patch("app.modules.pipeline.colab.runner.resolve_colab_binary", return_value="/usr/bin/colab"):
+        stopped = runner._stop_session("/usr/bin/colab", "taranga-IST-20270102-063918", retries=2)
+
+    assert stopped is False
+    assert sum(command[1] == "stop" for command in commands) == 2
+    assert lease_path.exists(), "unconfirmed session lease must remain for the background reaper"
 
 
 def test_colab_endpoint_extraction_progress_and_audit_log(tmp_path: Path) -> None:

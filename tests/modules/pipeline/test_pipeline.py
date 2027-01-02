@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -164,6 +164,10 @@ class _FakeTranscoder:
 class _FakeColabRunner:
     def __init__(self) -> None:
         self.calls = 0
+        self.call_args: list[dict[str, Any]] = []
+
+    def batch_limit(self) -> int:
+        return 30
 
     def run_colab(
         self,
@@ -172,14 +176,73 @@ class _FakeColabRunner:
         transcripts_dir: Path,
         gpu: str | None,
         apply: bool,
-        **_kwargs: Any,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         self.calls += 1
+        self.call_args.append(dict(kwargs))
         has_pending_wavs = any(pending_wavs_dir.rglob("*.wav"))
         return {"status": "ok" if has_pending_wavs else "no_pending_wavs", "gpu": gpu or "T4", "apply": apply}
 
 
 class PipelineServiceTests(unittest.TestCase):
+    def test_colab_drain_cooldown_is_relative_to_session_completion(self) -> None:
+        from app.modules.pipeline.watcher import colab_drain_delay_seconds
+
+        self.assertEqual(colab_drain_delay_seconds(10), 600)
+
+    def test_watcher_rotates_one_station_per_drain(self) -> None:
+        svc, _transcoder, colab = self._make_service(
+            _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        )
+        pending = self.root / "bulletin_wavs"
+        for station in ("AIR_Mysuru", "AIR_Dharwad"):
+            station_dir = pending / station
+            station_dir.mkdir(parents=True)
+            (station_dir / "211226_0600_16k.wav").write_bytes(b"RIFF")
+        svc._config_provider._cfg = PipelineConfig(  # type: ignore[attr-defined]
+            pending_wavs_dir=pending,
+            remote_pending_wavs_dir=str(pending),
+            readonly_legacy_prefix=self.legacy_dir,
+        )
+        run_ids = iter((1501, 1502))
+        coord = BulletinEventCoordinator(svc, run_id_allocator=lambda: next(run_ids), idle_reaper_interval_sec=0)
+        try:
+            coord._drain_colab_queue()
+            coord._drain_colab_queue()
+            self.assertEqual([call["stations"] for call in colab.call_args], [["AIR_Dharwad"], ["AIR_Mysuru"]])
+        finally:
+            coord.stop()
+
+    def test_watcher_prioritizes_today_wavs_before_older_backlog(self) -> None:
+        from app.core.timezone import now_ist
+
+        svc, _transcoder, colab = self._make_service(
+            _FakeTransfer(remote_today=date(2027, 1, 2), remote_dirs=[], files_by_day={})
+        )
+        pending = self.root / "bulletin_wavs"
+        station_dir = pending / "AIR_Mysuru"
+        station_dir.mkdir(parents=True)
+        today_token = now_ist().strftime("%d%m%y")
+        older_token = (now_ist().date() - timedelta(days=1)).strftime("%d%m%y")
+        (station_dir / f"{older_token}_0600_16k.wav").write_bytes(b"RIFF-old")
+        (station_dir / f"{today_token}_0600_16k.wav").write_bytes(b"RIFF-today")
+        svc._config_provider._cfg = PipelineConfig(  # type: ignore[attr-defined]
+            pending_wavs_dir=pending,
+            remote_pending_wavs_dir=str(pending),
+            readonly_legacy_prefix=self.legacy_dir,
+        )
+        coord = BulletinEventCoordinator(svc, run_id_allocator=lambda: 1599, idle_reaper_interval_sec=0)
+        try:
+            coord._drain_colab_queue()
+            self.assertEqual(colab.call_args[0]["stations"], ["AIR_Mysuru"])
+            self.assertEqual(colab.call_args[0]["date_mode"], "custom")
+            self.assertEqual(colab.call_args[0]["dates"], [today_token])
+            run_log = self.root / "logs" / "oci_runs" / "oci_run_1599.jsonl"
+            contents = run_log.read_text(encoding="utf-8")
+            self.assertIn(f"priority=today:{today_token}", contents)
+        finally:
+            coord.stop()
+
     def test_prunes_oci_run_logs_older_than_seven_days_and_keeps_active_log(self) -> None:
         svc, _transcoder, _colab = self._make_service(_FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={}))
         coord = BulletinEventCoordinator(svc, idle_reaper_interval_sec=0)
@@ -689,7 +752,7 @@ class PipelineServiceTests(unittest.TestCase):
             loaded = YamlPipelineConfigProvider(cfg_file, project_root=self.root).get_config()
         self.assertEqual(loaded.pending_wavs_dir, custom_queue.resolve())
 
-    def test_bulletin_event_coordinator_filters_and_debounces(self) -> None:
+    def test_bulletin_event_coordinator_filters_and_schedules_pending_work(self) -> None:
         import time
 
         win_06 = BulletinWindow.parse("06:00-06:05")
@@ -714,13 +777,7 @@ class PipelineServiceTests(unittest.TestCase):
         for f in (non_bulletin, no_window_st, bulletin_file):
             f.write_bytes(b"audio")
 
-        coord = BulletinEventCoordinator(
-            svc,
-            apply=True,
-            debounce_sec=0.05,
-            retry_interval_sec=60.0,
-            run_id_allocator=lambda: 1501,
-        )
+        coord = BulletinEventCoordinator(svc, apply=True, run_id_allocator=lambda: 1501)
         try:
             self.assertFalse(coord.on_file_closed(non_bulletin))
             self.assertFalse(coord.on_file_closed(no_window_st))
@@ -728,7 +785,8 @@ class PipelineServiceTests(unittest.TestCase):
 
             self.assertTrue(coord.on_file_closed(bulletin_file))
             self.assertEqual(len(transcoder.converted), 1)
-            time.sleep(0.15)
+            self.assertEqual(colab.calls, 0)
+            coord._drain_colab_queue()
             self.assertEqual(colab.calls, 1)
             run_log = self.root / "logs" / "oci_runs" / "oci_run_1501.jsonl"
             records = [json.loads(line) for line in run_log.read_text(encoding="utf-8").splitlines()]
@@ -738,9 +796,7 @@ class PipelineServiceTests(unittest.TestCase):
         finally:
             coord.stop()
 
-    def test_bulletin_event_coordinator_debounces_wavs_arriving_in_pending_queue(self) -> None:
-        import time
-
+    def test_bulletin_event_coordinator_schedules_pending_wavs_after_cooldown(self) -> None:
         transfer = _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
         svc, transcoder, colab = self._make_service(transfer)
         pending_dir = self.root / "bulletin_wavs"
@@ -752,12 +808,40 @@ class PipelineServiceTests(unittest.TestCase):
         arrived = pending_dir / "AIR_Mysuru" / "211226_0600_16k.wav"
         arrived.parent.mkdir(parents=True)
         arrived.write_bytes(b"RIFF")
-        coord = BulletinEventCoordinator(svc, debounce_sec=0.05, idle_reaper_interval_sec=0)
+        coord = BulletinEventCoordinator(svc, idle_reaper_interval_sec=0)
         try:
             self.assertTrue(coord.on_file_closed(arrived))
-            time.sleep(0.15)
             self.assertEqual(len(transcoder.converted), 0)
+            self.assertEqual(colab.calls, 0)
+            coord._drain_colab_queue()
             self.assertEqual(colab.calls, 1)
+        finally:
+            coord.stop()
+
+    def test_colab_schedule_uses_ten_minutes_after_run_completion(self) -> None:
+        svc, _transcoder, _colab = self._make_service(
+            _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        )
+        coord = BulletinEventCoordinator(svc, drain_interval_minutes=10, idle_reaper_interval_sec=0)
+        try:
+            with patch("app.modules.pipeline.watcher.threading.Timer") as timer:
+                timer.return_value.is_alive.return_value = False
+                coord.schedule_colab()
+                timer.assert_called_once_with(600.0, coord._drain_colab_queue)
+                timer.return_value.start.assert_called_once()
+        finally:
+            coord.stop()
+
+    def test_recombine_only_queue_does_not_start_colab_without_pending_wavs(self) -> None:
+        svc, _transcoder, colab = self._make_service(
+            _FakeTransfer(remote_today=date(2026, 12, 22), remote_dirs=[], files_by_day={})
+        )
+        coord = BulletinEventCoordinator(svc, idle_reaper_interval_sec=0)
+        coord._pending_recombine_keys.add(("AIR_Mysuru", "291226"))
+        try:
+            coord._drain_colab_queue()
+            self.assertEqual(colab.calls, 0)
+            self.assertEqual(coord._pending_recombine_keys, {("AIR_Mysuru", "291226")})
         finally:
             coord.stop()
 
@@ -773,7 +857,7 @@ class PipelineServiceTests(unittest.TestCase):
             remote_pending_wavs_dir=str(pending_dir),
             readonly_legacy_prefix=self.legacy_dir,
         )
-        coord = BulletinEventCoordinator(svc, debounce_sec=0.05, idle_reaper_interval_sec=0)
+        coord = BulletinEventCoordinator(svc, idle_reaper_interval_sec=0)
         try:
             self.assertEqual(coord.pending_wav_count(), 0)
             self.assertFalse(coord.on_file_closed(staged))

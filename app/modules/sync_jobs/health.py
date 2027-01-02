@@ -488,8 +488,6 @@ class SshOciStatusProvider:
             "echo '__DISK__'; df -BG --output=size,avail,pcent /data/hdd 2>/dev/null | tail -n 1 || true; "
             "echo '__WAVS__'; find \"$pending_dir\" -name '*.wav' 2>/dev/null "
             "| awk -F/ '{st=$(NF-1); c[st]++} END {for (s in c) print s \"=\" c[s]}' | sort; "
-            "echo '__WAV_DATES__'; find \"$pending_dir\" -type f -name '*.wav' -printf '%f\\n' 2>/dev/null "
-            "| awk 'substr($0,7,1)==\"_\" && substr($0,1,6) ~ /^[0-9][0-9][0-9][0-9][0-9][0-9]$/ {d=substr($0,1,6); c[d]++} END {for (d in c) print d \"=\" c[d]}' | sort; "
             "echo '__PROGRESS__'; cat \"$project_dir/logs/colab_progress.txt\" 2>/dev/null || true"
             "\n"
             "echo '__SESSION__'; "
@@ -500,11 +498,11 @@ class SshOciStatusProvider:
             "root=pathlib.Path(sys.argv[1])/\"logs/oci_runs\"\n"
             "files=sorted(root.glob(\"oci_run_*.jsonl\"), key=lambda p: p.stat().st_mtime, reverse=True)[:12] if root.is_dir() else []\n"
             "def select_events(events):\n"
-            " head=[e for e in events if isinstance(e,dict) and (e.get(\"event\")==\"started\" or (e.get(\"event\")==\"log\" and \"starting Colab drain for \" in e.get(\"line\",\"\")))]\n"
-            " return head + [e for e in events[-100:] if e not in head]\n"
+            " markers=(\"starting Colab drain for \",\"uploading metadata\",\"uploading WAV \",\"Stage 1 discovered \",\"--- Stage 1:\",\"Stage 1.5\",\"[stage2-en]\",\"[stage3-refine-\",\"[stage3.5-polish]\",\"[stage4-romanize\",\"[done-en]\",\"[done-clean]\",\"[done-polish]\",\"[done-rom]\",\"[S1/4 ASR]\",\"[S2/4 EN \",\"[S3/4 CLN]\",\"[S4/4 ROM]\",\"saving and verifying Colab results\",\"saved and verified\",\"removing completed WAVs\",\"cleaned \")\n"
+            " important=[e for e in events if isinstance(e,dict) and (e.get(\"event\")==\"started\" or (e.get(\"event\")==\"log\" and any(marker in e.get(\"line\",\"\") for marker in markers)))]\n"
+            " return important + [e for e in events[-100:] if e not in important]\n"
             "rows=[select_events([json.loads(line) for line in p.read_text(encoding=\"utf-8\").splitlines() if line.strip()]) for p in files]\n"
             "print(json.dumps(rows))' \"$project_dir\"; "
-            "echo '__QUEUE__'; find \"$pending_dir\" -type f -name '*.wav' -printf '%P\\n' 2>/dev/null | sort | head -n 30; "
             "echo '__CONFIG__'; TARANGA_PROJECT_DIR=\"$project_dir\" \"$project_dir/.venv/bin/python\" - <<'PY'\n"
             "import json, yaml\n"
             "import os\n"
@@ -516,7 +514,7 @@ class SshOciStatusProvider:
             "watcher = pipe.get('watcher', {})\n"
             "colab = oci.get('colab', {})\n"
             "today = sync.get('today_live_sync', {})\n"
-            "print(json.dumps({'watcher': {k: watcher.get(k) for k in ('debounce_sec','retry_interval_sec','reconcile_interval_sec','reconcile_grace_min')}, 'pending_wavs_dir': pipe.get('remote_pull', {}).get('remote_pending_wavs_dir'), 'colab': {k: colab.get(k) for k in ('default_gpu','max_batch_wavs','batch_days','max_session_runtime_sec')}, 'today_live_sync': {k: today.get(k) for k in ('cadence','interval_minutes','window_start_hhmm','window_end_hhmm','stages')}}))\n"
+            "print(json.dumps({'watcher': {k: watcher.get(k) for k in ('drain_interval_minutes','reconcile_interval_sec','reconcile_grace_min')}, 'pending_wavs_dir': pipe.get('remote_pull', {}).get('remote_pending_wavs_dir'), 'colab': {k: colab.get(k) for k in ('default_gpu','max_batch_wavs','batch_days','max_session_runtime_sec')}, 'today_live_sync': {k: today.get(k) for k in ('cadence','interval_minutes','window_start_hhmm','window_end_hhmm','stages')}}))\n"
             "PY\n"
             "echo '__ACTIVITY__'; "
             "TZ=Asia/Kolkata journalctl -u taranga-oci-watcher.service --since '-3 hours' --no-pager -o short-iso 2>/dev/null "
@@ -558,11 +556,9 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "CAPTURE_FILES": [],
         "DISK": [],
         "WAVS": [],
-        "WAV_DATES": [],
         "PROGRESS": [],
         "SESSION": [],
         "OCI_RUNS": [],
-        "QUEUE": [],
         "CONFIG": [],
         "ACTIVITY": [],
     }
@@ -705,18 +701,6 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
 
     by_station: list[dict[str, Any]] = []
     total_wavs = 0
-    wavs_by_date: list[dict[str, Any]] = []
-    for ln in sections["WAV_DATES"]:
-        if "=" not in ln:
-            continue
-        day_key, count_str = ln.strip().split("=", 1)
-        try:
-            wav_count = int(count_str)
-            day_value = datetime.strptime(day_key, "%d%m%y").date().isoformat()
-        except ValueError:
-            continue
-        wavs_by_date.append({"date": day_value, "count": wav_count})
-
     for ln in sections["WAVS"]:
         if "=" in ln:
             st, cnt_str = ln.strip().split("=", 1)
@@ -818,8 +802,7 @@ def _parse_oci_probe_output(host: str, stdout: str) -> dict[str, Any]:
         "disk_total_gb": disk_total_gb,
         "disk_free_gb": disk_free_gb,
         "disk_used_pct": disk_used_pct,
-        "pending_wavs": {"total": total_wavs, "by_station": by_station, "by_date": wavs_by_date},
-        "pending_wav_sample": [line.strip() for line in sections["QUEUE"] if line.strip()][:30],
+        "pending_wavs": {"total": total_wavs, "by_station": by_station},
         "colab_progress": progress_text,
         "colab_live": colab_live,
         "colab_session": session,

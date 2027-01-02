@@ -3901,6 +3901,76 @@ a {
   flex-shrink: 0;
 }
 
+.sync-flow-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.sync-oci-pipeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.sync-oci-pipeline-meta strong {
+  color: var(--text-strong);
+}
+
+.sync-oci-progress {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.sync-oci-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0f766e, #34d399, #f4d03f);
+  transition: width 0.55s ease;
+}
+
+.sync-oci-progress.is-indeterminate > span {
+  width: 36%;
+  background: linear-gradient(90deg, transparent, #34d399, #f4d03f, transparent);
+  animation: oci-progress-sweep 1.8s ease-in-out infinite;
+}
+
+.oci-pipeline-diagram .sync-state-node.is-active {
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2), 0 0 18px rgba(52, 211, 153, 0.18);
+}
+
+.oci-pipeline-diagram .sync-state-arrow.is-done {
+  animation: oci-arrow-glow 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes oci-progress-sweep {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(310%); }
+}
+
+@keyframes oci-arrow-glow {
+  from { opacity: 0.55; }
+  to { opacity: 1; text-shadow: 0 0 7px rgba(74, 222, 128, 0.7); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-oci-progress.is-indeterminate > span,
+  .oci-pipeline-diagram .sync-state-arrow.is-done,
+  .oci-pipeline-diagram .sync-state-node.is-active {
+    animation: none;
+  }
+}
+
 .sync-mini-chip.is-warn {
   border-color: rgba(245, 158, 11, 0.5);
   background: rgba(245, 158, 11, 0.12);

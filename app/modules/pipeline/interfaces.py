@@ -82,6 +82,8 @@ class AudioTranscoderProtocol(Protocol):
 class ColabStageRunnerProtocol(Protocol):
     """Pluggable Colab GPU transcription stage (Step 13 `oci_colab`)."""
 
+    def batch_limit(self) -> int: ...
+
     def run_colab(
         self,
         *,

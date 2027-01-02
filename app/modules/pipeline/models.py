@@ -93,8 +93,7 @@ class PipelineConfig:
     trim_to_bulletin_window: bool = True
     trim_pre_margin_min: int = 1
     trim_post_margin_min: int = 2
-    watcher_debounce_sec: int = 90
-    watcher_retry_interval_sec: int = 1800
+    watcher_drain_interval_minutes: int = 10
     watcher_reconcile_interval_sec: int = 3600
     watcher_reconcile_grace_min: int = 60
     watcher_reconcile_max_retries: int = 2

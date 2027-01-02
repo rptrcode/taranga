@@ -10,8 +10,8 @@ colab:
   allow_t4_fallback: true
   provision_retries: 5
   provision_retry_wait_sec: 120
-  batch_days: 30
-  max_batch_wavs: 30  # Up to 30 WAVs per single-station exec batch (each WAV is uploaded individually).
+  batch_days: 2  # Limit one station run to two daily transcript targets.
+  max_batch_wavs: 10  # At most ten WAVs in one station batch.
   upload_retries: 3
   upload_retry_wait_sec: 10
   heartbeat_interval_sec: 60  # Local [colab hb] silence interval in seconds (0 disables)
@@ -20,7 +20,7 @@ colab:
   stop_timeout_sec: 60  # Timeout per `colab stop` attempt
   stop_retries: 3
   idle_reaper_grace_sec: 300  # Reap IDLE `taranga-*` sessions with no live/recent lease
-  max_session_runtime_sec: 10800  # Hard 3h billing cap on any single `taranga-*` session
+  max_session_runtime_sec: 10200  # Hard 2h50m ceiling, below the Colab 3h runtime limit.
   keep_wav: false
   session_prefix: taranga
   pipeline_script: colab/daily_merged_pipeline.py

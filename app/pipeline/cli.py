@@ -238,7 +238,7 @@ def watch_cmd(
     gpu: str | None,
     allow_t4_fallback: bool | None,
 ) -> None:
-    """Run the event-driven `inotify` watcher on `archive_dir` for bulletin WAV slicing + debounced Colab dispatch."""
+    """Watch bulletin audio and drain one station's pending WAV batch on fixed clock slots."""
     from app.core.config import AppConfig
     from app.modules.pipeline import run_inotify_watcher
 

@@ -282,6 +282,27 @@ class TestTarangaCliFrontend(unittest.TestCase):
         self.assertEqual(logout.exit_code, 0, logout.output)
         self.assertFalse(json.loads(logout.output)["authenticated"])
 
+    def test_remembered_cli_session_recovers_after_short_session_expires(self) -> None:
+        # Seed a browser-equivalent cookie jar because httpx's in-process ASGI transport folds
+        # multiple Set-Cookie headers together, unlike the deployed HTTP server.
+        self._test_client.post(
+            "/api/admin/session",
+            json={"password": "cli-secret", "remember": True},
+        )
+        original_cookies = dict(self._test_client.cookies.items())
+        self.session_file.write_text(json.dumps(original_cookies), encoding="utf-8")
+        self.assertIn("taranga_admin_remember", original_cookies)
+
+        # Simulate server-side expiry while retaining the 30-day credential.
+        self._test_client.app.state.auth_service._sessions.clear()
+        result = self._invoke("--json", "settings", "set", "theme", "light")
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(json.loads(result.output)["settings"]["theme"], "light")
+
+        refreshed_cookies = json.loads(self.session_file.read_text(encoding="utf-8"))
+        self.assertNotEqual(refreshed_cookies["taranga_admin_session"], original_cookies["taranga_admin_session"])
+        self.assertIn("taranga_admin_remember", refreshed_cookies)
+
     def test_schedules_link_command(self) -> None:
         res = self._invoke(
             "--json",

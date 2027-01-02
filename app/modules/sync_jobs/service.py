@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any, Callable
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.timezone import IST, now_ist
 
+from .eta import record_job_eta, record_oci_eta
 from .interfaces import (
     ColabUsageProviderProtocol,
     ConsoleLogProviderProtocol,
@@ -74,6 +76,12 @@ class SyncJobsService:
         self._restart_after_job: bool = False
         self._launch_lock = threading.Lock()
         self._on_job_failed: Callable[[dict[str, Any]], None] | None = None
+        self._eta_observations: dict[int, dict[str, Any]] = {}
+        self._eta_completed_jobs: set[int] = set()
+        self._eta_lock = threading.Lock()
+        self._oci_eta_observations: dict[int, dict[str, Any]] = {}
+        self._oci_eta_completed_runs: set[int] = set()
+        self._oci_eta_lock = threading.Lock()
 
     def set_on_schedule_change(self, callback: Callable[[], None] | None) -> None:
         """Register or clear the callback invoked whenever recurring schedules change."""
@@ -209,7 +217,7 @@ class SyncJobsService:
         return {**fresh, "cached": False}
 
     def get_oci_status(self, *, refresh: bool = False) -> dict[str, Any]:
-        """Return OCI watcher health, disk, bulletin WAV queue, and live Colab progress table (60s TTL)."""
+        """Return OCI watcher health, disk, bulletin WAV queue, and live Colab progress table (15s TTL)."""
         cfg = self._config_provider.get_config()
         if self._oci_provider is None:
             return {
@@ -218,7 +226,7 @@ class SyncJobsService:
                 "error": "OCI status provider is not configured.",
                 "cached": False,
             }
-        ttl = 60.0
+        ttl = 15.0
         now = time.monotonic()
         with self._oci_lock:
             if not refresh and self._oci_cache_data is not None and (now - self._oci_cache_ts) < ttl:
@@ -228,6 +236,8 @@ class SyncJobsService:
         with self._oci_lock:
             self._oci_cache_ts = time.monotonic()
             self._oci_cache_data = dict(fresh)
+        with self._oci_eta_lock:
+            record_oci_eta(fresh, _local_now(), self._oci_eta_observations, self._oci_eta_completed_runs)
         return {**fresh, "cached": False}
 
     def get_public_capture_summary(self) -> dict[str, Any]:
@@ -254,6 +264,15 @@ class SyncJobsService:
         """Return recent background sync jobs and the currently active job ID."""
         records = self._repo.list_jobs(limit=limit)
         active = self._repo.get_active_job()
+        now = _local_now()
+        # Polling supplements runner updates and keeps estimates flowing during quiet stages.
+        with self._eta_lock:
+            for record in records:
+                metrics = _hydrate_job_dict(record).get("stage_metrics", {})
+                record_job_eta(
+                    replace(record, stage_metrics=metrics), records, now,
+                    self._eta_observations, self._eta_completed_jobs,
+                )
         # Hydrate active job and the most recent job so Pipeline State always shows dynamic telemetry.
         hydrated = [
             _hydrate_job_dict(r) if (idx == 0 or r.status in ACTIVE_JOB_STATUSES) else r.to_dict()
@@ -263,6 +282,15 @@ class SyncJobsService:
             "jobs": hydrated,
             "active_job_id": active.id if active is not None else None,
         }
+
+    def _record_job_eta(self, record: SyncJobRecord) -> None:
+        """Record host ETA observations from runner lifecycle updates without a UI poll."""
+        history = self._repo.list_jobs(limit=100)
+        metrics = _hydrate_job_dict(record).get("stage_metrics", {})
+        candidate = replace(record, stage_metrics=metrics)
+        history = [candidate if item.id == record.id else item for item in history]
+        with self._eta_lock:
+            record_job_eta(candidate, history, _local_now(), self._eta_observations, self._eta_completed_jobs)
 
     def redact_log(self, text: str) -> str:
         """Scrub secrets from log text when `log_retention.redact_secrets` is enabled."""
@@ -341,6 +369,8 @@ class SyncJobsService:
 
             def _on_update(jid: int, fields: dict[str, Any]) -> None:
                 updated_rec = self._repo.update_job(jid, **fields)
+                if updated_rec is not None:
+                    self._record_job_eta(updated_rec)
                 new_status = fields.get("status")
                 if new_status == "failed" and self._on_job_failed is not None:
                     try:

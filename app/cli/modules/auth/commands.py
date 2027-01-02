@@ -28,11 +28,12 @@ def auth_status(ctx: dict) -> None:
 
 @auth_group.command("login")
 @click.option("--password", prompt=True, hide_input=True, help="Admin password.")
+@click.option("--remember/--no-remember", default=True, help="Remember this CLI browser for 30 days.")
 @click.pass_obj
-def auth_login(ctx: dict, password: str) -> None:
+def auth_login(ctx: dict, password: str, remember: bool) -> None:
     """Sign in as admin and persist the session cookie locally."""
     try:
-        data = AuthCliApi(ctx["client"]).login(password)
+        data = AuthCliApi(ctx["client"]).login(password, remember=remember)
         render_auth_result(data, as_json=ctx["as_json"])
     except CliApiError as exc:
         raise click.ClickException(str(exc)) from exc

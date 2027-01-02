@@ -1,14 +1,12 @@
-"""Event-driven `inotify` watcher for OCI bulletin WAV slicing and debounced Colab dispatch.
+"""Event-driven `inotify` watcher for OCI bulletin WAV slicing and delayed Colab dispatch.
 
 Watches `archive_dir` for `close_write` / `moved_to` kernel events:
 1. Pre-filters in memory (~0.1 ms): ignores non-audio files, stations without `bulletin_windows`,
    and chunks that do not overlap a configured bulletin window (~95% of chunks ignored).
 2. Immediately slices matching bulletin chunks into `pending_wavs_dir` (e.g. `/data/hdd/code/scraper/bulletin_wavs`)
    so `fm_archive/` can be moved off OCI without waiting for Colab.
-3. Arms a wave debounce timer (`watcher.debounce_sec`) so sibling stations finishing in the same
-   bulletin wave batch into one Colab run.
-4. If Colab fails or leaves WAVs pending, retries after `watcher.retry_interval_sec` only while
-   `pending_wavs_dir` is non-empty, then goes completely idle.
+3. Starts queued work promptly after startup and waits the configured interval after each finished run.
+4. Processes at most 10 WAVs across two dates per drain and leaves remaining work for the next run.
 """
 
 from __future__ import annotations
@@ -26,14 +24,40 @@ from typing import Callable
 from app.core.exceptions import ServiceUnavailableError
 from app.core.timezone import now_ist
 
-from .colab.batcher import discover_pending_wavs
+from .colab.batcher import discover_pending_wavs, extract_ddmmyy
 from .service import PipelineService
 
 _LOG = logging.getLogger(__name__)
 
 
+def colab_drain_delay_seconds(interval_minutes: int) -> float:
+    """Return the relative cooldown before starting another Colab drain."""
+    return max(1, int(interval_minutes)) * 60.0
+
+
+def _processed_recombine_keys(run_result: object) -> set[tuple[str, str]]:
+    """Return the station/date targets included in the single completed Colab batch."""
+    colab_result = getattr(run_result, "colab", None)
+    if not isinstance(colab_result, dict):
+        return set()
+    details = colab_result.get("batch_details")
+    if not isinstance(details, list):
+        return set()
+    keys: set[tuple[str, str]] = set()
+    for batch in details:
+        if not isinstance(batch, dict):
+            continue
+        day_keys = batch.get("day_keys")
+        if not isinstance(day_keys, list):
+            continue
+        for key in day_keys:
+            if isinstance(key, dict) and key.get("station") and key.get("date"):
+                keys.add((str(key["station"]), str(key["date"])))
+    return keys
+
+
 class BulletinEventCoordinator:
-    """Pure, testable event coordinator managing bulletin pre-filtering, prep, debounce, and Colab retry."""
+    """Pure, testable coordinator for bulletin prep and scheduled Colab queue drains."""
 
     def __init__(
         self,
@@ -42,11 +66,10 @@ class BulletinEventCoordinator:
         apply: bool = True,
         gpu: str | None = None,
         allow_t4_fallback: bool | None = None,
-        debounce_sec: float | None = None,
-        retry_interval_sec: float | None = None,
+        drain_interval_minutes: int | None = None,
         reconcile_interval_sec: float | None = None,
         reconcile_max_retries: int | None = None,
-        idle_reaper_interval_sec: float = 300.0,
+        idle_reaper_interval_sec: float = 60.0,
         run_id_allocator: Callable[[], int] | None = None,
         emit: Callable[[str], None] | None = None,
     ) -> None:
@@ -55,9 +78,8 @@ class BulletinEventCoordinator:
         self._gpu = gpu
         self._allow_t4_fallback = allow_t4_fallback
         cfg = service._config_provider.get_config()  # noqa: SLF001
-        self._debounce_sec = float(debounce_sec if debounce_sec is not None else cfg.watcher_debounce_sec)
-        self._retry_interval_sec = float(
-            retry_interval_sec if retry_interval_sec is not None else cfg.watcher_retry_interval_sec
+        self._drain_interval_minutes = max(
+            1, int(drain_interval_minutes if drain_interval_minutes is not None else cfg.watcher_drain_interval_minutes)
         )
         self._reconcile_interval_sec = float(
             reconcile_interval_sec if reconcile_interval_sec is not None else cfg.watcher_reconcile_interval_sec
@@ -111,7 +133,7 @@ class BulletinEventCoordinator:
             and path.suffix.lower() == ".wav"
         ):
             self._emit(f"[watch] pending WAV arrived: {pending_relative.as_posix()}")
-            self.schedule_colab(delay_sec=self._debounce_sec)
+            self.schedule_colab()
             return True
 
         matched = self._service.match_bulletin_audio_file(path)
@@ -123,12 +145,12 @@ class BulletinEventCoordinator:
         if prep_res.created_wavs:
             self._emit(
                 f"[watch] queued {len(prep_res.created_wavs)} trimmed WAV(s); "
-                f"debouncing Colab dispatch for {int(self._debounce_sec)}s"
+                f"queuing another Colab drain after {self._drain_interval_minutes} minute(s)"
             )
-            self.schedule_colab(delay_sec=self._debounce_sec)
+            self.schedule_colab()
             return True
         if self.pending_wav_count() > 0:
-            self.schedule_colab(delay_sec=self._debounce_sec)
+            self.schedule_colab()
         return False
 
     def reconcile_recent_bulletins(self, *, now_local: datetime | None = None) -> int:
@@ -173,8 +195,8 @@ class BulletinEventCoordinator:
             )
 
         total_queued = queued_wavs + len(queued_recombines)
-        if total_queued > 0:
-            self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
+        if queued_wavs > 0:
+            self.schedule_colab()
         return total_queued
 
     def _schedule_reconcile(self) -> None:
@@ -238,12 +260,17 @@ class BulletinEventCoordinator:
         count = self.pending_wav_count()
         with self._lock:
             recombine_count = len(self._pending_recombine_keys)
-        if count > 0 or recombine_count > 0:
+        if count > 0:
             self._emit(
                 f"[watch] startup queue has {count} pending WAV(s) and {recombine_count} recombine target(s); "
-                "scheduling Colab drain"
+                f"scheduling Colab drain after {self._drain_interval_minutes} minute(s)"
             )
-            self.schedule_colab(delay_sec=min(10.0, self._debounce_sec))
+            self.schedule_colab()
+        elif recombine_count > 0:
+            self._emit(
+                f"[watch] {recombine_count} recombine target(s) remain queued; "
+                "Colab will wait until pending WAV work exists"
+            )
         self._schedule_reconcile()
         self._schedule_idle_reaper()
 
@@ -293,17 +320,22 @@ class BulletinEventCoordinator:
             self._emit(f"[watch] pruned {removed} OCI run log(s) older than {cfg.watcher_run_log_retention_days} days")
         return removed
 
-    def schedule_colab(self, *, delay_sec: float) -> None:
-        """Arm or reset the debounce/retry timer for draining `pending_wavs_dir`."""
+    def schedule_colab(self, *, delay_seconds: float | None = None) -> None:
+        """Arm a relative Colab drain delay without resetting an existing timer."""
         with self._lock:
             if self._stopped:
                 return
             if self._colab_running:
                 self._colab_rerun_needed = True
                 return
-            if self._timer is not None:
-                self._timer.cancel()
-            timer = threading.Timer(max(0.0, delay_sec), self._drain_colab_queue)
+            if self._timer is not None and self._timer.is_alive():
+                return
+            delay_sec = (
+                colab_drain_delay_seconds(self._drain_interval_minutes)
+                if delay_seconds is None
+                else max(0.0, float(delay_seconds))
+            )
+            timer = threading.Timer(delay_sec, self._drain_colab_queue)
             timer.daemon = True
             self._timer = timer
             timer.start()
@@ -316,22 +348,49 @@ class BulletinEventCoordinator:
             self._colab_running = True
             self._colab_rerun_needed = False
             recombine_keys = sorted(self._pending_recombine_keys)
-            self._pending_recombine_keys.clear()
 
         failed = False
         run_id: int | None = None
         run_log: Path | None = None
         run_emitters: list[tuple[object, Callable[[str], None]]] = []
+        selected_recombine: list[tuple[str, str]] = []
         run_started_at = now_ist().isoformat()
         try:
-            count = self.pending_wav_count()
-            if count == 0 and not recombine_keys:
-                self._emit("[watch] pending WAV queue is empty; staying idle")
+            cfg = self._service._config_provider.get_config()  # noqa: SLF001
+            wav_items = discover_pending_wavs(cfg.pending_wavs_dir)
+            if not wav_items:
+                if recombine_keys:
+                    self._emit(
+                        f"[watch] no pending WAVs; leaving {len(recombine_keys)} recombine target(s) queued "
+                        "without checking or starting Colab"
+                    )
+                else:
+                    self._emit("[watch] pending WAV queue is empty; staying idle")
                 return
-            run_id = self._run_id_allocator()
+            today_token = now_ist().strftime("%d%m%y")
+            today_wavs = [item for item in wav_items if extract_ddmmyy(item[1].name) == today_token]
+            priority_wavs = today_wavs or wav_items
+            priority_dates = {today_token} if today_wavs else None
+            stations = {station for station, _path in priority_wavs}
             project_root = Path(getattr(self._service._config_provider, "_root", Path.cwd()))  # noqa: SLF001
+            station = self._choose_next_station(stations, project_root)
+            selected_recombine = [
+                key for key in recombine_keys
+                if key[0] == station and (priority_dates is None or key[1] in priority_dates)
+            ]
+            with self._lock:
+                self._pending_recombine_keys.difference_update(selected_recombine)
+            station_wavs = sum(1 for wav_station, _path in priority_wavs if wav_station == station)
+            selected_wavs = min(station_wavs, self._service.colab_batch_limit())
+            self._remember_station(station, project_root)
+
+            run_id = self._run_id_allocator()
             run_log = project_root / "logs" / "oci_runs" / f"oci_run_{run_id}.jsonl"
-            self._append_run_record(run_log, {"event": "started", "id": run_id, "started_at": run_started_at})
+            self._append_run_record(
+                run_log,
+                {"event": "started", "id": run_id, "started_at": run_started_at, "station": station,
+                 "selected_wavs": selected_wavs},
+            )
             with self._run_log_lock:
                 self._run_log = run_log
             for target in (self._service, getattr(self._service, "_colab_runner", None)):
@@ -347,24 +406,32 @@ class BulletinEventCoordinator:
                 run_emitters.append((target, original_emit))
             self._emit(f"[watch] starting OCI run #{run_id}")
             self._emit(
-                f"[watch] starting Colab drain for {count} pending WAV(s)"
-                + (f" + {len(recombine_keys)} recombine target(s)" if recombine_keys else "")
+                f"[watch] starting Colab drain for {selected_wavs} pending WAV(s)"
+                + (f" + {len(selected_recombine)} recombine target(s)" if selected_recombine else "")
+                + f" (station={station}, station_pending={station_wavs}, queue_total={len(wav_items)}, "
+                + (f"priority=today:{today_token}" if today_wavs else "priority=older pending WAVs")
+                + ")"
             )
-            self._service.run_sync(
+            run_result = self._service.run_sync(
                 stages=["colab"],
-                date_mode="all",
                 gpu=self._gpu,
                 allow_t4_fallback=self._allow_t4_fallback,
                 apply=self._apply,
-                colab_include_past_wavs=True,
-                recombine_day_keys=recombine_keys or None,
+                colab_include_past_wavs=priority_dates is None,
+                date_mode="custom" if priority_dates is not None else "all",
+                dates=sorted(priority_dates) if priority_dates is not None else None,
+                stations=[station],
+                recombine_day_keys=selected_recombine or None,
             )
+            processed_keys = _processed_recombine_keys(run_result)
+            with self._lock:
+                self._pending_recombine_keys.update(key for key in selected_recombine if key not in processed_keys)
         except Exception as exc:
             failed = True
-            if recombine_keys:
+            if selected_recombine:
                 with self._lock:
-                    self._pending_recombine_keys.update(recombine_keys)
-            self._emit(f"[watch] Colab drain failed ({exc}); will retry in {int(self._retry_interval_sec)}s")
+                    self._pending_recombine_keys.update(selected_recombine)
+            self._emit(f"[watch] Colab drain failed ({exc}); queued for the next scheduled drain slot")
         finally:
             if run_id is not None and run_log is not None:
                 for target, original_emit in run_emitters:
@@ -373,22 +440,43 @@ class BulletinEventCoordinator:
                     self._run_log = None
                 finished_at = now_ist().isoformat()
                 self._append_run_record(run_log, {"event": "finished", "id": run_id, "finished_at": finished_at, "status": "failed" if failed else "succeeded"})
-            rerun_now = False
             with self._lock:
                 self._colab_running = False
-                rerun_now = self._colab_rerun_needed and not self._stopped
+                rerun_needed = self._colab_rerun_needed and not self._stopped
                 self._colab_rerun_needed = False
                 pending_recombines = len(self._pending_recombine_keys)
 
             remaining = self.pending_wav_count()
-            if rerun_now and (remaining > 0 or pending_recombines > 0):
-                self.schedule_colab(delay_sec=self._debounce_sec)
-            elif (failed or remaining > 0 or pending_recombines > 0) and not self._stopped:
+            if (rerun_needed or remaining > 0) and not self._stopped:
                 self._emit(
                     f"[watch] {remaining} WAV(s) / {pending_recombines} recombine(s) still pending; "
-                    f"scheduling retry in {int(self._retry_interval_sec)}s"
+                    f"next drain is scheduled in {self._drain_interval_minutes} minute(s)"
                 )
-                self.schedule_colab(delay_sec=self._retry_interval_sec)
+                self.schedule_colab()
+
+    @staticmethod
+    def _choose_next_station(stations: set[str], project_root: Path) -> str:
+        """Select the next queued station in a durable round-robin order."""
+        ordered = sorted(stations)
+        cursor_path = project_root / "logs" / "oci_runs" / "last_station.txt"
+        try:
+            previous = cursor_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            previous = ""
+        if previous in ordered:
+            return ordered[(ordered.index(previous) + 1) % len(ordered)]
+        next_after_previous = [station for station in ordered if station > previous]
+        return next_after_previous[0] if next_after_previous else ordered[0]
+
+    @staticmethod
+    def _remember_station(station: str, project_root: Path) -> None:
+        """Persist the selected station so large queues rotate fairly across watcher restarts."""
+        cursor_path = project_root / "logs" / "oci_runs" / "last_station.txt"
+        cursor_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cursor_path.with_suffix(".tmp")
+        temporary.write_text(station, encoding="utf-8")
+        temporary.replace(cursor_path)
+
 
     def _append_active_run_line(self, line: str) -> None:
         """Persist a pipeline or Colab output line to the active OCI run log."""

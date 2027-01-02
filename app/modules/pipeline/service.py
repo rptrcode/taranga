@@ -716,6 +716,10 @@ class PipelineService:
         cfg = self._config_provider.get_config()
         return cfg.pending_wavs_dir.resolve() == Path(cfg.remote_pending_wavs_dir).expanduser().resolve()
 
+    def colab_batch_limit(self) -> int:
+        """Return the live configured maximum WAV count for one Colab batch."""
+        return self._colab_runner.batch_limit()
+
     def cleanup_idle_colab_sessions(self, *, force_all_idle: bool = False) -> list[str]:
         """Stop any orphaned IDLE Taranga Colab sessions via the configured Colab runner."""
         fn = getattr(self._colab_runner, "cleanup_idle_sessions", None)

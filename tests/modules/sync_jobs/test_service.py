@@ -88,6 +88,48 @@ class _FakeStatusProvider:
 
 
 class SyncJobsServiceTests(unittest.TestCase):
+    def test_eta_logs_are_recorded_from_runner_lifecycle_without_page_polling(self) -> None:
+        params = self.service._normalize_job_params(
+            {"stages": ["extract"], "date_mode": "all", "apply": True},
+            "T4",
+            datetime(2027, 1, 1, 1, 0, tzinfo=timezone.utc),
+        )
+        self.repo.create_job(
+            title="past", triggered_by="manual", schedule_id=None, params=params,
+            log_path=str(self.logs_dir / "job_90.log"), created_at="2027-01-01T00:00:00+00:00",
+        )
+        past = self.repo.list_jobs()[0]
+        self.repo.update_job(
+            past.id,
+            status="succeeded",
+            started_at="2027-01-01T00:00:00+00:00",
+            finished_at="2027-01-01T00:10:00+00:00",
+        )
+        callbacks: list[Callable[[int, dict[str, Any]], None]] = []
+
+        class _CapturingRunner(_FakeRunner):
+            def launch(self, *, job_id: int, params: dict[str, Any], log_path: Path,
+                       on_update: Callable[[int, dict[str, Any]], None]) -> int:
+                callbacks.append(on_update)
+                return super().launch(job_id=job_id, params=params, log_path=log_path, on_update=on_update)
+
+        self.service._runner = _CapturingRunner()
+        with self.assertLogs("app.modules.sync_jobs.eta", level="INFO") as captured:
+            job = self.service.start_sync_job(
+                params,
+                now=datetime(2027, 1, 1, 1, 0, tzinfo=timezone.utc),
+            )
+            callbacks[0](job["id"], {
+                "status": "succeeded",
+                "started_at": "2027-01-01T01:00:00+00:00",
+                "finished_at": "2027-01-01T01:12:00+00:00",
+                "exit_code": 0,
+            })
+        self.assertTrue(any("sync_eta_observation" in line for line in captured.output))
+        result = next(line for line in captured.output if "sync_eta_result" in line)
+        self.assertIn('"predicted_total_seconds":600', result)
+        self.assertIn('"actual_total_seconds":720', result)
+
     def test_host_job_ids_wrap_after_999(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = SyncJobsRepository(Path(tmp) / "state.json")
@@ -396,7 +438,6 @@ class SyncJobsServiceTests(unittest.TestCase):
             "__WATCHER__\nactive\n"
             "__DISK__\n 180G  64G  65%\n"
             "__WAVS__\nAIR_Dharwad=3\nAIR_Mysuru=5\n"
-            "__WAV_DATES__\n311226=4\n010127=4\n"
             "__PROGRESS__\n"
             "Colab GPU: T4 | Session: taranga-test | Status: Batch 3/5 | Batches: 2/5 | Updated: 2027-01-01 09:04:14\n"
             "Station       | WAVs | Stage       | Progress                         | Elapsed | Status\n"
@@ -404,8 +445,7 @@ class SyncJobsServiceTests(unittest.TestCase):
             "AIR_Mangaluru | 1    | Stage 3 CLN | 2/2 · 1/1186 tok (0.0 tok/s)    | 5m00s   | Running\n"
             "AIR_Raichur   | 2    | Queued      | -                                | -       | Pending\n"
             "__SESSION__\n{\"session_name\": \"taranga-test\", \"started_at\": 1798558000.0}\n"
-            "__QUEUE__\nAIR_Dharwad/311226_0645.wav\nAIR_Hospet/311226_0645.wav\n"
-            "__CONFIG__\n{\"watcher\": {\"debounce_sec\": 90}, \"colab\": {\"default_gpu\": \"T4\"}}\n"
+            "__CONFIG__\n{\"watcher\": {\"drain_interval_minutes\": 60}, \"colab\": {\"default_gpu\": \"T4\"}}\n"
             "__ACTIVITY__\n[colab] Batch 1/4: uploading WAV 1/1\n"
             "2027-01-01T09:04:14+00:00 [watch] watcher ready\n"
             "[INFO] --- Stage 2: English ---\n"
@@ -417,14 +457,13 @@ class SyncJobsServiceTests(unittest.TestCase):
         self.assertEqual(parsed["disk_free_gb"], 64.0)
         self.assertEqual(parsed["disk_used_pct"], 65.0)
         self.assertEqual(parsed["pending_wavs"]["total"], 8)
-        self.assertEqual(parsed["pending_wavs"]["by_date"], [
-            {"date": "2026-12-31", "count": 4},
-            {"date": "2027-01-01", "count": 4},
-        ])
         self.assertIn("AIR_Raichur", parsed["colab_progress"])
         self.assertEqual(parsed["colab_session"]["session_name"], "taranga-test")
-        self.assertEqual(parsed["pending_wav_sample"][0], "AIR_Dharwad/311226_0645.wav")
-        self.assertEqual(parsed["pipeline_config"]["watcher"]["debounce_sec"], 90)
+        self.assertEqual(parsed["pending_wavs"]["by_station"], [
+            {"station": "AIR_Dharwad", "count": 3},
+            {"station": "AIR_Mysuru", "count": 5},
+        ])
+        self.assertEqual(parsed["pipeline_config"]["watcher"]["drain_interval_minutes"], 60)
         self.assertEqual(len(parsed["colab_activity"]), 4)
         self.assertIn("Batch 1/4", parsed["colab_activity"][0])
         self.assertEqual(parsed["colab_activity"][1], "2027-01-01 14:34:14 IST [watch] watcher ready")

@@ -93,17 +93,11 @@ def format_oci_status(data: dict[str, Any]) -> None:
     if settings:
         click.echo(
             "  configured: "
-            f"debounce={watcher_cfg.get('debounce_sec', '-')}s "
-            f"retry={watcher_cfg.get('retry_interval_sec', '-')}s "
+            f"colab_drain_every={watcher_cfg.get('drain_interval_minutes', '-')}m "
             f"gpu={colab_cfg.get('default_gpu', '-')} "
             f"max_batch_wavs={colab_cfg.get('max_batch_wavs', '-')} "
             f"local_transcript_sync={live_cfg.get('interval_minutes', '-')}m"
         )
-    queued = data.get("pending_wav_sample") or []
-    if queued:
-        click.echo("  next_queued_wavs:")
-        for name in queued[:12]:
-            click.echo(f"    {name}")
     activity = data.get("colab_activity") or []
     if activity:
         click.echo("\nRecent OCI Watcher / Colab Activity:")

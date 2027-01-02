@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
 import logging
 import os
 from pathlib import Path
@@ -46,6 +47,46 @@ from .remote_script import build_remote_batch_exec_code, resolve_allowed_wav_dat
 _LOG = logging.getLogger(__name__)
 _CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 _ALREADY_STOPPED_HINTS = ("no active", "not found", "does not exist", "no session", "already stopped")
+
+
+def _completed_wavs_from_transcripts(
+    batch: ColabBatch,
+    *,
+    transcripts_dir: Path,
+    complete_output_keys: set[tuple[str, str]],
+) -> set[Path]:
+    """Return WAVs named by a combined manifest whose clean and romanized outputs exist."""
+    target_dates_by_source: dict[str, dict[str, set[str]]] = {}
+    for station, _ddmmyy in batch.day_keys:
+        manifest_path = Path(transcripts_dir) / station / ".combined_manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(manifest, dict):
+            continue
+        for combined_name, sources in manifest.items():
+            if not isinstance(combined_name, str) or not combined_name.endswith("_combined_kannada.txt"):
+                continue
+            target_date = extract_ddmmyy(combined_name)
+            if not isinstance(sources, list):
+                continue
+            station_sources = target_dates_by_source.setdefault(station, {})
+            for source in sources:
+                station_sources.setdefault(Path(str(source)).name, set()).add(target_date)
+
+    completed: set[Path] = set()
+    for station, wav_path in batch.wav_items:
+        source_prefix = f"{wav_path.stem}_"
+        source_dates = {
+            target_date
+            for name, dates in target_dates_by_source.get(station, {}).items()
+            if name.startswith(source_prefix)
+            for target_date in dates
+        }
+        if source_dates and all((station, target_date) in complete_output_keys for target_date in source_dates):
+            completed.add(wav_path)
+    return completed
 
 
 def _terminate_process_group(proc: subprocess.Popen[Any], *, grace_sec: float = 3.0) -> None:
@@ -166,6 +207,10 @@ class ColabCliStageRunner:
         self._active_endpoint: str | None = None
         self._active_colab_exe: str | None = None
         self._last_lease_touch: float = 0.0
+
+    def batch_limit(self) -> int:
+        """Return the live configured maximum WAV count for one station batch."""
+        return max(1, self._oci_cfg_provider.get_config().max_batch_wavs)
 
     def _emit_line(self, message: str) -> None:
         self._emit(message)
@@ -296,6 +341,7 @@ class ColabCliStageRunner:
                             f"step={_format_elapsed_short(now - start_ts)} | "
                             f"silent={_format_elapsed_short(silent_for)}"
                         )
+                        self._touch_active_lease()
 
             hb_thread = threading.Thread(target=_heartbeat_loop, name="taranga-colab-hb", daemon=True)
             hb_thread.start()
@@ -395,23 +441,43 @@ class ColabCliStageRunner:
             )
             combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
             lowered = combined.lower()
-            if proc.returncode == 0 or any(hint in lowered for hint in _ALREADY_STOPPED_HINTS):
-                endpoint = self._active_endpoint if session_name == self._active_session else None
-                clear_session_lease(self._lease_path, session_name=session_name)
-                append_session_audit_log(
-                    self._session_log_path,
-                    event="stop",
-                    session_name=session_name,
-                    endpoint=endpoint,
-                    detail=reason or None,
+            stop_accepted = proc.returncode == 0 or any(hint in lowered for hint in _ALREADY_STOPPED_HINTS)
+            if stop_accepted:
+                status = self._invoke_cmd(
+                    [colab_exe, "status"],
+                    label=f"verify stop {session_name}",
+                    stream=False,
+                    timeout_sec=min(30.0, timeout_sec),
                 )
-                if session_name == self._active_session:
-                    self._active_endpoint = None
-                suffix = f" ({reason})" if reason else ""
-                ep_suffix = f" endpoint={endpoint}" if endpoint else ""
-                self._emit(f"[colab] Stopped session '{session_name}'{ep_suffix}{suffix}.")
-                return True
-            last_detail = combined[:240] or f"exit {proc.returncode}"
+                if status.returncode == 0:
+                    active_names = {
+                        item.session_name
+                        for item in parse_colab_status_sessions(
+                            status.stdout or "",
+                            session_prefix=self._oci_cfg_provider.get_config().session_prefix,
+                        )
+                    }
+                    if session_name not in active_names:
+                        endpoint = self._active_endpoint if session_name == self._active_session else None
+                        clear_session_lease(self._lease_path, session_name=session_name)
+                        append_session_audit_log(
+                            self._session_log_path,
+                            event="stop",
+                            session_name=session_name,
+                            endpoint=endpoint,
+                            detail=reason or None,
+                        )
+                        if session_name == self._active_session:
+                            self._active_endpoint = None
+                        suffix = f" ({reason})" if reason else ""
+                        ep_suffix = f" endpoint={endpoint}" if endpoint else ""
+                        self._emit(f"[colab] Stopped session '{session_name}'{ep_suffix}{suffix}.")
+                        return True
+                    last_detail = "session still appears in colab status after stop"
+                else:
+                    last_detail = f"stop verification failed: {(status.stderr or status.stdout or 'colab status failed')[:180]}"
+            else:
+                last_detail = combined[:240] or f"exit {proc.returncode}"
             if attempt < attempts:
                 self._emit(
                     f"[colab] Stop session '{session_name}' failed ({last_detail}); "
@@ -458,8 +524,11 @@ class ColabCliStageRunner:
         return stopped
 
     def cleanup_idle_sessions(self, *, force_all_idle: bool = False) -> list[str]:
-        """Query `colab status` and stop orphaned IDLE (or over-runtime) `<prefix>-*` sessions."""
+        """Reap overdue, idle, or stale-lease sessions owned by the configured prefix."""
         cfg = self._oci_cfg_provider.get_config()
+        lease = read_session_lease(self._lease_path)
+        if lease is None:
+            return []
         colab_exe = resolve_colab_binary(cfg.cli_binary)
         if not colab_exe:
             return []
@@ -481,7 +550,6 @@ class ColabCliStageRunner:
                 clear_session_lease(self._lease_path, session_name=lease.session_name)
             return []
 
-        lease = read_session_lease(self._lease_path)
         now_ts = time.time()
         stopped: list[str] = []
         for sess in sessions:
@@ -501,6 +569,8 @@ class ColabCliStageRunner:
                 reason = f"exceeded max runtime {_format_elapsed_short(cfg.max_session_runtime_sec)}"
             elif sess.status == "IDLE" and not protected:
                 reason = "orphaned IDLE session"
+            elif lease is not None and lease.session_name == sess.session_name and not protected:
+                reason = "stale Colab lease"
             else:
                 continue
 
@@ -734,15 +804,25 @@ class ColabCliStageRunner:
             ]
             if hf_token:
                 exec_cmd.extend(["--env", f"HF_TOKEN={hf_token}"])
-            exec_code = build_remote_batch_exec_code(batch.index, batch.dates, wav_bundle_count=len(batch.wav_items))
-            self._run_checked(
-                exec_cmd,
-                label=f"exec batch {batch.index}",
-                input_text=exec_code,
-                stream=True,
-                heartbeat_interval_sec=heartbeat_interval_sec,
-                silence_timeout_sec=exec_silence_timeout_sec,
+            exec_code = build_remote_batch_exec_code(
+                batch.index,
+                batch.dates,
+                wav_bundle_count=len(batch.wav_items),
+                file_group_size=1,
             )
+            exec_error: Exception | None = None
+            try:
+                self._run_checked(
+                    exec_cmd,
+                    label=f"exec batch {batch.index}",
+                    input_text=exec_code,
+                    stream=True,
+                    heartbeat_interval_sec=heartbeat_interval_sec,
+                    silence_timeout_sec=exec_silence_timeout_sec,
+                )
+            except Exception as exc:
+                exec_error = exc
+            self._emit("[watch] saving and verifying Colab results")
             self._run_checked(
                 [colab_exe, "download", "-s", session_name, f"/content/results_{batch.index}.tar.gz", str(results_path)],
                 label=f"download batch {batch.index}",
@@ -754,7 +834,7 @@ class ColabCliStageRunner:
             )
             written = unpack_batch_results(results_path, transcripts_dir=transcripts_dir)
 
-        produced_keys: set[tuple[str, str]] = set()
+        output_types: dict[tuple[str, str], set[str]] = {}
         out_root = Path(transcripts_dir).resolve()
         for out_path in written:
             if out_path.suffix != ".txt":
@@ -764,22 +844,43 @@ class ColabCliStageRunner:
             except ValueError:
                 continue
             if len(rel_parts) >= 2:
-                produced_keys.add((rel_parts[0], extract_ddmmyy(rel_parts[-1])))
-
-        if batch.wav_items and not produced_keys:
-            raise ServiceUnavailableError(
-                f"Colab batch {batch.index} produced 0 transcript files; "
-                f"preserving {len(batch.wav_items)} local WAV(s) for retry."
-            )
+                output_kind = (
+                    "clean" if out_path.name.endswith("_clean_kannada.txt")
+                    else "romanized" if out_path.name.endswith("_romanized.txt")
+                    else None
+                )
+                if output_kind:
+                    output_types.setdefault((rel_parts[0], extract_ddmmyy(rel_parts[-1])), set()).add(output_kind)
+        completed_keys = {key for key, kinds in output_types.items() if {"clean", "romanized"}.issubset(kinds)}
+        completed_wavs = _completed_wavs_from_transcripts(
+            batch,
+            transcripts_dir=out_root,
+            complete_output_keys=completed_keys,
+        )
 
         cleaned = 0
         if not keep_wav:
-            for st_id, wav_path in batch.wav_items:
-                if (st_id, extract_ddmmyy(wav_path.name)) not in produced_keys:
-                    continue
+            self._emit(f"[watch] removing completed WAVs ({len(completed_wavs)} eligible)")
+            for wav_path in completed_wavs:
                 if wav_path.is_file():
                     wav_path.unlink(missing_ok=True)
                     cleaned += 1
+            self._emit(f"[watch] cleaned {cleaned} WAV(s)")
+
+        if exec_error is not None:
+            raise exec_error
+        wav_source_dates = {(station, extract_ddmmyy(wav_path.name)) for station, wav_path in batch.wav_items}
+        incomplete_recombine_keys = [
+            key for key in batch.day_keys if key not in wav_source_dates and key not in completed_keys
+        ]
+        waiting_wavs = len(batch.wav_items) - len(completed_wavs)
+        if waiting_wavs or incomplete_recombine_keys:
+            raise ServiceUnavailableError(
+                f"Colab batch {batch.index} did not produce complete cleaned and romanized transcripts "
+                f"for {waiting_wavs} WAV(s) and recombine target(s) {incomplete_recombine_keys}; "
+                "preserving incomplete work for retry."
+            )
+        self._emit(f"[watch] saved and verified {len(written)} transcript output(s)")
         return len(written), cleaned
 
     def run_colab(
@@ -802,7 +903,8 @@ class ColabCliStageRunner:
         """Run (or dry-run preview) batched Colab GPU transcription for pending 16kHz WAVs."""
         cfg: OciColabConfig = self._oci_cfg_provider.get_config()
         eff_t4 = cfg.allow_t4_fallback if allow_t4_fallback is None else bool(allow_t4_fallback)
-        eff_batch_days = max(1, int(batch_days or cfg.batch_days))
+        requested_batch_days = max(1, int(batch_days or cfg.batch_days))
+        eff_batch_days = min(requested_batch_days, cfg.batch_days)
         eff_keep_wav = cfg.keep_wav if keep_wav is None else bool(keep_wav)
         gpu_candidates = parse_gpu_preferences(gpu or cfg.default_gpu, allow_t4_fallback=eff_t4)
 
@@ -825,6 +927,8 @@ class ColabCliStageRunner:
             max_batch_wavs=cfg.max_batch_wavs,
             recombine_day_keys=recombine_day_keys,
         )
+        # Recombine-only groups wait until a batch with actual WAV work can carry them.
+        batches = [batch for batch in batches if batch.wav_items][:1]
 
         summary = ColabRunSummary(
             status="no_pending_wavs" if not batches else ("dry_run" if not apply else "running"),
@@ -834,7 +938,13 @@ class ColabCliStageRunner:
             batches_planned=len(batches),
             transcripts_dir=str(transcripts_dir),
             batch_details=[
-                {"batch": b.index, "wav_count": len(b.wav_items), "dates": b.dates, "stations": b.stations}
+                {
+                    "batch": b.index,
+                    "wav_count": len(b.wav_items),
+                    "dates": b.dates,
+                    "stations": b.stations,
+                    "day_keys": [{"station": station, "date": ddmm} for station, ddmm in b.day_keys],
+                }
                 for b in batches
             ],
         )
@@ -942,13 +1052,18 @@ class ColabCliStageRunner:
                 self._tracker.set_run_status("Completed")
             finally:
                 try:
-                    self._stop_session(
+                    stopped = self._stop_session(
                         colab_exe,
                         session_name,
                         retries=cfg.stop_retries,
                         timeout_sec=cfg.stop_timeout_sec,
                         reason="run finished",
                     )
+                    if not stopped and sys.exc_info()[0] is None:
+                        raise ServiceUnavailableError(
+                            f"Colab session '{session_name}' could not be confirmed stopped; "
+                            "the watcher reaper will retry from the retained session lease."
+                        )
                 finally:
                     with self._lifecycle_lock:
                         if self._active_session == session_name:

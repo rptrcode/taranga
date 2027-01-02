@@ -455,9 +455,7 @@ export interface OciStatusResponse {
   pending_wavs?: {
     total?: number;
     by_station?: Array<{ station: string; count: number }>;
-    by_date?: Array<{ date: string; count: number }>;
   };
-  pending_wav_sample?: string[];
   colab_progress?: string | null;
   colab_live?: {
     gpu?: string | null;
@@ -489,8 +487,7 @@ export interface OciStatusResponse {
   } | null;
   pipeline_config?: {
     watcher?: {
-      debounce_sec?: number;
-      retry_interval_sec?: number;
+      drain_interval_minutes?: number;
       reconcile_interval_sec?: number;
       reconcile_grace_min?: number;
     };

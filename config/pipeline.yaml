@@ -75,8 +75,7 @@ prep:
   trim_post_margin_min: 2
 
 watcher:
-  debounce_sec: 90          # Settle window so sibling stations in one bulletin wave batch into one Colab run.
-  retry_interval_sec: 1800  # Backoff retry interval (30 min) only while pending_wavs_dir is non-empty.
+  drain_interval_minutes: 10  # Wait 10 minutes after each completed session before the next WAV batch.
   reconcile_interval_sec: 3600  # Periodic self-heal audit (60 min) for yesterday + today missing raw/combined bulletins.
   reconcile_grace_min: 60       # Grace period after bulletin end before treating a missing transcript as a gap.
   reconcile_max_retries: 2      # Max automatic reconciliation attempts per missing/stale bulletin key.

@@ -12,7 +12,7 @@ describe("LiveSyncBanner", () => {
   it("shows the active local job ID in the live sync banner", () => {
     useSettingsStore.setState({ lang: "en" });
     useSyncJobsStore.setState({
-      jobs: [{ id: 318, title: "Manual sync", status: "running", current_stage: "pull" }],
+      jobs: [{ id: 318, title: "Manual sync", status: "running", current_stage: "pull", started_at: "2027-02-03T10:00:00+00:00" }],
       ociStatus: { available: false, watcher_active: false },
       loadAll: vi.fn().mockResolvedValue(undefined),
     });
@@ -20,6 +20,7 @@ describe("LiveSyncBanner", () => {
     render(<LiveSyncBanner onOpenSync={vi.fn()} />);
 
     expect(screen.getByText("Live sync in progress · Job #318")).toBeInTheDocument();
+    expect(screen.getByText(/Started .*IST/)).toBeInTheDocument();
   });
 
   it("shows OCI Colab progress when no local sync job is active", () => {
@@ -31,7 +32,7 @@ describe("LiveSyncBanner", () => {
         watcher_active: true,
         colab_session: { session_name: "taranga-20270101" },
         colab_activity: ["2027-01-01T12:24:57+0530 watcher: [colab] Batch 3/3: uploading metadata (14 files, 24 KB)"],
-        oci_runs: [{ id: 1001, status: "running" }],
+        oci_runs: [{ id: 1001, status: "running", started_at: "2027-02-03T10:00:00+00:00" }],
       },
       loadAll: vi.fn().mockResolvedValue(undefined),
     });
@@ -40,6 +41,7 @@ describe("LiveSyncBanner", () => {
 
     expect(screen.getByText("Live OCI Colab progress · Run #1001")).toBeInTheDocument();
     expect(screen.getByText("OCI · Batch 3/3 · 12:24")).toBeInTheDocument();
+    expect(screen.getByText(/Started .*IST/)).toBeInTheDocument();
     expect(screen.queryByText(/14 files, 24 KB/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open sync page" })).toBeInTheDocument();
   });
@@ -135,6 +137,7 @@ describe("LiveSyncBanner", () => {
         id: 42,
         title: "Daily Sync",
         status: "succeeded",
+        started_at: "2027-02-03T10:00:00+00:00",
         finished_at: new Date().toISOString(),
         summary_text: "Pull: 12 files\nCompleted 3 stages successfully.",
       }],
@@ -144,7 +147,9 @@ describe("LiveSyncBanner", () => {
 
     render(<LiveSyncBanner onOpenSync={vi.fn()} />);
 
-    expect(screen.getByText(/Daily Sync #42 completed successfully · Completed 3 stages successfully\./)).toBeInTheDocument();
+    expect(screen.getByText("✓ Daily Sync #42 completed successfully.")).toBeInTheDocument();
+    expect(screen.getByText(/Started .*IST/)).toBeInTheDocument();
+    expect(screen.queryByText(/Completed 3 stages successfully/)).not.toBeInTheDocument();
     expect(window.localStorage.getItem("taranga-sync-completion-notice")).toContain('"id":42');
     fireEvent.click(screen.getByRole("button", { name: "Dismiss sync completion summary" }));
     expect(screen.queryByText(/Daily Sync #42 completed successfully/)).not.toBeInTheDocument();
@@ -166,6 +171,6 @@ describe("LiveSyncBanner", () => {
 
     render(<LiveSyncBanner onOpenSync={vi.fn()} />);
 
-    expect(screen.getByText(/Manual Sync #43 completed successfully · Finished 4 files successfully\./)).toBeInTheDocument();
+    expect(screen.getByText("✓ Manual Sync #43 completed successfully.")).toBeInTheDocument();
   });
 });

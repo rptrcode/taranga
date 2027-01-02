@@ -1,5 +1,28 @@
 import type { OciStatusResponse } from "../../core/types";
 
+function formatRunDuration(startedAt?: string | null, finishedAt?: string | null): string | null {
+  if (!startedAt || !finishedAt) return null;
+  const seconds = Math.floor((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m ${remainingSeconds}s`;
+  return `${remainingSeconds}s`;
+}
+
+function getFailureReason(logs: string[] = []): string | undefined {
+  const failureLine = logs.find((line) => /Colab drain failed/i.test(line));
+  if (failureLine) {
+    const reason = failureLine.match(/Colab drain failed\s*\((.*?)\)/i)?.[1]?.trim();
+    return reason || failureLine.trim().slice(0, 180);
+  }
+  const runtimeLimitLine = logs.find((line) => /exceeded max runtime/i.test(line));
+  const runtimeReason = runtimeLimitLine?.match(/exceeded max runtime[^).]*/i)?.[0]?.trim();
+  return runtimeReason || runtimeLimitLine?.trim().slice(0, 180);
+}
+
 interface OciActivitySectionProps {
   status: OciStatusResponse | null;
   refreshing: boolean;
@@ -12,7 +35,7 @@ export function OciActivitySection({ status, refreshing, onRefresh }: OciActivit
   const runs = status?.oci_runs ?? [];
   const pendingWavCount = status?.pending_wavs?.total ?? 0;
   const backlogLevel = pendingWavCount > 100 ? "high" : pendingWavCount > 50 ? "warning" : "normal";
-  const backlogByDate = [...(status?.pending_wavs?.by_date ?? [])].sort((left, right) => right.date.localeCompare(left.date));
+  const backlogByStation = [...(status?.pending_wavs?.by_station ?? [])].sort((left, right) => left.station.localeCompare(right.station));
   const watcherLabel = status === null
     ? "Checking"
     : !status.available
@@ -53,12 +76,12 @@ export function OciActivitySection({ status, refreshing, onRefresh }: OciActivit
         </p>
       )}
 
-      {status?.available && backlogByDate.length > 0 && (
+      {status?.available && backlogByStation.length > 0 && (
         <div className="sync-colab-live-activity">
-          <h4>WAV backlog by date</h4>
+          <h4>Pending WAVs by station</h4>
           <div className="sync-job-title-row sync-oci-activity-summary">
-            {backlogByDate.map(({ date, count }) => (
-              <span className="sync-mini-chip" key={date}>{date} · {count} WAVs</span>
+            {backlogByStation.map(({ station, count }) => (
+              <span className="sync-mini-chip" key={station}>{station.replace(/^AIR_|^FM_/, "")} · {count} WAVs</span>
             ))}
           </div>
         </div>
@@ -82,10 +105,11 @@ export function OciActivitySection({ status, refreshing, onRefresh }: OciActivit
           <h4>Recent OCI runs</h4>
           {runs.map((run) => (
             <details className="sync-oci-run" key={run.id}>
-            <summary>
+              <summary title={run.status === "failed" ? `Failure reason: ${getFailureReason(run.logs) || "No reason recorded"}` : undefined}>
                 Run #{run.id} · {run.status || "running"} · {run.started_at
                   ? `${new Date(run.started_at).toLocaleString(undefined, { timeZone: "Asia/Kolkata" })} IST`
                   : "time unavailable"}
+                {formatRunDuration(run.started_at, run.finished_at) && ` · took ${formatRunDuration(run.started_at, run.finished_at)}`}
               </summary>
               <pre className="sync-colab-progress-pre">{run.logs?.join("\n") || "No run log lines recorded."}</pre>
             </details>

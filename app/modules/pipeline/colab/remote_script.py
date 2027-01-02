@@ -39,8 +39,14 @@ def resolve_allowed_wav_dates(
     return None
 
 
-def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bundle_count: int = 0) -> str:
-    """Build remote Python code passed via `stdin` to `colab exec` for one batch."""
+def build_remote_batch_exec_code(
+    batch_idx: int,
+    only_dates: list[str],
+    wav_bundle_count: int = 0,
+    *,
+    file_group_size: int = 1,
+) -> str:
+    """Build remote Python code that checkpoints one completed transcript at a time."""
     dates_arg = f'            "--only-dates",\n            "{",".join(only_dates)}",\n' if only_dates else ""
     bundle_list = [f'"/content/batch_{batch_idx}_meta.tar.gz"'] + [
         f'"/content/batch_{batch_idx}_wav_{k}.tar.gz"' for k in range(1, max(0, wav_bundle_count) + 1)
@@ -86,6 +92,8 @@ def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bund
             "--audio-dir",
             str(work_dir),
             "--no-drive",
+            "--file-group-size",
+            "{max(1, int(file_group_size))}",
 {dates_arg}        ]
         proc = subprocess.Popen(
             cmd,
@@ -97,6 +105,7 @@ def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bund
             errors="replace",
             bufsize=1,
         )
+        rc = 1
         try:
             assert proc.stdout is not None
             for line in proc.stdout:
@@ -106,13 +115,14 @@ def build_remote_batch_exec_code(batch_idx: int, only_dates: list[str], wav_bund
         finally:
             if proc.stdout is not None:
                 proc.stdout.close()
+            # A later file can fail after earlier daily transcripts are complete.
+            # Always return those durable outputs so OCI can keep their WAVs cleared.
+            with tarfile.open(results_tar, "w:gz") as out:
+                for p in sorted(work_dir.rglob("*")):
+                    if p.is_file() and (p.suffix == ".txt" or p.name == ".combined_manifest.json"):
+                        out.add(p, arcname=p.relative_to(work_dir).as_posix())
         if rc != 0:
             raise SystemExit(rc)
-
-        with tarfile.open(results_tar, "w:gz") as out:
-            for p in sorted(work_dir.rglob("*")):
-                if p.is_file() and (p.suffix == ".txt" or p.name == ".combined_manifest.json"):
-                    out.add(p, arcname=p.relative_to(work_dir).as_posix())
         print("BATCH_DONE", results_tar, flush=True)
         """
     )

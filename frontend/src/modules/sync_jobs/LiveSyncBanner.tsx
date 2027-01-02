@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import type { SyncJob, SyncStageMetric, SyncSubstageMetric } from "../../core/types";
 import { useSettingsStore } from "../settings/settingsStore";
 import { estimateOciRunEta, estimateSyncEta } from "./etaEstimator";
+import { formatSyncStartTime } from "./formatSyncStartTime";
 import { useSyncJobsStore } from "./syncJobsStore";
 
 const STAGE_LABELS: Record<string, string> = {
@@ -14,7 +15,7 @@ const STAGE_LABELS: Record<string, string> = {
 const SYNC_COMPLETION_STORAGE_KEY = "taranga-sync-completion-notice";
 const SYNC_COMPLETION_DISMISSED_KEY = "taranga-sync-completion-dismissed-id";
 
-type SyncCompletionNotice = Pick<SyncJob, "id" | "title" | "summary_text" | "finished_at">;
+type SyncCompletionNotice = Pick<SyncJob, "id" | "title" | "summary_text" | "started_at" | "finished_at">;
 
 function readStoredCompletion(): SyncCompletionNotice | null {
   try {
@@ -127,6 +128,7 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
       id: recentCompletedJob.id,
       title: recentCompletedJob.title,
       summary_text: recentCompletedJob.summary_text,
+      started_at: recentCompletedJob.started_at || recentCompletedJob.created_at,
       finished_at: recentCompletedJob.finished_at,
     };
     try {
@@ -150,12 +152,13 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
         : "";
   if (!bannerKey || dismissedKey === bannerKey) return null;
   if (!liveJob && !hasOciColabProgress && completionJob) {
-    const summary = completionJob.summary_text?.trim().split("\n").filter(Boolean).at(-1);
     return (
       <section className="app-banner is-success live-sync-banner" role="status" aria-live="polite">
         <span>
-          ✓ {completionJob.title || "Sync"} #{completionJob.id} completed successfully
-          {summary ? ` · ${summary}` : " · All requested stages finished."}
+          ✓ {completionJob.title || "Sync"} #{completionJob.id} completed successfully.
+        </span>
+        <span className="live-sync-stage">
+          {lang === "kn" ? "ಪ್ರಾರಂಭ ಸಮಯ" : "Started"} {formatSyncStartTime(completionJob.started_at)}
         </span>
         <button type="button" className="app-banner-close" aria-label="Dismiss sync completion summary" onClick={() => {
           try {
@@ -195,6 +198,18 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
       ? stageLabels[liveJob.current_stage as keyof typeof stageLabels] || liveJob.current_stage
       : (lang === "kn" ? "ಪ್ರಾರಂಭಿಸಲಾಗುತ್ತಿದೆ" : "Starting")
     : (lang === "kn" ? "ಕೋಲ್ಯಾಬ್ ಅವಧಿ ಸಕ್ರಿಯ" : "Colab session active");
+  const startLabel = liveJob
+    ? liveJob.status === "queued"
+      ? (lang === "kn" ? "ಸರದಿಗೆ ಸೇರಿದ್ದು" : "Queued")
+      : (lang === "kn" ? "ಪ್ರಾರಂಭ" : "Started")
+    : ociRun?.started_at
+      ? (lang === "kn" ? "ಪ್ರಾರಂಭ" : "Started")
+      : (lang === "kn" ? "ಅವಧಿ ಪ್ರಾರಂಭ" : "Session started");
+  const startTime = liveJob
+    ? formatSyncStartTime(liveJob.started_at || liveJob.created_at)
+    : ociRun?.started_at
+      ? formatSyncStartTime(ociRun.started_at)
+      : formatSyncStartTime(ociStatus?.colab_session?.started_at);
 
   return (
     <section className="app-banner app-banner--live live-sync-banner" role="status" aria-live="polite" aria-label={status}>
@@ -202,6 +217,7 @@ export function LiveSyncBanner({ onOpenSync }: { onOpenSync: () => void }): Reac
         <strong>{liveJob ? `${status} · Job #${liveJob.id}` : status}</strong>
         {detail && <span className="live-sync-stage">{stageName} · {detail}</span>}
         {!detail && <span className="live-sync-stage">{stageName}</span>}
+        <span className="live-sync-stage">{startLabel} {startTime}</span>
         {hasOciColabProgress && colabActivity && (
           <span className="live-sync-stage">OCI · {colabActivity}</span>
         )}

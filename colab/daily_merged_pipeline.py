@@ -4501,6 +4501,11 @@ def run_stages_2_3_4_llm(
 
                 if polish_slices and polish_all_chunks:
                     try:
+                        logger.info(
+                            "[stage3.5-polish] starting %d daily transcript(s), %d chunk(s)",
+                            len(polish_slices),
+                            len(polish_all_chunks),
+                        )
                         polish_resolved, t_polish_group = run_llm_lines_aligned(
                             tokenizer,
                             model,
@@ -4876,6 +4881,12 @@ if __name__ == "__main__":
         help="Optional comma-separated DDMMYY list restricting Stage 1.5/2/3/4 output dates.",
     )
     cli_parser.add_argument(
+        "--file-group-size",
+        type=int,
+        default=None,
+        help="Number of daily transcript files processed through Stages 2-4 before checkpointing outputs.",
+    )
+    cli_parser.add_argument(
         "--no-spelling-polish",
         action="store_true",
         help="Skip Stage 3.5 focused Kannada spelling/spacing polish pass.",
@@ -4902,5 +4913,6 @@ if __name__ == "__main__":
         station_config_path=cli_args.station_config,
         delete_wav_on_success=not cli_args.no_delete_wav,
         run_stage35_spelling_polish=not cli_args.no_spelling_polish,
+        file_group_size=cli_args.file_group_size,
         only_dates=parsed_only_dates,
     )

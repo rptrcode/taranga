@@ -12,6 +12,11 @@ import httpx
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8069"
 DEFAULT_SESSION_FILE = Path.home() / ".config" / "taranga-rewrite" / "session.json"
+ADMIN_SESSION_PATH = "/api/admin/session"
+_COOKIE_PATHS = {
+    "taranga_admin_session": "/api",
+    "taranga_admin_remember": "/api/admin/session",
+}
 _LOG = logging.getLogger(__name__)
 
 
@@ -41,11 +46,16 @@ class TarangaApiClient:
         self._cookies: dict[str, str] = self._load_cookies()
         self._client = httpx.Client(
             base_url=self.base_url,
-            cookies=self._cookies,
             transport=transport,
             timeout=timeout,
             headers={"Origin": self.base_url},
         )
+        for name, value in self._cookies.items():
+            self._client.cookies.set(
+                name,
+                value,
+                path=_COOKIE_PATHS.get(name, "/"),
+            )
 
     def close(self) -> None:
         self._client.close()
@@ -61,7 +71,7 @@ class TarangaApiClient:
     ) -> Any:
         """Send an HTTP request and return decoded JSON, raising CliApiError on failure."""
         response = self._send(method, path, params=params, json_body=json_body)
-        if persist_cookies:
+        if persist_cookies or (method.upper() == "GET" and path.split("?", 1)[0] == ADMIN_SESSION_PATH):
             self._save_cookies()
         if not response.content:
             return None
@@ -126,6 +136,20 @@ class TarangaApiClient:
             response = self._client.request(method, path, params=params, json=json_body)
         except httpx.HTTPError as exc:
             raise CliApiError(f"Failed to reach {self.base_url}{path}: {exc}") from exc
+        self._normalize_auth_cookies()
+
+        if response.status_code == 401 and path.startswith("/api/") and path.split("?", 1)[0] != ADMIN_SESSION_PATH:
+            try:
+                session_response = self._client.get(ADMIN_SESSION_PATH)
+                self._normalize_auth_cookies()
+                session_data = session_response.json() if session_response.is_success else {}
+                if isinstance(session_data, dict) and session_data.get("authenticated") is True:
+                    self._save_cookies()
+                    response = self._client.request(method, path, params=params, json=json_body)
+                    self._normalize_auth_cookies()
+            except (httpx.HTTPError, ValueError):
+                # Preserve the original endpoint's auth error when session recovery is unavailable.
+                pass
 
         if response.status_code >= 400:
             detail: str
@@ -137,6 +161,18 @@ class TarangaApiClient:
                 detail = response.text.strip() or f"HTTP {response.status_code}"
             raise CliApiError(detail, status_code=response.status_code, payload=payload)
         return response
+
+    def _normalize_auth_cookies(self) -> None:
+        """Keep one host-independent CLI cookie per Taranga auth name and preserve its path."""
+        jar = self._client.cookies.jar
+        for name, path in _COOKIE_PATHS.items():
+            matches = [cookie for cookie in jar if cookie.name == name]
+            if not matches:
+                continue
+            latest_value = matches[-1].value
+            for cookie in matches:
+                jar.clear(cookie.domain, cookie.path, cookie.name)
+            self._client.cookies.set(name, latest_value, path=path)
 
     def _load_cookies(self) -> dict[str, str]:
         if not self.session_file.is_file():
@@ -150,7 +186,7 @@ class TarangaApiClient:
         return {}
 
     def _save_cookies(self) -> None:
-        cookies = {k: v for k, v in self._client.cookies.items()}
+        cookies = {cookie.name: cookie.value for cookie in self._client.cookies.jar}
         try:
             self.session_file.parent.mkdir(parents=True, exist_ok=True)
             if not cookies:

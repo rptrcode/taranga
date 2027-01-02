@@ -16,8 +16,12 @@ class AuthCliApi:
     def get_session(self) -> dict[str, Any]:
         return self._client.get("/api/admin/session")
 
-    def login(self, password: str) -> dict[str, Any]:
-        return self._client.post("/api/admin/session", {"password": password}, persist_cookies=True)
+    def login(self, password: str, remember: bool = True) -> dict[str, Any]:
+        return self._client.post(
+            "/api/admin/session",
+            {"password": password, "remember": remember},
+            persist_cookies=True,
+        )
 
     def logout(self) -> dict[str, Any]:
         return self._client.delete("/api/admin/session", persist_cookies=True)
